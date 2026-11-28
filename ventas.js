@@ -7262,8 +7262,12 @@ function setEl2Value(id, val) {
   if (el) el.value = val;
 }
 
+function avisarPanelTicketCfg(guardado) {
+  try { window.parent.postMessage({ tipo: 'n360_ticket_cfg', guardado: !!guardado }, location.origin); } catch (_) {}
+}
 function cerrarConfigVentaRapida() {
   closeModal('modal-vr-config');
+  if (S._soloTicketCfg) { avisarPanelTicketCfg(false); return; }
   if (VR._origen === 'nv') {
     // Veníamos del engranaje de Nueva Venta: volver al wizard tal como estaba.
     openModal('modal-venta');
@@ -7547,6 +7551,7 @@ async function guardarConfigVentaRapida() {
     S.mostrarCostoVenta = !!data?.mostrar_costo_venta;
     aplicarVisibilidadCostoVenta();
     closeModal('modal-vr-config');
+    if (S._soloTicketCfg) { avisarPanelTicketCfg(true); return; }
     if (VR._origen === 'nv') {
       showToast('✅ Configuración del ticket guardada', 'success');
       openModal('modal-venta');
@@ -9221,6 +9226,8 @@ async function initVentas() {
     if (params.get('tx_cobro') === '1' && params.get('motor') === '1' && S.empresaConfig?.usa_modulo_transporte === true && window.self !== window.top) instalarMotorClinica();
     // Cobro de mensualidades del Panel Agua: el mismo motor (la pantalla de cobro es la del panel).
     if (params.get('agua_cobro') === '1' && params.get('motor') === '1' && S.empresaConfig?.usa_modulo_agua === true && window.self !== window.top) instalarMotorClinica();
+    // Solo la configuración del ticket, abierta desde un panel (ej. Panel Agua → Ajustes). Al cerrar o guardar avisa al panel.
+    if (params.get('ticket_cfg') === '1' && window.self !== window.top) { S._soloTicketCfg = true; setTimeout(() => abrirConfigTicketNuevaVenta(), 300); }
     // Deep link desde el módulo de Rutas ("Vender aquí") — abre Nueva
     // Venta con ese cliente ya elegido, mismo flujo de siempre.
     const rutaClienteId = params.get('ruta_cliente');
