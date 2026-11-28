@@ -1790,6 +1790,7 @@
     document.getElementById('nc-num-cuotas').value = 12;
     if (document.getElementById('nc-modalidad')) { document.getElementById('nc-modalidad').value = 'cuotas'; document.getElementById('nc-bloque-fecha-fija').style.display = 'none'; document.getElementById('nc-bloque-cuotas').style.display = ''; document.getElementById('nc-ff-fecha').value = ''; document.getElementById('nc-ff-preset').value = '8'; }
     document.getElementById('nc-observaciones').value = '';
+    pintarAtendido('nc-atendido-wrap', 'nc-atendido');
     document.getElementById('nc-amortizacion-wrap').style.display = 'none';
     setTipoCredito('venta');
     setTipoFinanciamiento('sin_interes');
@@ -1836,6 +1837,22 @@
   }
   window.abrirCreditoExistente = abrirCreditoExistente;
 
+  // 🧾 ¿Quién atendió? (Configuración → Comprobantes). Apagado: no dibuja nada ni guarda nada.
+  async function pintarAtendido(wrapId, selId) {
+    const w = document.getElementById(wrapId); if (!w) return;
+    w.innerHTML = '';
+    if (!window.N360Atendido) return;
+    try { await N360Atendido.cargar(_sb, CS.userId); w.innerHTML = N360Atendido.bloque(selId, { estilo: 'margin-top:8px' }); } catch (_) {}
+  }
+  function atendidoElegido(selId) {
+    if (!window.N360Atendido || !N360Atendido.activo() || !document.getElementById(selId)) return '';
+    return N360Atendido.leer(selId).nombre || '';
+  }
+  function filaAtendido(nombre) {
+    return (nombre && CS.empresaConfig?.comprobante_atendido === true) ? `<div class="tp-row"><span>Atendido por:</span><b>${esc(nombre)}</b></div>` : '';
+  }
+  function atendidoCarta(nombre) { return (nombre && CS.empresaConfig?.comprobante_atendido === true) ? String(nombre) : ''; }
+
   async function abrirRegistrarPago(creditoId) {
     // Se usa un helper seguro en vez de asumir que el elemento
     // siempre existe — si el navegador tiene una versión vieja
@@ -1847,6 +1864,7 @@
     ocultar('rp-resumen');
     vaciar('rp-monto');
     vaciar('rp-observaciones');
+    pintarAtendido('rp-atendido-wrap', 'rp-atendido');
     if (window.N360MonedaAlterna) N360MonedaAlterna.reset('rp-monto');
     _bancoElegidoIdCred = null;
     ocultar('rp-banco-elegir-wrap');
@@ -1997,6 +2015,7 @@
           auth_user_id: CS.userId, cliente_id: clienteId, cliente_nombre: `${cliente?.nombre||''} ${cliente?.apellido||''}`.trim(),
           numero_venta: numeroVenta, subtotal, impuesto: ivaMonto, total, costo_total: costoTotal,
           metodo_pago: 'credito', estado_pago: 'credito', estado: 'completada',
+          ...(atendidoElegido('nc-atendido') ? { atendido_por: atendidoElegido('nc-atendido') } : {}),
           iva_activo: ivaActivo, iva_porcentaje: ivaPct,
           categoria: 'credito', fecha: todayISO(), notas: 'Venta generada automáticamente por el módulo de Créditos',
           creado_por_nombre: obtenerNombrePerfilActivo(),
@@ -2343,6 +2362,7 @@
     const pagoOtraMoneda = window.N360MonedaAlterna ? N360MonedaAlterna.estado('rp-monto') : null;
     const notaOtraMoneda = window.N360MonedaAlterna ? N360MonedaAlterna.nota('rp-monto') : '';
     const obsEscrita = document.getElementById('rp-observaciones').value.trim();
+    const atendidoPago = atendidoElegido('rp-atendido');
     const observaciones = [obsEscrita, notaOtraMoneda].filter(Boolean).join(' · ') || null;
 
     if (!creditoId) { showToast('Selecciona un crédito', 'error'); CS.registrandoPago = false; return; }
@@ -2516,6 +2536,7 @@
         auth_user_id: CS.userId, credito_id: creditoId, cliente_id: credito.cliente_id, monto,
         metodo_pago_id: psLineas ? null : metodoId, metodo_pago_nombre: metodoNombreFinal, observaciones,
         saldo_anterior: saldoAnterior, saldo_nuevo: saldoNuevo, comprobante_numero: comprobanteNumero,
+        ...(atendidoPago ? { atendido_por: atendidoPago } : {}),
       }).select().single();
       if (errPago) throw errPago;
 
@@ -2555,7 +2576,7 @@
         titulo: 'Pago de crédito', numero: comprobanteNumero, credito: await textoCredito(credito),
         clienteId: cliente?.id || null,
         cliente: cliente ? `${cliente.nombre} ${cliente.apellido||''}` : '—', fecha: todayISO(),
-        usuario: CS.currentUser?.nombre || CS.userEmail, monto, metodo: metodoNombreFinal,
+        usuario: CS.currentUser?.nombre || CS.userEmail, atendido: atendidoPago, monto, metodo: metodoNombreFinal,
         retenido: retAplicada ? Number(retAplicada.monto_total) : 0,
         saldoAnterior, saldoNuevo: saldoFinal, proximaCuota: proximaCuota ? `${fmtDate(proximaCuota.fecha_vencimiento)} · ${fmt(proximaCuota.monto_total)}` : 'Sin cuotas pendientes',
         fechaLimite: await fechaLimiteComprobante(credito, proximaCuota, saldoFinal),
@@ -2743,7 +2764,7 @@
           const doc = await generarComprobanteCartaPDF('credito', {
             userId: CS.userId, numero: c.numero, fecha: fmtDate(c.fecha),
             cliente_nombre: c.cliente, cliente_id: c.clienteId || null, subtotal: c.monto, descuento: 0, impuesto: 0, total: c.monto,
-            metodo_pago: c.metodo, ...datosExtraCartaPago(c),
+            metodo_pago: c.metodo, atendido_por: atendidoCarta(c.atendido), ...datosExtraCartaPago(c),
             empresaNombre: CS.empresaConfig?.nombre_comercial || CS.currentUser?.nombre_negocio || 'Mi Negocio',
             empresaDireccion: CS.empresaConfig?.direccion || '', empresaTelefono: CS.empresaConfig?.telefono || CS.empresaConfig?.whatsapp || '',
             empresaRuc: CS.empresaConfig?.ruc || '', moneda_simbolo: monedaParaMostrar(CS.empresaConfig?.moneda),
@@ -2775,6 +2796,7 @@
         <div class="tp-row"><span>Cliente:</span><b>${esc(c.cliente)}</b></div>
         <div class="tp-row"><span>Fecha:</span><b>${fmtDate(c.fecha)}</b></div>
         <div class="tp-row"><span>Usuario:</span><b>${esc(c.usuario)}</b></div>
+        ${filaAtendido(c.atendido)}
         ${(c.productos && c.productos.length) ? `
         <hr/>
         <div style="font-size:11px;color:var(--text-muted);margin-bottom:3px">Productos financiados:</div>
@@ -2813,7 +2835,7 @@
           const doc = await generarComprobanteCartaPDF('credito', {
             userId: CS.userId, numero: c.numero, fecha: fmtDate(c.fecha),
             cliente_nombre: c.cliente, cliente_id: c.clienteId || null, subtotal: c.monto, descuento: 0, impuesto: 0, total: c.monto,
-            metodo_pago: c.metodo, ...datosExtraCartaPago(c),
+            metodo_pago: c.metodo, atendido_por: atendidoCarta(c.atendido), ...datosExtraCartaPago(c),
             empresaNombre: CS.empresaConfig?.nombre_comercial || CS.currentUser?.nombre_negocio || 'Mi Negocio',
             empresaDireccion: CS.empresaConfig?.direccion || '', empresaTelefono: CS.empresaConfig?.telefono || CS.empresaConfig?.whatsapp || '',
             empresaRuc: CS.empresaConfig?.ruc || '', moneda_simbolo: monedaParaMostrar(CS.empresaConfig?.moneda),
@@ -3080,6 +3102,7 @@
       fechaCredito, vence, plazoDias,
       credito, cliente, items, pendientes, esFechaFija, totalCuotas: lista.length,
       numeroTexto: await textoCredito(credito),
+      atendido: credito.venta_id ? ((await _sb.from('ventas').select('atendido_por').eq('id', credito.venta_id).maybeSingle()).data?.atendido_por || '') : '',
       montoOriginal: round2(credito.monto_original || credito.capital_financiado),
       prima: round2(credito.prima_monto), capital: round2(credito.capital_financiado),
       intereses: round2(credito.total_intereses), impuestos, totalFinanciado,
@@ -3143,6 +3166,7 @@
         ${d.plazoDias != null ? fila('Plazo:', `${d.plazoDias} día${d.plazoDias === 1 ? '' : 's'}`) : ''}
         ${d.vence ? fila('Vence:', fmtDateNum(d.vence)) : ''}
         ${fila('Cliente:', esc(nombreCliente))}
+        ${atendidoCarta(d.atendido) ? fila('Atendido por:', esc(d.atendido)) : ''}
         ${d.cliente?.telefono ? fila('Teléfono:', esc(d.cliente.telefono)) : ''}
         <hr/>
         <div class="tp-row" style="font-weight:700"><span>Descripción</span><span>Subtotal</span></div>
@@ -3196,7 +3220,7 @@
       fecha: fmtDate(c.fecha_inicio || String(c.created_at || '').slice(0, 10)),
       cliente_nombre: d.cliente ? `${d.cliente.nombre || ''} ${d.cliente.apellido || ''}`.trim() : 'Cliente',
       cliente_telefono: d.cliente?.telefono || '', cliente_direccion: d.cliente?.direccion || '',
-      cliente_id: c.cliente_id || null,
+      cliente_id: c.cliente_id || null, atendido_por: atendidoCarta(d.atendido),
       // Mismos totales de siempre (la prima va en los totales, no como descuento).
       subtotal: d.capital, descuento: 0,
       impuesto: round2(d.totalFinanciado - d.capital), total: d.totalFinanciado,
@@ -3759,7 +3783,7 @@
         titulo: 'Pago de crédito (reimpresión)', numero: p.comprobante_numero || '—', credito: credito ? await textoCredito(credito) : '—',
         clienteId: cliente?.id || null,
         cliente: cliente ? `${cliente.nombre||''} ${cliente.apellido||''}`.trim() : '—', fecha: p.fecha,
-        usuario: CS.currentUser?.nombre || CS.userEmail, monto: p.monto, metodo: p.metodo_pago_nombre || '—',
+        usuario: CS.currentUser?.nombre || CS.userEmail, atendido: p.atendido_por || '', monto: p.monto, metodo: p.metodo_pago_nombre || '—',
         saldoAnterior: p.saldo_anterior, saldoNuevo: p.saldo_nuevo,
         proximaCuota: proximaCuota ? `${fmtDate(proximaCuota.fecha_vencimiento)} · ${fmt(proximaCuota.monto_total)}` : 'Sin cuotas pendientes',
         fechaLimite: await fechaLimiteComprobante(credito, proximaCuota, p.saldo_nuevo),

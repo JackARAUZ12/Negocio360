@@ -41,7 +41,17 @@
       ${V.lista.length ? '' : '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">Aún no hay vendedores. Agrégalos en <b>Vendedores</b> del menú.</div>'}
     </div>`;
   }
+  // "¿Quién atendió?" (Configuración → Comprobantes) reemplaza a este selector: lista usuarios y vendedores juntos.
+  function conAtendido() { return !!(window.N360Atendido && N360Atendido.activo()); }
   function dibujar() {
+    if (conAtendido()) {
+      const ancla = document.getElementById('metodo-error');
+      if (ancla && !document.getElementById('n360-atend-normal')) ancla.insertAdjacentHTML('afterend', N360Atendido.bloque('n360-atend-normal', { estilo: 'margin-top:14px' }));
+      const vr = document.getElementById('vr-metodos-grid');
+      const tit = vr && vr.previousElementSibling;
+      if (tit && !document.getElementById('n360-atend-vr')) tit.insertAdjacentHTML('beforebegin', N360Atendido.bloque('n360-atend-vr', { estilo: 'margin:0 0 12px' }));
+      return;
+    }
     if (!V.activo) return;
     // Venta normal: en el paso de pago, debajo del método
     const ancla = document.getElementById('metodo-error');
@@ -57,6 +67,12 @@
   }
   // Datos que se agregan a la venta. Apagado o sin elegir: no agrega NADA.
   function payload(modo) {
+    if (conAtendido()) {
+      const r = N360Atendido.leer(modo === 'vr' ? 'n360-atend-vr' : 'n360-atend-normal');
+      const out = r.nombre ? { atendido_por: r.nombre } : {};
+      if (V.activo && r.vendedor_id) out.vendedor_id = r.vendedor_id;
+      return out;
+    }
     if (!V.activo) return {};
     const id = V.sel[modo === 'vr' ? 'vr' : 'normal'];
     return id ? { vendedor_id: id } : {};
@@ -64,6 +80,13 @@
   // Si es obligatorio y no se eligió, avisa y no deja seguir (solo en esta pantalla).
   function validar(modo) {
     if (!V.activo || !V.obligatorio) return true;
+    if (conAtendido()) {
+      if (N360Atendido.leer(modo === 'vr' ? 'n360-atend-vr' : 'n360-atend-normal').vendedor_id) return true;
+      try { showToast('Elige un vendedor en "¿Quién atendió?" (lo pide la configuración de Vendedores).', 'error'); } catch (_) {}
+      const el = document.getElementById(modo === 'vr' ? 'n360-atend-vr' : 'n360-atend-normal');
+      if (el) { el.focus(); el.style.borderColor = 'var(--danger)'; }
+      return false;
+    }
     if (V.sel[modo === 'vr' ? 'vr' : 'normal']) return true;
     try { showToast('Elige quién vendió (lo pide la configuración de Vendedores).', 'error'); } catch (_) {}
     const el = document.getElementById('n360-vend-' + (modo === 'vr' ? 'vr' : 'normal'));
@@ -72,6 +95,10 @@
   }
   // En el detalle de una venta: quién vendió y botón para cambiarlo.
   function htmlDetalle(venta) {
+    const at = venta && venta.atendido_por ? `<div class="detalle-item"><div class="detalle-label">Atendido por</div><div class="detalle-value">${esc(venta.atendido_por)}</div></div>` : '';
+    return at + htmlVendedor(venta);
+  }
+  function htmlVendedor(venta) {
     if (!V.activo || !venta) return '';
     const puede = venta.estado === 'completada';
     return `<div class="detalle-item" id="n360-vend-det">
@@ -103,9 +130,10 @@
   async function init() {
     for (let i = 0; i < 40 && !uid(); i++) await new Promise(r => setTimeout(r, 250));
     await cargar();
+    if (window.N360Atendido) await N360Atendido.cargar(cliente(), uid());
     dibujar();
     // Los pasos de la venta se redibujan: se vuelve a poner el selector si hiciera falta.
-    if (V.activo) setInterval(dibujar, 1500);
+    if (V.activo || conAtendido()) setInterval(dibujar, 1500);
   }
   window.N360Vendedor = { payload, validar, htmlDetalle, _cambio, _editar, estado: () => ({ ...V }) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

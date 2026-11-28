@@ -299,6 +299,7 @@ TO.formEntrega = function () {
       <div class="tl-f" id="x-w-ret"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="x-ret-on" onchange="TO.cambioForma()"> El cliente me retiene IR</label><input class="tl-inp" id="x-ret" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" value="2" oninput="TO.cambioForma()" style="display:none" aria-label="Porcentaje de retención IR"></div>
       <div class="tl-f"><label for="x-km">Kilometraje de salida</label><input class="tl-inp" id="x-km" type="number" inputmode="decimal" min="0" step="0.1" value="${o.km_ingreso != null ? num(o.km_ingreso) : ''}"></div></div>
     <div id="x-w-sep" style="display:none"></div>
+    ${window.N360Atendido && N360Atendido.activo() ? N360Atendido.bloque('x-atendido', { clase: 'tl-f', claseSelect: 'tl-sel', estilo: 'margin-top:8px' }) : ''}
     <div id="x-resumen"></div>
     ${o.cliente_id ? '' : '<div class="tl-muted">Para vender a crédito, primero asigna un cliente a la orden.</div>'}
     <div><button type="button" class="btn-primary" id="x-entregar" onclick="TO.entregar()" ${pend ? 'disabled' : ''}>Entregar y cobrar</button></div></div>`;
@@ -370,6 +371,9 @@ TO.entregar = async function () {
     showToast(extra || r.msg, 'error'); $('x-entregar').disabled = false; TO.cambioForma(); return;
   }
   showToast('✅ Entregado y cobrado' + (r.numero_venta ? ' · Venta ' + r.numero_venta : ''));
+  // 🧾 Quién atendió (si el negocio lo activó): solo el nombre para el comprobante.
+  try { const at = window.N360Atendido && N360Atendido.activo() && $('x-atendido') ? N360Atendido.leer('x-atendido').nombre : '';
+    if (at && r.venta_id) await sb.rpc('venta_atendido_guardar', { p_venta_id: r.venta_id, p_nombre: at }); } catch (e) { console.warn('atendido:', e); }
   try { window.parent !== window && window.parent.postMessage({ tipo: 'n360_operacion_completada', nota: 'Entrega cobrada' }, '*'); } catch (_) {}
   await TO.recargar();
   TO.exito(r.venta_id);
@@ -406,7 +410,7 @@ TO.ticketHtml = function () {
   const o = TO.actual, ve = TO.veh[o?.vehiculo_id] || {};
   return `<!doctype html><meta charset="utf-8"><style>body{font:12px/1.35 monospace;margin:8px;color:#000;max-width:300px}h1{font-size:14px;text-align:center;margin:0}table{width:100%;border-collapse:collapse}td{padding:2px 0}hr{border:0;border-top:1px dashed #000}.t{font-weight:bold;font-size:14px}p{margin:2px 0;text-align:center}</style>
   <h1>${esc(emp.nombre_comercial || 'Mi Negocio')}</h1>${emp.telefono ? `<p>${esc(emp.telefono)}</p>` : ''}<hr>
-  <p>Ticket ${esc(v.numero_venta)} · ${tlDiaVenta(v.fecha || new Date())}</p>${v.cliente_nombre ? `<p>${esc(v.cliente_nombre)}</p>` : ''}${ve.placa ? `<p>Vehículo: ${esc(ve.placa)} ${esc([ve.marca, ve.modelo].filter(Boolean).join(' '))}</p>` : ''}<hr>
+  <p>Ticket ${esc(v.numero_venta)} · ${tlDiaVenta(v.fecha || new Date())}</p>${(emp.comprobante_atendido === true && v.atendido_por) ? `<p>Atendido por: ${esc(v.atendido_por)}</p>` : ''}${v.cliente_nombre ? `<p>${esc(v.cliente_nombre)}</p>` : ''}${ve.placa ? `<p>Vehículo: ${esc(ve.placa)} ${esc([ve.marca, ve.modelo].filter(Boolean).join(' '))}</p>` : ''}<hr>
   <table>${filas}</table><hr><table>
   <tr><td>Subtotal</td><td style="text-align:right">${f(v.subtotal)}</td></tr>${num(v.descuento) ? `<tr><td>Descuento</td><td style="text-align:right">-${f(v.descuento)}</td></tr>` : ''}${num(v.impuesto) ? `<tr><td>IVA</td><td style="text-align:right">${f(v.impuesto)}</td></tr>` : ''}
   <tr class="t"><td>TOTAL</td><td style="text-align:right">${f(v.total)}</td></tr>${num(v.retencion_ir_monto) ? `<tr><td>Retención IR</td><td style="text-align:right">-${f(v.retencion_ir_monto)}</td></tr><tr><td>A cobrar</td><td style="text-align:right">${f(num(v.total) - num(v.retencion_ir_monto))}</td></tr>` : ''}<tr><td>Pago</td><td style="text-align:right">${String(v.metodo_pago || '') === 'fiado' ? 'A CRÉDITO' : esc(v.metodo_pago_nombre || '')}</td></tr></table><hr><p>¡Gracias por su preferencia!</p>`;
@@ -427,7 +431,7 @@ TO.factura = async function () {
   try {
     const doc = await generarComprobanteCartaPDF('venta', {
       userId: TL.userId, numero: v.numero_venta, fecha: tlDiaVenta(v.fecha), cliente_nombre: v.cliente_nombre, cliente_id: v.cliente_id || null,
-      subtotal: v.subtotal, descuento: v.descuento, impuesto: v.impuesto, iva_porcentaje: v.iva_porcentaje, total: v.total, metodo_pago: String(v.metodo_pago || '') === 'fiado' ? 'Crédito' : v.metodo_pago_nombre, observaciones: v.observaciones,
+      subtotal: v.subtotal, descuento: v.descuento, impuesto: v.impuesto, iva_porcentaje: v.iva_porcentaje, total: v.total, atendido_por: (emp.comprobante_atendido === true && v.atendido_por) ? v.atendido_por : '', metodo_pago: String(v.metodo_pago || '') === 'fiado' ? 'Crédito' : v.metodo_pago_nombre, observaciones: v.observaciones,
       empresaNombre: emp.nombre_comercial || 'Mi Negocio', empresaDireccion: emp.direccion || '', empresaTelefono: emp.telefono || emp.whatsapp || '', empresaRuc: emp.ruc || '', moneda_simbolo: emp.moneda_simbolo || undefined,
     }, items.map(i => ({ nombre: i.producto_nombre, cantidad: i.cantidad, precio: i.precio, descuento: i.descuento || 0, subtotal: i.subtotal, sku: i.producto_sku || null, producto_id: i.producto_id || null })));
     doc.save(`Factura_${v.numero_venta}.pdf`);

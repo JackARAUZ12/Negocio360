@@ -220,6 +220,9 @@ const AWCobro = (() => {
   }
   async function pintarPago() {
     const e = E.estado;
+    // ¿Quién atendió? (solo si el negocio lo activó en Configuración → Comprobantes)
+    let atHtml = '';
+    try { const at = motor() && await motor().atendido?.(); if (at && at.activo) atHtml = `<div class="awc-sec">🧾 ¿Quién atendió? <small style="font-weight:400;opacity:.7">(sale en el comprobante)</small></div><select class="awc-in" id="awc-atendido" style="width:100%">${at.opciones}</select>`; } catch (_) {}
     if (Math.abs(aPagar() - Number(E.cobro.monto)) > 0.05) {
       return pintarError(`El total de la venta (${f(aPagar())}) no cuadra con el cobro (${f(E.cobro.monto)}). Revisa el IVA en Ajustes y vuelve a intentar.`);
     }
@@ -236,6 +239,7 @@ const AWCobro = (() => {
         <div><label class="awc-lab" for="awc-recibido">Recibido</label><input class="awc-in" id="awc-recibido" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"/></div>
         <div><span class="awc-lab">Cambio</span><div class="awc-cambio" id="awc-cambio">—</div></div></div>
       <div class="awc-info">ℹ️ Se registra como una venta normal: queda en <b>Ventas</b> y en <b>Caja</b>, con su ticket. El pago se aplica a los meses del abonado.</div>
+      ${atHtml}
       <div class="awc-err" id="awc-err" role="alert"></div>`;
     document.getElementById('awc-pie').innerHTML = `<button type="button" class="awc-btn" id="awc-cobrar" disabled>Cobrar ${esc(f(aPagar()))}</button>`;
     document.querySelectorAll('#awc-metodos [data-metodo]').forEach(b => b.addEventListener('click', () => elegirMetodo(b.dataset.metodo, b.dataset.nombre)));
@@ -327,7 +331,7 @@ const AWCobro = (() => {
       separado = E.sep.filter(l => l.monto > 0).map(l => ({ metodoId: l.metodoId, monto: l.monto, banco: l.bancoId ? (E.bancos.find(b => b.id === l.bancoId) || null) : null }));
       E.metodo = { ...mt, nombre: 'Pago separado (' + separado.map(l => (ms.find(m => m.id === l.metodoId) || {}).nombre).join(' + ') + ')' };
     }
-    try { r = await mot.cobrar({ metodoId: separado ? null : mt.id, metodoNombre: E.metodo.nombre, fiado: false, separado, banco: separado ? null : E.banco, notas: E.cobro?.concepto }); }
+    try { r = await mot.cobrar({ atendido: document.getElementById('awc-atendido')?.value || null,  metodoId: separado ? null : mt.id, metodoNombre: E.metodo.nombre, fiado: false, separado, banco: separado ? null : E.banco, notas: E.cobro?.concepto }); }
     catch (e) { r = { ok: false, motivo: 'No se pudo registrar la venta. Intenta de nuevo.' }; }
     E.cobrando = false;
     if (r && r.ok) { if (!E.ventaId) await hecho(r, false); return; }

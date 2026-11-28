@@ -908,6 +908,9 @@ function _clCobroError(msg, sinCuenta) {
 }
 async function _clCobroPintar() {
   const e = _CL_COBRO.estado, r = e.resumen || {}, t = r.texto || {};
+  // ¿Quién atendió? (solo si el negocio lo activó en Configuración → Comprobantes)
+  let atHtml = '';
+  try { const mo = _clMotor(); const at = mo && await mo.atendido?.(); if (at && at.activo) atHtml = `<div class="clc-sec">🧾 ¿Quién atendió? <small style="font-weight:400;opacity:.7">(sale en el comprobante)</small></div><select class="clc-in" id="clc-atendido" style="width:100%">${at.opciones}</select>`; } catch (_) {}
   const lineas = e.items.map(i => `<div class="clc-linea"><span>${_clEsc(i.nombre)}<span class="clc-cant" style="display:block">${_clEsc(String(i.cantidad))} × ${_clEsc(i.precioTexto)}</span></span><b>${_clEsc(i.texto)}</b></div>`).join('');
   const metodos = e.metodos.map(mt => `<button type="button" class="clc-chip" data-metodo="${_clEsc(mt.id)}" data-nombre="${_clEsc(mt.nombre)}">${_clEsc(mt.nombre)}</button>`).join('')
     + (e.fiado ? '<button type="button" class="clc-chip" data-metodo="__fiado" data-nombre="Fiado">📒 Fiado (paga después)</button>' : '')
@@ -933,6 +936,7 @@ async function _clCobroPintar() {
     </div>
     <div class="clc-sec">Nota (opcional)</div>
     <input class="clc-in" id="clc-nota" maxlength="300" placeholder="Aparece en la venta"/>
+    ${atHtml}
     <div class="clc-err" id="clc-err" role="alert"></div>`;
   document.getElementById('clc-pie').innerHTML = `<button type="button" class="clc-btn" id="clc-cobrar" disabled>Cobrar ${_clEsc(t.cobrar)}</button>
     <button type="button" class="clc-link" onclick="clinicaCobroAvanzado()">Otras opciones (puntos, certificados…) →</button>`;
@@ -1110,7 +1114,7 @@ async function _clCobrarAhora() {
     otra: l.enOtra && l.montoOtra > 0 ? { moneda: mon.otra, monto: l.montoOtra, tasa: mon.tasa, base: l.monto } : null })) : null;
   if (separado && !_clSeparadoListo()) { _CL_COBRO.cobrando = false; _clListo(); document.getElementById('clc-err').textContent = 'El pago separado debe cuadrar exacto con el total.'; return; }
   if (separado) _CL_COBRO.metodo = { ...m, nombre: `Pago separado (${(_CL_COBRO.separado || []).filter(l => l.monto > 0).map(l => l.metodoNombre).join(' + ')})` };
-  try { r = await motor.cobrar({ metodoId: (m.id === '__fiado' || separado) ? null : m.id, metodoNombre: m.nombre, fiado: m.id === '__fiado', separado, banco: separado ? null : _CL_COBRO.banco, notas: document.getElementById('clc-nota').value.trim() }); }
+  try { r = await motor.cobrar({ atendido: document.getElementById('clc-atendido')?.value || null, metodoId: (m.id === '__fiado' || separado) ? null : m.id, metodoNombre: m.nombre, fiado: m.id === '__fiado', separado, banco: separado ? null : _CL_COBRO.banco, notas: document.getElementById('clc-nota').value.trim() }); }
   catch (e) { r = { ok: false, motivo: 'No se pudo registrar la venta. Intenta de nuevo.' }; }
   _CL_COBRO.cobrando = false;
   if (r && r.ok) { if (!_CL_COBRO.ventaId) await _clCobroHecho(r); return; }

@@ -297,6 +297,7 @@ function abrirCobro(creditoId) {
         <div class="tl-f" id="mf-banco-w" style="display:none"><label for="mf-banco">¿A qué banco?</label><select class="tl-sel" id="mf-banco"><option value="">Elige el banco</option>${MF.bancos.map(b => `<option value="${b.id}">🏦 ${esc(b.nombre)}</option>`).join('')}</select></div></div>
       <div id="mf-mora-w"></div>
       <div class="tl-f"><label for="mf-nota">Nota (opcional)</label><input class="tl-inp" id="mf-nota" maxlength="300" placeholder="Ej. pagó la vecina"></div>
+      ${window.N360Atendido && N360Atendido.activo() ? N360Atendido.bloque('mf-atendido', { clase: 'tl-f', claseSelect: 'tl-inp', estilo: '' }) : ''}
       <div id="mf-prev"></div><div class="tl-aviso" id="mf-err" style="display:none"></div></div>
     <div class="tl-modal-pie"><button class="btn-secondary" onclick="cerrarModal()">Cancelar</button><button class="btn-primary mf-grande" id="mf-ok" onclick="confirmarCobro()">✅ Cobrar</button></div>`);
   previewCobro();
@@ -361,12 +362,13 @@ async function confirmarCobro() {
     err.textContent = 'No hay señal y este teléfono no deja guardar el cobro. NO se cobró: anótalo en papel y regístralo al volver la señal.'; err.style.display = ''; ok.disabled = false; ok.textContent = `✅ Cobrar ${fmt(m)}`; return;
   }
   if (!r.ok) { err.textContent = r.msg; err.style.display = ''; ok.disabled = false; ok.textContent = `✅ Cobrar ${fmt(m)}`; if (r.motivo === 'mora_excede') cargarMoraCobro(); return; }
+  MF.atendido = (window.N360Atendido && N360Atendido.activo() && document.getElementById('mf-atendido')) ? (N360Atendido.leer('mf-atendido').nombre || '') : '';
   mostrarRecibo(r, k.cr, met ? met.nombre : 'Efectivo');
   await cargarDatos().catch(() => {});
 }
 function mostrarRecibo(r, cr, metodo) {
   const c = cliPorId(cr.cliente_id), tel = c?.whatsapp || c?.telefono || '', neg = MF.cfg.nombre_comercial || 'Mi negocio';
-  const txt = `🧾 *Recibo ${r.recibo}* — ${neg}${conEquipo() && r.cobrador ? '\nCobró: ' + r.cobrador : ''}\nCliente: ${nombreCli(c)}\nCrédito: ${r.numero_credito || cr.numero_credito}\nFecha: ${new Date().toLocaleDateString('es-NI')}\nPagó: ${fmt(r.monto)} (${metodo})${Number(r.mora) > 0 ? `\nMora por atraso: ${fmt(r.mora)}\nTotal recibido: ${fmt(r2(Number(r.monto) + Number(r.mora)))}` : ''}\nDebía: ${fmt(r.saldo_anterior)}\nAhora debe: ${fmt(r.saldo)}${r.proxima_fecha ? `\nPróximo pago: ${fCorta(r.proxima_fecha)} · ${fmt(r.proxima_monto)}` : ''}${r.cancelado ? '\n🎉 ¡Crédito pagado completo! Gracias.' : '\n¡Gracias por su pago!'}`;
+  const txt = `🧾 *Recibo ${r.recibo}* — ${neg}${conEquipo() && r.cobrador ? '\nCobró: ' + r.cobrador : ''}${MF.atendido && !(conEquipo() && r.cobrador === MF.atendido) ? '\nAtendido por: ' + MF.atendido : ''}\nCliente: ${nombreCli(c)}\nCrédito: ${r.numero_credito || cr.numero_credito}\nFecha: ${new Date().toLocaleDateString('es-NI')}\nPagó: ${fmt(r.monto)} (${metodo})${Number(r.mora) > 0 ? `\nMora por atraso: ${fmt(r.mora)}\nTotal recibido: ${fmt(r2(Number(r.monto) + Number(r.mora)))}` : ''}\nDebía: ${fmt(r.saldo_anterior)}\nAhora debe: ${fmt(r.saldo)}${r.proxima_fecha ? `\nPróximo pago: ${fCorta(r.proxima_fecha)} · ${fmt(r.proxima_monto)}` : ''}${r.cancelado ? '\n🎉 ¡Crédito pagado completo! Gracias.' : '\n¡Gracias por su pago!'}`;
   MF.ultimoRecibo = { txt, r, cr, metodo };
   modal(`<div class="tl-modal-cab"><h2>✅ Cobrado</h2><button class="tl-x" onclick="cerrarModal();mfTab(MF.tab)" aria-label="Cerrar">✕</button></div>
     <div class="tl-modal-cuerpo"><div class="mf-recibo">
@@ -1649,6 +1651,7 @@ async function mfInit() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session?.user) { window.location.href = 'login.html'; return; }
     const user = session.user; MF.userId = user.id;
+    if (window.N360Atendido) N360Atendido.cargar(sb, MF.userId).catch(() => {});   // ¿Quién atendió? (Configuración → Comprobantes)
     const { data: cfg } = await sb.from('configuracion_empresa').select('*').eq('auth_user_id', user.id).maybeSingle();
     MF.cfg = cfg || {};
     if (cfg?.color_principal) { document.documentElement.style.setProperty('--accent', cfg.color_principal); document.documentElement.style.setProperty('--accent-soft', cfg.color_principal + '22'); }

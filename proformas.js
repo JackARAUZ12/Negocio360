@@ -1484,6 +1484,9 @@ function abrirConvertirAVenta(id) {
   if (window.N360ProfProd?.pendiente(p.id)) { showToast('Esta proforma tiene producción sin terminar. Complétala (o cancélala) en Producción antes de convertirla en venta.', 'error'); return; }
   STATE.proformaActual = p;
   document.getElementById('cv-error').textContent = '';
+  // 🧾 ¿Quién atendió? (Configuración → Comprobantes). Apagado: no dibuja nada.
+  (async () => { const w = document.getElementById('cv-atendido-wrap'); if (!w) return; w.innerHTML = '';
+    if (window.N360Atendido) { try { await N360Atendido.cargar(sbClient, STATE.userId); w.innerHTML = N360Atendido.bloque('cv-atendido'); } catch (_) {} } })();
   const wB = document.getElementById('cv-wrap-banco'); if (wB) wB.style.display = 'none';
   loadMetodosPago().then(() => onCambiarMetodoConvertir());
   const avisoAnt = document.getElementById('cv-anticipo'); if (avisoAnt) { avisoAnt.style.display = 'none'; avisoAnt.textContent = ''; }
@@ -1747,6 +1750,7 @@ function mostrarComprobanteProforma(v) {
       ${v.impuesto > 0 ? `<div class="tp-row"><span>Impuesto:</span><b>${fmt(v.impuesto)}</b></div>` : ''}
       <div class="tp-row" style="font-weight:800"><span>Total:</span><b>${fmt(v.total)}</b></div>
       <div class="tp-row"><span>Método de pago:</span><b>${esc(v.metodo)}</b></div>
+      ${v.atendido ? `<div class="tp-row"><span>Atendido por:</span><b>${esc(v.atendido)}</b></div>` : ''}
       ${c?.mensaje_pie_ticket ? `<hr/><div style="text-align:center;font-size:11px;color:var(--text-muted)">${esc(c.mensaje_pie_ticket)}</div>` : ''}
     </div>`;
   openModal('modal-comprobante');
@@ -1774,7 +1778,7 @@ function imprimirComprobanteProforma() {
         const doc = await generarComprobanteCartaPDF('venta', {
           userId: STATE.userId, numero: v.numero, fecha: fmtFecha(v.fecha),
           cliente_nombre: v.cliente, cliente_id: v.clienteId || null, subtotal: v.subtotal, descuento: v.descuento,
-          impuesto: v.impuesto, total: v.total, metodo_pago: v.metodo,
+          impuesto: v.impuesto, total: v.total, metodo_pago: v.metodo, atendido_por: v.atendido || '',
           observaciones: v.origenProforma ? `Generado a partir de la proforma ${v.origenProforma}` : '',
           empresaNombre: STATE.empresaConfig?.nombre_comercial || STATE.currentUser?.nombre_negocio || 'Mi Negocio',
           empresaDireccion: STATE.empresaConfig?.direccion || '', empresaTelefono: STATE.empresaConfig?.telefono || STATE.empresaConfig?.whatsapp || '',
@@ -1938,6 +1942,7 @@ async function confirmarConvertirAVenta() {
       ...(window.N360DescDoc ? N360DescDoc.paraVenta(p) : {}),
       ...(totalAnticipo > 0 ? { certificados_aplicados: certsAnticipo.map(c => ({ certificado_id: c.certificado_id, monto: c.monto })) } : {}),
       creado_por_nombre: obtenerNombrePerfilActivo(),
+      ...((window.N360Atendido && N360Atendido.activo() && document.getElementById('cv-atendido') && N360Atendido.leer('cv-atendido').nombre) ? { atendido_por: N360Atendido.leer('cv-atendido').nombre } : {}),
     };
     const { data: ventaNueva, error: errVenta } = await sbClient.from('ventas').insert(ventaPayload).select('id').single();
     if (errVenta) {
@@ -2037,6 +2042,7 @@ async function confirmarConvertirAVenta() {
       items: detallesConCombo, subtotal: p.subtotal, descuento: p.descuento || 0,
       impuesto: p.impuesto || 0, total: p.total, metodo: metodoNombre,
       origenProforma: p.numero_proforma,
+      atendido: (STATE.empresaConfig?.comprobante_atendido === true && ventaPayload.atendido_por) ? ventaPayload.atendido_por : '',
     });
 
     // Como el cliente ya pidió su proforma con la idea de un
@@ -2059,6 +2065,7 @@ async function confirmarConvertirAVenta() {
         subtotal: p.subtotal, descuento: p.descuento, impuesto: p.impuesto,
         iva_porcentaje: p.iva_activo ? p.iva_porcentaje : 0, total: p.total,
         metodo_pago: metodoNombre, observaciones: `Generado a partir de la proforma ${p.numero_proforma}`,
+        atendido_por: (STATE.empresaConfig?.comprobante_atendido === true && ventaPayload.atendido_por) ? ventaPayload.atendido_por : '',
         empresaNombre: STATE.empresaConfig?.nombre_comercial || STATE.currentUser?.nombre_negocio || 'Mi Negocio',
         empresaDireccion: STATE.empresaConfig?.direccion || '',
         empresaTelefono: STATE.empresaConfig?.telefono || STATE.empresaConfig?.whatsapp || '',

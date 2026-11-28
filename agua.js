@@ -187,6 +187,7 @@ async function awTab(tab, forzar) {
     else if (tab === 'mes') await vistaMes(v);
     else if (tab === 'arreglos') vistaArreglos(v);
     else if (tab === 'cortes') vistaCortes(v);
+    else if (tab === 'auditoria') await vistaAuditoria(v);
     else if (tab === 'otros') vistaOtros(v);
     else if (tab === 'ajustes') vistaAjustes(v);
   } catch (e) { console.error('awTab', tab, e); v.innerHTML = `<div class="ag-alerta mal">Ocurrió un problema: ${esc(err(e))}</div>`; }
@@ -448,6 +449,13 @@ async function awFicha(id) {
       sb.from('agua_cobros').select('id,monto,estado,venta_id,aplicado_en,created_at,a_favor').eq('abonado_id', id).eq('auth_user_id', AW.userId).eq('estado', 'aplicado').order('aplicado_en', { ascending: false }).limit(12),
     ]);
     eventos = ev.data || []; cobros = co.data || [];
+    // Número de recibo (el mismo número de venta de Ventas) de cada pago
+    const ids = cobros.map(k => k.venta_id).filter(Boolean);
+    if (ids.length) {
+      const { data: vs } = await sb.from('ventas').select('id,numero_venta').in('id', ids).eq('auth_user_id', AW.userId);
+      const num = Object.fromEntries((vs || []).map(x => [x.id, x.numero_venta]));
+      cobros.forEach(k => { k._recibo = num[k.venta_id] || ''; });
+    }
   } catch (e) { console.warn('ficha:', e); }
   const pend = c.pend.slice().sort((x, y) => String(x.vence).localeCompare(String(y.vence)));
   const acciones = a.estado === 'cortado'
@@ -467,7 +475,7 @@ async function awFicha(id) {
     ${c.arreglo ? `<div class="ag-alerta ${c.arreglo.cumple ? '' : 'mal'}" style="display:block"><b>🤝 Arreglo de pago:</b> ${esc(fmt(c.arreglo.r.monto))} · pagado ${esc(fmt(c.arreglo.pagado))} · falta ${esc(fmt(c.arreglo.resta))} ${c.arreglo.cumple ? '· al día' : '· <b>incumplido</b>'}
       <div class="tln-sub">${(c.arreglo.r.cuotas || []).map(q => `${fechaCorta(q.fecha)}: ${fmt(q.monto)}`).join(' · ')}</div></div>` : ''}
     <div class="ag-acciones" style="margin:0"><button class="btn-secondary" onclick="awCargoExtra('${id}')">➕ Cargo extra</button>${!c.arreglo && c.deudaVencida > 0 ? `<button class="btn-secondary" onclick="awNuevoArreglo('${id}')">🤝 Arreglo de pago</button>` : ''}${acciones}</div>
-    ${cobros.length ? `<div><b>Últimos pagos</b><ul class="aw-hist">${cobros.map(k => `<li>${esc(fmt(k.monto))} <small>· ${esc(new Date(k.aplicado_en || k.created_at).toLocaleString('es-NI'))}${Number(k.a_favor) > 0 ? ' · ' + esc(fmt(k.a_favor)) + ' a favor' : ''}</small></li>`).join('')}</ul></div>` : ''}
+    ${cobros.length ? `<div><b>Últimos pagos</b><ul class="aw-hist">${cobros.map(k => `<li>${k._recibo ? `<b>Recibo ${esc(k._recibo)}</b> · ` : ''}${esc(fmt(k.monto))} <small>· ${esc(new Date(k.aplicado_en || k.created_at).toLocaleString('es-NI'))}${Number(k.a_favor) > 0 ? ' · ' + esc(fmt(k.a_favor)) + ' a favor' : ''}</small></li>`).join('')}</ul></div>` : ''}
     <div><b>Historial</b><ul class="aw-hist">${eventos.length ? eventos.map(e => `<li>${esc(e.descripcion)}<br><small>${esc(new Date(e.created_at).toLocaleString('es-NI'))}${e.usuario ? ' · ' + esc(e.usuario) : ''}</small></li>`).join('') : '<li><small>Sin movimientos todavía.</small></li>'}</ul></div>
   </div><div class="tl-modal-pie"><button class="btn-secondary" onclick="awCerrarModal()">Cerrar</button></div>`;
 }
@@ -632,6 +640,110 @@ async function awAnularArreglo(arregloId) {
   catch (e) { showToast(err(e), 'error'); }
 }
 
+/* ---------- AUDITORÍA DE RECIBOS ----------
+   Solo LEE: cobros de agua aplicados (y los anulados, marcados) con su recibo de Ventas,
+   por período y por usuario. El número de recibo es el número de venta: solo existe si se cobró. */
+const AUD_PER = [['hoy', 'Hoy'], ['ayer', 'Ayer'], ['antier', 'Antier'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['anio', 'Este año'], ['rango', 'Elegir fechas']];
+function audRango(per) {
+  const h = hoyISO();
+  if (per === 'ayer') return [sumarDias(h, -1), sumarDias(h, -1)];
+  if (per === 'antier') return [sumarDias(h, -2), sumarDias(h, -2)];
+  if (per === 'semana') { const dw = (new Date(h + 'T12:00:00').getDay() + 6) % 7; return [sumarDias(h, -dw), h]; }   // lunes a hoy
+  if (per === 'mes') return [primerDia(h), h];
+  if (per === 'anio') return [h.slice(0, 4) + '-01-01', h];
+  if (per === 'rango') { const a = AW.aud.desde || h, b = AW.aud.hasta || h; return a <= b ? [a, b] : [b, a]; }
+  return [h, h];
+}
+// Inicio y fin del día en hora de Nicaragua (UTC-6, sin horario de verano)
+function audIso(dia, fin) { return new Date(dia + (fin ? 'T23:59:59.999' : 'T00:00:00') + '-06:00').toISOString(); }
+function audQuien(r) { return r.v?.creado_por_nombre || r.k.usuario || 'Sin usuario'; }
+function audFiltradas() { return (AW.aud.filas || []).filter(r => !AW.aud.usuario || audQuien(r) === AW.aud.usuario); }
+async function vistaAuditoria(v) {
+  AW.aud = AW.aud || { per: 'hoy', usuario: '' };
+  const [d, h] = audRango(AW.aud.per);
+  v.innerHTML = '<div class="ag-card"><p class="tln-sub">Cargando recibos…</p></div>';
+  let cob = [], ventas = [];
+  try {
+    cob = await leerTodo(() => sb.from('agua_cobros').select('id,abonado_id,monto,a_favor,estado,venta_id,usuario,aplicado_en,anulado_en')
+      .eq('auth_user_id', AW.userId).in('estado', ['aplicado', 'anulado']).not('venta_id', 'is', null)
+      .gte('aplicado_en', audIso(d)).lte('aplicado_en', audIso(h, true)).order('aplicado_en').order('id'));
+    const ids = [...new Set(cob.map(k => k.venta_id))];
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data, error } = await sb.from('ventas').select('id,numero_venta,total,metodo_pago_nombre,estado,creado_por_nombre,atendido_por,vendedor_nombre,anulada_en')
+        .in('id', ids.slice(i, i + 150)).eq('auth_user_id', AW.userId);
+      if (error) throw error; ventas = ventas.concat(data || []);
+    }
+  } catch (e) { console.error('auditoría:', e); v.innerHTML = `<div class="ag-alerta mal">No se pudieron cargar los recibos: ${esc(err(e))}</div>`; return; }
+  const porId = Object.fromEntries(ventas.map(x => [x.id, x]));
+  AW.aud.filas = cob.map(k => ({ k, v: porId[k.venta_id] || null, a: abonado(k.abonado_id) }))
+    .map(r => ({ ...r, anulado: r.k.estado === 'anulado' || r.v?.estado === 'anulada' }))
+    .sort((x, y) => String(x.k.aplicado_en).localeCompare(String(y.k.aplicado_en)) || String(x.v?.numero_venta || '').localeCompare(String(y.v?.numero_venta || ''), 'es', { numeric: true }));
+  AW.aud.d = d; AW.aud.h = h;
+  const usuarios = [...new Set(AW.aud.filas.map(audQuien))].sort((x, y) => x.localeCompare(y, 'es'));
+  if (AW.aud.usuario && !usuarios.includes(AW.aud.usuario)) usuarios.push(AW.aud.usuario);
+  const filas = audFiltradas(), validas = filas.filter(r => !r.anulado), anuladas = filas.filter(r => r.anulado);
+  const total = n2(validas.reduce((s, r) => s + Number(r.k.monto), 0));
+  const esEf = m => /efectivo/i.test(m || ''), esTr = m => /transfer|tarjeta|banco|dep[oó]sito/i.test(m || '');
+  const grupos = {};
+  filas.forEach(r => { const u = audQuien(r), g = grupos[u] || (grupos[u] = { n: 0, ef: 0, tr: 0, ot: 0, tot: 0, an: 0, anM: 0 });
+    if (r.anulado) { g.an++; g.anM = n2(g.anM + Number(r.k.monto)); return; }
+    const m = Number(r.k.monto), met = r.v?.metodo_pago_nombre || '';
+    g.n++; g.tot = n2(g.tot + m); if (esEf(met)) g.ef = n2(g.ef + m); else if (esTr(met)) g.tr = n2(g.tr + m); else g.ot = n2(g.ot + m); });
+  const rangoTxt = d === h ? fechaCorta(d) : `${fechaCorta(d)} al ${fechaCorta(h)}`;
+  v.innerHTML = `<div class="ag-card"><h3>🔎 Auditoría de recibos</h3>
+    <p class="ag-ayuda">Cada cobro de agua es una venta y su <b>número de recibo es el número de venta</b> (el mismo de Ventas). El número solo se crea cuando se cobra: si se cierra sin cobrar, no se gasta ninguno. Aquí ves quién cobró, cuánto y con qué recibo.</p>
+    <div class="aw-pers">${AUD_PER.map(([k, t]) => `<button type="button" class="aw-per${AW.aud.per === k ? ' activa' : ''}" onclick="AW.aud.per='${k}';awTab('auditoria')">${t}</button>`).join('')}</div>
+    ${AW.aud.per === 'rango' ? `<div class="ag-buscar" style="margin-top:8px"><label class="tln-sub" for="aud-d">Desde</label><input class="ag-inp" type="date" id="aud-d" style="max-width:170px" value="${d}" max="${hoyISO()}">
+      <label class="tln-sub" for="aud-h">Hasta</label><input class="ag-inp" type="date" id="aud-h" style="max-width:170px" value="${h}" max="${hoyISO()}">
+      <button class="btn-secondary" onclick="AW.aud.desde=document.getElementById('aud-d').value;AW.aud.hasta=document.getElementById('aud-h').value;awTab('auditoria')">Ver</button></div>` : ''}
+    <div class="ag-buscar" style="margin-top:10px;align-items:center">
+      <select class="ag-sel" id="aud-usuario" style="max-width:280px" onchange="AW.aud.usuario=this.value;awTab('auditoria')">
+        <option value="">👥 Todos los usuarios (general)</option>${usuarios.map(u => `<option value="${esc(u)}" ${u === AW.aud.usuario ? 'selected' : ''}>👤 ${esc(u)}</option>`).join('')}</select>
+      <span class="tln-sub">${esc(rangoTxt)}</span>
+      <span style="flex:1"></span>
+      <button class="btn-secondary" onclick="awAudImprimir()">🖨️ Imprimir</button><button class="btn-secondary" onclick="awAudExcel()">📊 Excel</button></div>
+    <div class="ag-kpis" style="margin-top:4px">
+      <div class="ag-kpi"><div class="ag-kpi-l">Recibos</div><div class="ag-kpi-v">${validas.length}</div><div class="ag-kpi-s">${(() => { const ns = validas.map(r => r.v?.numero_venta).filter(Boolean).sort((x, y) => x.localeCompare(y, 'es', { numeric: true })); return ns.length ? `Del ${esc(ns[0])} al ${esc(ns[ns.length - 1])}` : 'Ninguno en este período'; })()}</div></div>
+      <div class="ag-kpi"><div class="ag-kpi-l">Cobrado</div><div class="ag-kpi-v">${fmt(total)}</div><div class="ag-kpi-s">Sin contar anulados</div></div>
+      <div class="ag-kpi"><div class="ag-kpi-l">Anulados</div><div class="ag-kpi-v ${anuladas.length ? 'ag-rojo' : ''}">${anuladas.length}</div><div class="ag-kpi-s">${fmt(n2(anuladas.reduce((s, r) => s + Number(r.k.monto), 0)))}</div></div>
+      <div class="ag-kpi"><div class="ag-kpi-l">Usuarios</div><div class="ag-kpi-v">${Object.keys(grupos).length}</div><div class="ag-kpi-s">que cobraron</div></div>
+    </div></div>
+    <div class="ag-card"><h3>👤 Por usuario</h3>${Object.keys(grupos).length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Usuario</th><th class="num">Recibos</th><th class="num">Efectivo</th><th class="num">Transferencia / tarjeta</th><th class="num">Otros</th><th class="num">Total</th><th class="num">Anulados</th></tr></thead><tbody>
+      ${Object.entries(grupos).sort((x, y) => y[1].tot - x[1].tot).map(([u, g]) => `<tr><td><b>${esc(u)}</b></td><td class="num">${g.n}</td><td class="num">${fmt(g.ef)}</td><td class="num">${fmt(g.tr)}</td><td class="num">${fmt(g.ot)}</td><td class="num"><b>${fmt(g.tot)}</b></td><td class="num">${g.an ? `<span class="ag-rojo">${g.an} · ${fmt(g.anM)}</span>` : '—'}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="tln-sub">No hay recibos en este período.</p>'}</div>
+    <div class="ag-card"><h3>🧾 Recibos</h3>${filas.length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th class="num">Monto</th><th>Usuario</th><th>Atendió</th><th>Estado</th></tr></thead><tbody>
+      ${filas.map(r => `<tr${r.anulado ? ' style="opacity:.6"' : ''}><td><b>${esc(r.v?.numero_venta || '—')}</b></td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+        <td>${esc(r.a?.codigo || '—')}</td><td>${esc(r.a ? nombreAb(r.a) : '—')}</td><td>${esc(r.v?.metodo_pago_nombre || '—')}</td><td class="num">${fmt(r.k.monto)}</td>
+        <td>${esc(audQuien(r))}</td><td>${esc(r.v?.atendido_por || r.v?.vendedor_nombre || '—')}</td><td>${r.anulado ? '<span class="ag-pill mal">Anulado</span>' : '<span class="ag-pill ok">Válido</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="tln-sub">No hay recibos en este período.</p>'}</div>`;
+}
+function awAudImprimir() {
+  const filas = audFiltradas(); if (!filas.length) { showToast('No hay recibos para imprimir.', 'warning'); return; }
+  const w = window.open('', '_blank'); if (!w) { showToast('Permite ventanas emergentes para imprimir.', 'warning'); return; }
+  const tot = n2(filas.filter(r => !r.anulado).reduce((s, r) => s + Number(r.k.monto), 0));
+  const rango = AW.aud.d === AW.aud.h ? fechaCorta(AW.aud.d) : `${fechaCorta(AW.aud.d)} al ${fechaCorta(AW.aud.h)}`;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Auditoría de recibos</title><style>
+    body{font-family:Arial,sans-serif;font-size:12px;margin:18px;color:#111}h1{font-size:18px;margin:0}p{margin:2px 0 10px;color:#555}
+    table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:5px 6px;text-align:left}th{background:#f1f5f9}td.n{text-align:right;white-space:nowrap}
+    tr.an td{color:#999;text-decoration:line-through}@media print{button{display:none}}</style></head><body>
+    <button onclick="print()" style="float:right;padding:8px 14px">Imprimir</button>
+    <h1>${esc(nombreNegocio())} — Auditoría de recibos de agua</h1><p>${esc(rango)} · ${esc(AW.aud.usuario || 'Todos los usuarios')} · ${filas.filter(r => !r.anulado).length} recibo(s) válidos · Total ${esc(fmt(tot))}</p>
+    <table><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th>Monto</th><th>Usuario</th><th>Atendió</th><th>Estado</th></tr></thead><tbody>
+    ${filas.map(r => `<tr class="${r.anulado ? 'an' : ''}"><td>${esc(r.v?.numero_venta || '—')}</td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI'))}</td><td>${esc(r.a?.codigo || '')}</td><td>${esc(r.a ? nombreAb(r.a) : '')}</td>
+      <td>${esc(r.v?.metodo_pago_nombre || '')}</td><td class="n">${esc(fmt(r.k.monto))}</td><td>${esc(audQuien(r))}</td><td>${esc(r.v?.atendido_por || r.v?.vendedor_nombre || '')}</td><td>${r.anulado ? 'Anulado' : 'Válido'}</td></tr>`).join('')}
+    </tbody></table></body></html>`);
+  w.document.close();
+}
+function awAudExcel() {
+  const filas = audFiltradas(); if (!filas.length) { showToast('No hay recibos para exportar.', 'warning'); return; }
+  if (!window.XLSX) { showToast('No se pudo cargar Excel. Revisa tu conexión.', 'error'); return; }
+  const ws = XLSX.utils.json_to_sheet(filas.map(r => ({ 'Recibo': r.v?.numero_venta || '', 'Fecha y hora': new Date(r.k.aplicado_en).toLocaleString('es-NI'),
+    'Código': r.a?.codigo || '', 'Abonado': r.a ? nombreAb(r.a) : '', 'Método': r.v?.metodo_pago_nombre || '', 'Monto': Number(r.k.monto),
+    'Usuario': audQuien(r), 'Atendió': r.v?.atendido_por || r.v?.vendedor_nombre || '', 'Estado': r.anulado ? 'Anulado' : 'Válido' })));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Recibos');
+  XLSX.writeFile(wb, `auditoria_recibos_agua_${AW.aud.d}_${AW.aud.h}.xlsx`);
+}
+
 /* ---------- CORTES ---------- */
 function vistaCortes(v) {
   const meses = Number(AW.cfg.meses_corte) || 2;
@@ -794,7 +906,7 @@ async function awInit() {
       return;
     }
     const inicial = (location.hash || '').replace('#', '');
-    await awTab(['inicio', 'cartera', 'abonados', 'mes', 'arreglos', 'cortes', 'otros', 'ajustes'].includes(inicial) ? inicial : 'inicio');
+    await awTab(['inicio', 'cartera', 'abonados', 'mes', 'arreglos', 'cortes', 'auditoria', 'otros', 'ajustes'].includes(inicial) ? inicial : 'inicio');
   } catch (e) {
     console.error('awInit:', e);
     document.getElementById('loader').classList.add('hidden');

@@ -270,6 +270,9 @@ const RCobro = (() => {
   const aPagar = () => r2((Number(E.estado?.resumen?.cobrar ?? E.estado?.resumen?.total) || 0) + (E.propina || 0));
   async function pintarPago() {
     const e = E.estado, r = e.resumen || {}, t = r.texto || {};
+    // ¿Quién atendió? (solo si el negocio lo activó en Configuración → Comprobantes)
+    let atHtml = '';
+    try { const at = motor() && await motor().atendido?.(); if (at && at.activo) atHtml = `<div class="rc-sec">🧾 ¿Quién atendió? <small style="font-weight:400;opacity:.7">(sale en el comprobante)</small></div><select class="rc-in" id="rc-atendido" style="width:100%">${at.opciones}</select>`; } catch (_) {}
     document.getElementById('rc-cuerpo').innerHTML = `
       <div class="rc-ayuda" style="margin:0 0 6px">Cliente: <b>${esc(e.cliente || 'Consumidor final')}</b></div>
       ${e.items.map(i => `<div class="rc-item"><div class="rc-item-n">${esc(i.nombre)}<small>${esc(String(i.cantidad))} × ${esc(i.precioTexto)}</small></div><span class="rc-monto">${esc(i.texto)}</span></div>`).join('')}
@@ -288,6 +291,7 @@ const RCobro = (() => {
       <div id="rc-efectivo" class="rc-fila" style="display:none;margin-top:10px">
         <div><label class="rc-lab" for="rc-recibido">Recibido</label><input class="rc-in" id="rc-recibido" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"/></div>
         <div><span class="rc-lab">Cambio</span><div class="rc-cambio" id="rc-cambio">—</div></div></div>
+      ${atHtml}
       <div class="rc-err" id="rc-err" role="alert"></div>`;
     document.getElementById('rc-pie').innerHTML = `<button type="button" class="rc-btn" id="rc-cobrar" disabled>Cobrar ${esc(f(aPagar()))}</button>
       <button type="button" class="rc-link" id="rc-avanzado">Otras opciones (pago separado por método, puntos, certificados…) →</button>
@@ -342,7 +346,7 @@ const RCobro = (() => {
     document.getElementById('rc-err').textContent = '';
     const mesa = E.comanda.restaurante_mesas?.numero || '';
     let r;
-    try { r = await mot.cobrar({ metodoId: m.id === '__fiado' ? null : m.id, metodoNombre: m.nombre, fiado: m.id === '__fiado', banco: E.banco, notas: `Restaurante · Mesa ${mesa}` }); }
+    try { r = await mot.cobrar({ atendido: document.getElementById('rc-atendido')?.value || null,  metodoId: m.id === '__fiado' ? null : m.id, metodoNombre: m.nombre, fiado: m.id === '__fiado', banco: E.banco, notas: `Restaurante · Mesa ${mesa}` }); }
     catch (e) { r = { ok: false, motivo: 'No se pudo registrar la venta. Intenta de nuevo.' }; }
     E.cobrando = false;
     if (r && r.ok) { if (!E.ventaId) await hecho(r, false); return; }

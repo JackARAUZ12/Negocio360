@@ -1600,6 +1600,7 @@
 
       <label style="margin-top:8px">Observaciones</label>
       <textarea id="nc-observaciones" placeholder="Notas internas (opcional)"></textarea>
+      <div id="nc-atendido-wrap"></div>
 
       <div style="margin-top:14px">
         <button type="button" class="btn-ghost" onclick="previsualizarAmortizacion()">Ver tabla de amortización</button>
@@ -1724,6 +1725,7 @@
 
       <label>Observaciones</label>
       <textarea id="rp-observaciones" placeholder="Opcional"></textarea>
+      <div id="rp-atendido-wrap"></div>
     </div>
     <div class="modal-footer">
       <button class="btn-ghost" onclick="closeModal('modal-registrar-pago')">Cancelar</button>
@@ -2041,7 +2043,7 @@
 <script src="reporte-grupo-shim.js"></script>
 <script src="unidades-medida.js?v=20261008a"></script>
 <script src="cantidad-inteligente.js?v=20261009a"></script>
-<script src="comprobante-carta.js?v=20261101c"></script>
+<script src="comprobante-carta.js?v=20261130a"></script>
 <script src="select-buscable.js?v=20261025e"></script>
 <script src="proforma-de-credito.js?v=20261015a"></script>
 <script src="moneda-alterna.js?v=20261117a"></script>
@@ -2050,7 +2052,8 @@
 <script src="paginar-lectura.js?v=20261029d"></script>
 <script src="pago-separado-credito.js?v=20261102a"></script>
 <script src="credito-retencion.js?v=20261128a"></script>
-<script src="creditos.js?v=20261128a"></script>
+<script src="atendido-por.js?v=20261130a"></script>
+<script src="creditos.js?v=20261130a"></script>
 <script src="creditos-exportar.js?v=20261029c"></script>
 
 <script src="moneda-visualizacion.js?v=1"></script>

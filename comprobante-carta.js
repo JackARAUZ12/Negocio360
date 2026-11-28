@@ -281,6 +281,12 @@ async function generarComprobanteCartaPDF(tipo, datos, items) {
   if (datos.metodo_pago) {
     doc.setFontSize(9); doc.setFont(undefined, 'bold'); doc.setTextColor(20,20,30);
     doc.text(`Método de pago: ${datos.metodo_pago}`, M, y);
+    y += datos.atendido_por ? 5 : 10;
+  }
+  // Quién atendió (solo si el negocio lo activó en Configuración → Comprobantes; quien llama lo manda vacío si no).
+  if (datos.atendido_por) {
+    doc.setFontSize(9); doc.setFont(undefined, 'normal'); doc.setTextColor(60,60,70);
+    doc.text(`Atendido por: ${String(datos.atendido_por).slice(0, 80)}`, M, y);
     y += 10;
   }
 

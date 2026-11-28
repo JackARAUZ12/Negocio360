@@ -175,6 +175,9 @@ const TXCobro = (() => {
   }
   async function pintarPago() {
     const e = E.estado, o = E.orden;
+    // ¿Quién atendió? (solo si el negocio lo activó en Configuración → Comprobantes)
+    let atHtml = '';
+    try { const at = motor() && await motor().atendido?.(); if (at && at.activo) atHtml = `<div class="txc-sec">🧾 ¿Quién atendió? <small style="font-weight:400;opacity:.7">(sale en el comprobante)</small></div><select class="txc-in" id="txc-atendido" style="width:100%">${at.opciones}</select>`; } catch (_) {}
     document.getElementById('txc-cuerpo').innerHTML = `
       <div class="txc-ayuda">Cliente: <b>${esc(o.cliente_nombre || e.cliente || '')}</b></div>
       ${e.items.map(i => `<div class="txc-linea"><span>${esc(i.nombre)}<small>${esc(o.origen || '—')} → ${esc(o.destino || '—')}${o.entrega_real ? ' · entregado ' + esc(TX.fmtFecha(o.entrega_real)) : ''}</small></span><b>${esc(i.texto)}</b></div>`).join('')}
@@ -191,6 +194,7 @@ const TXCobro = (() => {
         <div><label class="txc-lab" for="txc-recibido">Recibido</label><input class="txc-in" id="txc-recibido" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"/></div>
         <div><span class="txc-lab">Cambio</span><div class="txc-cambio" id="txc-cambio">—</div></div></div>
       <div class="txc-info">ℹ️ Se registra como una venta normal: queda en <b>Ventas</b> y en <b>Caja</b> (o en <b>Créditos</b> si es a crédito), con sus impuestos y reportes. La orden queda marcada como cobrada.</div>
+      ${atHtml}
       <div class="txc-err" id="txc-err" role="alert"></div>`;
     document.getElementById('txc-pie').innerHTML = `<button type="button" class="txc-btn" id="txc-cobrar" disabled>Cobrar ${esc(f(aPagar()))}</button>
       <button type="button" class="txc-link" id="txc-avanzado">Otras opciones (pago en varias formas, descuento, crédito por cuotas…) →</button>`;
@@ -299,7 +303,7 @@ const TXCobro = (() => {
       separado = E.sep.filter(l => l.monto > 0).map(l => ({ metodoId: l.metodoId, monto: l.monto, banco: l.bancoId ? (E.bancos.find(b => b.id === l.bancoId) || null) : null }));
       E.metodo = { ...mt, nombre: 'Pago separado (' + separado.map(l => (ms.find(m => m.id === l.metodoId) || {}).nombre).join(' + ') + ')' };
     }
-    try { r = await mot.cobrar({ metodoId: (mt.id === '__fiado' || separado) ? null : mt.id, metodoNombre: E.metodo.nombre, fiado: mt.id === '__fiado', separado, banco: separado ? null : E.banco, notas: observaciones(E.orden) }); }
+    try { r = await mot.cobrar({ atendido: document.getElementById('txc-atendido')?.value || null,  metodoId: (mt.id === '__fiado' || separado) ? null : mt.id, metodoNombre: E.metodo.nombre, fiado: mt.id === '__fiado', separado, banco: separado ? null : E.banco, notas: observaciones(E.orden) }); }
     catch (e) { r = { ok: false, motivo: 'No se pudo registrar la venta. Intenta de nuevo.' }; }
     E.cobrando = false;
     if (r && r.ok) { if (!E.ventaId) await hecho(r, false); return; }

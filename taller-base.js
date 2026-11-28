@@ -181,6 +181,7 @@ async function initTaller() {
     TL.userId = user.id;
     if (user.email) checkAdminAccess(user.email);
     await loadEmpresaConfig(user.id);
+    if (window.N360Atendido) { try { await N360Atendido.cargar(sb, user.id); } catch (_) {} }   // ¿Quién atendió? (solo páginas que lo usan)
     const profile = await loadUserProfile(user.id);
     if (profile) { renderUserInfo(profile, user.email); TL.nombre = `${profile.nombre || ''} ${profile.apellido || ''}`.trim() || user.email?.split('@')[0] || 'Usuario'; }
     else {

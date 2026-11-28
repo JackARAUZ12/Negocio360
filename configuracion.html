@@ -1709,6 +1709,27 @@
           <div class="cfg-status" id="vendedores-status"></div>
         </div>
 
+        <div class="cfg-card fade-in stagger-1" id="atendido-card">
+          <div class="cfg-card-header">
+            <div class="cfg-card-icon">🧾</div>
+            <div>
+              <div class="cfg-card-title">Quién atendió, en el comprobante</div>
+              <div class="cfg-card-desc">Al cobrar aparece “¿Quién atendió?” para elegir el usuario o vendedor (aunque todos entren con el mismo usuario) y su nombre sale impreso en el ticket, PDF y factura. Funciona en Ventas, Venta rápida, Créditos, Proformas, Taller, Microfinanciera y en los paneles que cobran con Ventas (Agua, Restaurante, Clínica, Transporte). No cambia montos, Caja ni inventario.</div>
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div>
+              <div class="cfg-row-label">Mostrar quién atendió</div>
+              <div class="cfg-row-sub" id="atendido-row-sub">Cargando estado actual…</div>
+            </div>
+            <label class="cfg-switch">
+              <input type="checkbox" id="atendido-toggle" disabled />
+              <span class="cfg-switch-track" onclick="onToggleAtendidoClick(event)"></span>
+            </label>
+          </div>
+          <div class="cfg-status" id="atendido-status"></div>
+        </div>
+
         <div class="cfg-card fade-in stagger-1" id="microfinanciera-card">
           <div class="cfg-card-header">
             <div class="cfg-card-icon">💼</div>
@@ -3778,6 +3799,34 @@ async function guardarModuloMicrofinanciera(activo) {
 }
 
 // Panel Agua (mensualidades): se activa/desactiva desde aqui. Apagado por defecto. Al apagarlo no se borra nada.
+// Quién atendió en el comprobante: apagado por defecto. Solo agrega un selector y una línea en el comprobante.
+const TXT_ATENDIDO = a => a ? 'Activado — al cobrar se elige quién atendió y sale en el comprobante.' : 'Desactivado — los comprobantes salen igual que siempre.';
+async function cargarAtendido() {
+  const toggle = document.getElementById('atendido-toggle'), sub = document.getElementById('atendido-row-sub');
+  if (!toggle || !sub) return;
+  try {
+    const { data, error } = await sbClient.from('configuracion_empresa').select('comprobante_atendido').eq('auth_user_id', currentAuthUserId).maybeSingle();
+    if (error) throw error;
+    toggle.checked = data?.comprobante_atendido === true; sub.textContent = TXT_ATENDIDO(toggle.checked); toggle.disabled = false;
+  } catch (e) { console.error('cargarAtendido:', e); sub.textContent = 'No se pudo cargar el estado. Intenta recargar la página.'; }
+}
+function onToggleAtendidoClick(evt) {
+  const toggle = document.getElementById('atendido-toggle');
+  if (toggle.disabled) { evt.preventDefault(); return; }
+  toggle.checked = !toggle.checked; guardarAtendido(toggle.checked);
+}
+async function guardarAtendido(activo) {
+  const toggle = document.getElementById('atendido-toggle'), sub = document.getElementById('atendido-row-sub'), statusEl = document.getElementById('atendido-status');
+  toggle.disabled = true;
+  try {
+    const { error } = await sbClient.from('configuracion_empresa').update({ comprobante_atendido: activo }).eq('auth_user_id', currentAuthUserId);
+    if (error) throw error;
+    sub.textContent = TXT_ATENDIDO(activo);
+    setStatus(statusEl, activo ? 'Listo. Desde la próxima venta se elige quién atendió.' : 'Desactivado. Los comprobantes ya no muestran quién atendió.', true);
+  } catch (e) { console.error('guardarAtendido:', e); toggle.checked = !activo; setStatus(statusEl, 'No se pudo guardar el cambio. Intenta de nuevo.', false); }
+  finally { toggle.disabled = false; }
+}
+
 async function cargarModuloAgua() {
   const toggle = document.getElementById('agua-toggle');
   const sub = document.getElementById('agua-row-sub');
@@ -4666,6 +4715,7 @@ async function initConfiguracion() {
       cargarModuloPanaderia();
       cargarModuloMicrofinanciera();
       cargarModuloVendedores();
+      cargarAtendido();
       cargarModuloComisiones();
       cargarDatosFiscalesCR();
       cargarModuloDiseno();
@@ -4698,7 +4748,7 @@ sbClient.auth.onAuthStateChange((event) => {
 document.addEventListener('DOMContentLoaded', initConfiguracion);
 document.addEventListener('DOMContentLoaded', () => { if (window.lucide) lucide.createIcons(); });
 </script>
-<script src="clinica-comun.js?v=20261029b"></script>
+<script src="clinica-comun.js?v=20261130a"></script>
 <script src="perfiles-guard.js?v=20261128a"></script>
 <script src="modulos-guard.js?v=20261129a"></script>
 <script src="contraste-acento.js?v=20261029a"></script>

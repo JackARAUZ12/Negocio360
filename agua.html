@@ -709,6 +709,8 @@
     .ag-rojo{color:var(--danger);font-weight:800}.ag-verde{color:var(--success);font-weight:800}
     .ag-linea{display:grid;grid-template-columns:1fr 90px 110px 34px;gap:8px;align-items:center;margin-bottom:8px}
     .ag-total{font-size:18px;font-weight:800;text-align:right;margin-top:6px}
+    .aw-pers{display:flex;gap:6px;flex-wrap:wrap}.aw-per{padding:7px 13px;border-radius:999px;border:1px solid var(--border);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+    .aw-per:hover{border-color:var(--accent)}.aw-per.activa{background:var(--accent);border-color:var(--accent);color:#fff}
     .ag-buscar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.ag-buscar .ag-inp{flex:1;min-width:180px}
     .ag-chk{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;margin-top:10px;cursor:pointer}
     .ag-chk input{width:18px;height:18px;margin-top:1px;flex:none}
@@ -906,6 +908,7 @@
         <button type="button" class="ag-tab" data-tab="mes" onclick="awTab('mes')">🗓️ Cobro del mes</button>
         <button type="button" class="ag-tab" data-tab="arreglos" onclick="awTab('arreglos')">🤝 Arreglos</button>
         <button type="button" class="ag-tab" data-tab="cortes" onclick="awTab('cortes')">✂️ Cortes</button>
+        <button type="button" class="ag-tab" data-tab="auditoria" onclick="awTab('auditoria')">🔎 Auditoría</button>
         <button type="button" class="ag-tab" data-tab="otros" onclick="awTab('otros')">🧰 Gastos y más</button>
         <button type="button" class="ag-tab" data-tab="ajustes" onclick="awTab('ajustes')">⚙️ Ajustes</button>
       </div>
@@ -918,8 +921,8 @@
 
 <script src="moneda-visualizacion.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="agua-cobro.js?v=20261129a"></script>
-<script src="agua.js?v=20261129a"></script>
+<script src="agua-cobro.js?v=20261130a"></script>
+<script src="agua.js?v=20261130a"></script>
 <script src="moneda-visualizacion-boton.js?v=20261014c"></script>
 <script src="perfiles-guard.js?v=20261128a"></script>
 <script src="modulos-guard.js?v=20261129a"></script>

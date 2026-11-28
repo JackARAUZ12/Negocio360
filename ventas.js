@@ -169,6 +169,13 @@ function fmtShort(n) {
 // Mismo dato que ya usa auditoria-guard.js (sessionStorage), pero
 // guardado directo en la venta -- para saber cuanto vendio cada
 // usuario sin depender de la bitacora, que solo dura 24 horas.
+// Quién atendió (Configuración → Comprobantes). Vacío si el negocio no lo activó o la venta no lo tiene:
+// en ese caso los comprobantes salen exactamente igual que siempre.
+function atendidoComprobante(venta) {
+  const n = venta && venta.atendido_por ? String(venta.atendido_por).trim().slice(0, 80) : '';
+  return (n && S.empresaConfig && S.empresaConfig.comprobante_atendido === true) ? n : '';
+}
+
 function obtenerNombrePerfilActivo() {
   try {
     const raw = sessionStorage.getItem('n360_perfil_activo');
@@ -5764,6 +5771,7 @@ function dibujarRecibo(doc, venta, items) {
   filaTexto('Fecha:', fmtFecha(venta.fecha) + '  ' + (venta._hora || ''), 8);
   linea();
   filaTexto('Método de pago:', venta.metodo_pago_nombre || '—', 8);
+  if (atendidoComprobante(venta)) filaTexto('Atendido por:', atendidoComprobante(venta), 8);
   linea(5);
   divisor();
 
@@ -5977,7 +5985,7 @@ async function descargarReciboDeVenta(venta, items, opciones = {}) {
         userId: S.userId, numero: venta.numero_venta, fecha: fmtFecha(venta.fecha || todayISO()),
         cliente_nombre: venta.cliente_nombre, cliente_id: venta.cliente_id || null, subtotal: venta.subtotal, descuento: venta.descuento,
         impuesto: venta.impuesto, iva_porcentaje: venta.iva_porcentaje, total: venta.total,
-        metodo_pago: venta.metodo_pago_nombre, observaciones: venta.observaciones,
+        metodo_pago: venta.metodo_pago_nombre, observaciones: venta.observaciones, atendido_por: atendidoComprobante(venta),
         empresaNombre: cfg.nombre_ticket || S.empresaConfig?.nombre_comercial || 'Mi Negocio',
         empresaDireccion: S.empresaConfig?.direccion || '', empresaTelefono: S.empresaConfig?.telefono || S.empresaConfig?.whatsapp || '',
         empresaRuc: S.empresaConfig?.ruc || '', moneda_simbolo: monedaParaMostrar(S.empresaConfig?.moneda),
@@ -6089,6 +6097,7 @@ async function pdfComprobanteCartaVentaDoc(venta) {
       total: venta.total,
       metodo_pago: venta.metodo_pago_nombre,
       observaciones: venta.observaciones,
+      atendido_por: atendidoComprobante(venta),
       empresaNombre: S.empresaConfig?.nombre_comercial || S.currentUser?.nombre_negocio || 'Mi Negocio',
       empresaDireccion: S.empresaConfig?.direccion || '',
       empresaTelefono: S.empresaConfig?.telefono || S.empresaConfig?.whatsapp || '',
@@ -8480,6 +8489,7 @@ function construirDatosReciboDesdeVenta(cfg, venta, items) {
       `No. Venta: ${venta.numero_venta}`,
       `Fecha: ${fmtFecha(venta.fecha||todayISO())}`,
       `Metodo de pago: ${venta.metodo_pago_nombre||'-'}`,
+      ...(atendidoComprobante(venta) ? [`Atendido por: ${atendidoComprobante(venta)}`] : []),
       `Cliente: ${venta.cliente_id ? venta.cliente_nombre : 'Cliente'}`,
       `No. Cliente: ${venta.cliente_id ? (venta._clienteNumero||'-') : venta.numero_venta}`,
     ],
@@ -8512,6 +8522,7 @@ function elementosTicketVentaRawBT(cfg, venta, items, resumen) {
   e.push({ t: 'fila', izq: 'No. Venta:', der: String(venta.numero_venta || ''), negrita: true });
   e.push({ t: 'fila', izq: 'Fecha:', der: fechaTxt });
   e.push({ t: 'fila', izq: 'Método de pago:', der: venta.metodo_pago_nombre || '—' });
+  if (atendidoComprobante(venta)) e.push({ t: 'fila', izq: 'Atendido por:', der: atendidoComprobante(venta) });
   e.push({ t: 'linea' });
   e.push({ t: 'fila', izq: 'Cliente:', der: venta.cliente_id ? (venta.cliente_nombre || 'Cliente') : 'Cliente', negrita: true });
   e.push({ t: 'fila', izq: 'N° Cliente:', der: String(venta.cliente_id ? (venta._clienteNumero || '—') : (venta.numero_venta || '')) });
@@ -8627,7 +8638,7 @@ async function imprimirTicketVentaRapidaCSS(venta, items, resumen) {
           userId: S.userId, numero: venta.numero_venta, fecha: fmtFecha(venta.fecha || todayISO()),
           cliente_nombre: venta.cliente_nombre, cliente_id: venta.cliente_id || null, subtotal: venta.subtotal, descuento: venta.descuento,
           impuesto: venta.impuesto, iva_porcentaje: venta.iva_porcentaje, total: venta.total,
-          metodo_pago: venta.metodo_pago_nombre, observaciones: venta.observaciones,
+          metodo_pago: venta.metodo_pago_nombre, observaciones: venta.observaciones, atendido_por: atendidoComprobante(venta),
           empresaNombre: cfg.nombre_ticket || S.empresaConfig?.nombre_comercial || 'Mi Negocio',
           empresaDireccion: S.empresaConfig?.direccion || '', empresaTelefono: S.empresaConfig?.telefono || S.empresaConfig?.whatsapp || '',
           empresaRuc: S.empresaConfig?.ruc || '', moneda_simbolo: monedaParaMostrar(S.empresaConfig?.moneda),
@@ -8736,6 +8747,7 @@ async function imprimirTicketVentaRapidaCSS(venta, items, resumen) {
   <div class="fila-dato"><span>No. Venta:</span><b>${esc(venta.numero_venta)}</b></div>
   <div class="fila-dato"><span>Fecha:</span><span>${esc(fechaTxt)}</span></div>
   <div class="fila-dato"><span>Método de pago:</span><span>${esc(venta.metodo_pago_nombre||'—')}</span></div>
+  ${atendidoComprobante(venta) ? `<div class="fila-dato"><span>Atendido por:</span><span>${esc(atendidoComprobante(venta))}</span></div>` : ''}
   <div class="linea"></div>
   <div class="fila-dato negrita"><span>Cliente:</span><span>${esc(venta.cliente_id ? venta.cliente_nombre : 'Cliente')}</span></div>
   <div class="fila-dato"><span>N° Cliente:</span><span>${esc(venta.cliente_id ? (venta._clienteNumero||'—') : venta.numero_venta)}</span></div>
@@ -8862,7 +8874,7 @@ async function imprimirTicketNuevaVentaCSS(venta, items, resumen) {
           userId: S.userId, numero: venta.numero_venta, fecha: fmtFecha(venta.fecha || todayISO()),
           cliente_nombre: venta.cliente_nombre, cliente_id: venta.cliente_id || null, subtotal: venta.subtotal, descuento: venta.descuento,
           impuesto: venta.impuesto, iva_porcentaje: venta.iva_porcentaje, total: venta.total,
-          metodo_pago: venta.metodo_pago_nombre, observaciones: venta.observaciones,
+          metodo_pago: venta.metodo_pago_nombre, observaciones: venta.observaciones, atendido_por: atendidoComprobante(venta),
           empresaNombre: cfg.nombre_ticket || S.empresaConfig?.nombre_comercial || 'Mi Negocio',
           empresaDireccion: S.empresaConfig?.direccion || '', empresaTelefono: S.empresaConfig?.telefono || S.empresaConfig?.whatsapp || '',
           empresaRuc: S.empresaConfig?.ruc || '', moneda_simbolo: monedaParaMostrar(S.empresaConfig?.moneda),
@@ -8953,6 +8965,7 @@ async function imprimirTicketNuevaVentaCSS(venta, items, resumen) {
   <div class="fila-dato"><span>No. Venta:</span><b>${esc(venta.numero_venta)}</b></div>
   <div class="fila-dato"><span>Fecha:</span><span>${esc(fechaTxt)}</span></div>
   <div class="fila-dato"><span>Método de pago:</span><span>${esc(venta.metodo_pago_nombre||'—')}</span></div>
+  ${atendidoComprobante(venta) ? `<div class="fila-dato"><span>Atendido por:</span><span>${esc(atendidoComprobante(venta))}</span></div>` : ''}
   <div class="linea"></div>
   <div class="fila-dato negrita"><span>Cliente:</span><span>${esc(venta.cliente_id ? venta.cliente_nombre : 'Cliente')}</span></div>
   <div class="fila-dato"><span>N° Cliente:</span><span>${esc(venta.cliente_id ? (venta._clienteNumero||'—') : venta.numero_venta)}</span></div>
@@ -9304,6 +9317,12 @@ function instalarMotorClinica() {
     async bancos() { return (await cargarBancosDisponibles()).map(b => ({ id: b.id, nombre: b.nombre, moneda: b.moneda || 'NIO' })); },
     irAPago: llegarAlPago,
     // op: { metodoId, metodoNombre, fiado, banco: {id, nombre, moneda}, notas }
+    // "¿Quién atendió?" para la pantalla del panel: apagado → { activo:false } y el panel no dibuja nada.
+    async atendido() {
+      const A = window.N360Atendido; if (!A) return { activo: false };
+      try { await A.cargar(sb, S.userId); } catch (_) { return { activo: false }; }
+      return A.activo() ? { activo: true, opciones: A.opciones() } : { activo: false };
+    },
     async cobrar(op = {}) {
       const avisos = [], tOrig = window.showToast;
       window.showToast = (m, t) => { if (t === 'error' || t === 'warning') avisos.push(String(m)); return tOrig && tOrig(m, t); };
@@ -9311,6 +9330,8 @@ function instalarMotorClinica() {
       try {
         if (!S.carrito.length) return { ok: false, motivo: 'La cuenta está vacía.' };
         if (!llegarAlPago()) return { ok: false, motivo: avisos.pop() || 'Falta un dato de la venta (por ejemplo, el cliente).' };
+        // Quién atendió (si el negocio lo activó): lo elige la pantalla del panel y viaja hasta el comprobante.
+        if (op.atendido && window.N360Atendido) { N360Atendido._recordar(op.atendido); const ea = document.getElementById('n360-atend-normal'); if (ea) ea.value = op.atendido; }
         if (op.notas) { const ob = document.getElementById('venta-observaciones'); if (ob && !ob.value.trim()) ob.value = String(op.notas).slice(0, 1000); }
         if (op.fiado) seleccionarFiado();
         else if (Array.isArray(op.separado) && op.separado.length) {
