@@ -657,7 +657,53 @@ function audRango(per) {
 // Inicio y fin del día en hora de Nicaragua (UTC-6, sin horario de verano)
 function audIso(dia, fin) { return new Date(dia + (fin ? 'T23:59:59.999' : 'T00:00:00') + '-06:00').toISOString(); }
 function audQuien(r) { return r.v?.creado_por_nombre || r.k.usuario || 'Sin usuario'; }
-function audFiltradas() { return (AW.aud.filas || []).filter(r => !AW.aud.usuario || audQuien(r) === AW.aud.usuario); }
+function audFiltradas(u) { const q = u === undefined ? AW.aud.usuario : u; return (AW.aud.filas || []).filter(r => !q || audQuien(r) === q); }
+// "¿Quién atendió?" en la factura: el mismo interruptor de Configuración, también aquí en el panel.
+function atendidoActivo() { return AW.empresaConfig?.comprobante_atendido === true; }
+function atendidoBloque(compacto) {
+  const on = atendidoActivo();
+  if (compacto) return `<div class="aw-at ${on ? 'on' : ''}"><span>🧾 <b>Quién atendió</b> en la factura: ${on ? '<b class="ag-verde">Activado</b>' : 'Desactivado'}</span>
+    <button type="button" class="btn-secondary" style="padding:5px 12px;font-size:12.5px" onclick="awAtendidoCambiar(${!on})">${on ? 'Desactivar' : 'Activar'}</button></div>`;
+  return `<div class="ag-card" id="aw-at-card"><h3>🧾 Quién atendió, en la factura</h3>
+    <p class="ag-ayuda">Al cobrar aparece <b>“¿Quién atendió?”</b> para elegir el usuario o vendedor (aunque todos entren con el mismo usuario) y su nombre sale impreso en el ticket, PDF y factura. No cambia montos ni Caja. Es la misma opción de Configuración: si la cambias aquí, cambia allá.</p>
+    <label class="ag-chk" style="align-items:center"><input type="checkbox" id="aw-at-chk" ${on ? 'checked' : ''} onchange="awAtendidoCambiar(this.checked)"> <span><b>Elegir quién atendió al cobrar</b> — ${on ? 'activado' : 'desactivado'}</span></label></div>`;
+}
+async function awAtendidoCambiar(on) {
+  if (AW._atOcupado) return; AW._atOcupado = true;
+  try {
+    const { error } = await sb.from('configuracion_empresa').update({ comprobante_atendido: !!on }).eq('auth_user_id', AW.userId);
+    if (error) throw error;
+    AW.empresaConfig.comprobante_atendido = !!on;
+    showToast(on ? 'Listo: desde el próximo cobro se elige quién atendió.' : 'Desactivado: las facturas ya no muestran quién atendió.');
+  } catch (e) { console.error('atendido:', e); showToast('No se pudo guardar el cambio: ' + err(e), 'error'); }
+  finally {
+    AW._atOcupado = false;
+    // En Ajustes solo se redibuja esta tarjeta (no se pierde lo que estés escribiendo en las otras)
+    const card = document.getElementById('aw-at-card');
+    if (AW.tab === 'ajustes' && card) card.outerHTML = atendidoBloque(false); else await awTab(AW.tab);
+  }
+}
+// Detalle de las facturas de un usuario en el período elegido
+function awAudVer(i) {
+  const u = (AW.aud.usuariosTabla || [])[i]; if (u == null) return;
+  const filas = audFiltradas(u), val = filas.filter(r => !r.anulado), an = filas.filter(r => r.anulado);
+  const tot = n2(val.reduce((s, r) => s + Number(r.k.monto), 0));
+  const met = {}; val.forEach(r => { const m = r.v?.metodo_pago_nombre || 'Otro'; met[m] = n2((met[m] || 0) + Number(r.k.monto)); });
+  const rango = AW.aud.d === AW.aud.h ? fechaCorta(AW.aud.d) : `${fechaCorta(AW.aud.d)} al ${fechaCorta(AW.aud.h)}`;
+  const ns = val.map(r => r.v?.numero_venta).filter(Boolean).sort((x, y) => x.localeCompare(y, 'es', { numeric: true }));
+  awModal(`${cabModal(`👤 ${esc(u)} · ${esc(rango)}`)}<div class="tl-modal-cuerpo">
+    <div class="ag-kpis">
+      <div class="ag-kpi"><div class="ag-kpi-l">Facturas</div><div class="ag-kpi-v">${val.length}</div><div class="ag-kpi-s">${ns.length ? `Del ${esc(ns[0])} al ${esc(ns[ns.length - 1])}` : '—'}</div></div>
+      <div class="ag-kpi"><div class="ag-kpi-l">Total cobrado</div><div class="ag-kpi-v">${fmt(tot)}</div><div class="ag-kpi-s">${Object.entries(met).map(([m, v]) => `${esc(m)}: ${fmt(v)}`).join(' · ') || '—'}</div></div>
+      <div class="ag-kpi"><div class="ag-kpi-l">Anuladas</div><div class="ag-kpi-v ${an.length ? 'ag-rojo' : ''}">${an.length}</div><div class="ag-kpi-s">${fmt(n2(an.reduce((s, r) => s + Number(r.k.monto), 0)))}</div></div>
+    </div>
+    ${filas.length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Factura</th><th>Hora</th><th>Código</th><th>Abonado</th><th>Método</th><th class="num">Monto</th><th>Atendió</th><th>Estado</th></tr></thead><tbody>
+      ${filas.map(r => `<tr${r.anulado ? ' style="opacity:.6"' : ''}><td><b>${esc(r.v?.numero_venta || '—')}</b></td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI', AW.aud.d === AW.aud.h ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+        <td>${esc(r.a?.codigo || '—')}</td><td>${esc(r.a ? nombreAb(r.a) : '—')}</td><td>${esc(r.v?.metodo_pago_nombre || '—')}</td><td class="num">${fmt(r.k.monto)}</td>
+        <td>${esc(r.v?.atendido_por || r.v?.vendedor_nombre || '—')}</td><td>${r.anulado ? '<span class="ag-pill mal">Anulada</span>' : '<span class="ag-pill ok">Válida</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="tln-sub">No tiene facturas en este período.</p>'}
+  </div><div class="tl-modal-pie"><button class="btn-secondary" onclick="awAudImprimir(${i})">🖨️ Imprimir</button><button class="btn-primary" onclick="awCerrarModal()">Listo</button></div>`);
+}
 async function vistaAuditoria(v) {
   AW.aud = AW.aud || { per: 'hoy', usuario: '' };
   const [d, h] = audRango(AW.aud.per);
@@ -692,6 +738,7 @@ async function vistaAuditoria(v) {
   const rangoTxt = d === h ? fechaCorta(d) : `${fechaCorta(d)} al ${fechaCorta(h)}`;
   v.innerHTML = `<div class="ag-card"><h3>🔎 Auditoría de recibos</h3>
     <p class="ag-ayuda">Cada cobro de agua es una venta y su <b>número de recibo es el número de venta</b> (el mismo de Ventas). El número solo se crea cuando se cobra: si se cierra sin cobrar, no se gasta ninguno. Aquí ves quién cobró, cuánto y con qué recibo.</p>
+    ${atendidoBloque(true)}
     <div class="aw-pers">${AUD_PER.map(([k, t]) => `<button type="button" class="aw-per${AW.aud.per === k ? ' activa' : ''}" onclick="AW.aud.per='${k}';awTab('auditoria')">${t}</button>`).join('')}</div>
     ${AW.aud.per === 'rango' ? `<div class="ag-buscar" style="margin-top:8px"><label class="tln-sub" for="aud-d">Desde</label><input class="ag-inp" type="date" id="aud-d" style="max-width:170px" value="${d}" max="${hoyISO()}">
       <label class="tln-sub" for="aud-h">Hasta</label><input class="ag-inp" type="date" id="aud-h" style="max-width:170px" value="${h}" max="${hoyISO()}">
@@ -708,8 +755,8 @@ async function vistaAuditoria(v) {
       <div class="ag-kpi"><div class="ag-kpi-l">Anulados</div><div class="ag-kpi-v ${anuladas.length ? 'ag-rojo' : ''}">${anuladas.length}</div><div class="ag-kpi-s">${fmt(n2(anuladas.reduce((s, r) => s + Number(r.k.monto), 0)))}</div></div>
       <div class="ag-kpi"><div class="ag-kpi-l">Usuarios</div><div class="ag-kpi-v">${Object.keys(grupos).length}</div><div class="ag-kpi-s">que cobraron</div></div>
     </div></div>
-    <div class="ag-card"><h3>👤 Por usuario</h3>${Object.keys(grupos).length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Usuario</th><th class="num">Recibos</th><th class="num">Efectivo</th><th class="num">Transferencia / tarjeta</th><th class="num">Otros</th><th class="num">Total</th><th class="num">Anulados</th></tr></thead><tbody>
-      ${Object.entries(grupos).sort((x, y) => y[1].tot - x[1].tot).map(([u, g]) => `<tr><td><b>${esc(u)}</b></td><td class="num">${g.n}</td><td class="num">${fmt(g.ef)}</td><td class="num">${fmt(g.tr)}</td><td class="num">${fmt(g.ot)}</td><td class="num"><b>${fmt(g.tot)}</b></td><td class="num">${g.an ? `<span class="ag-rojo">${g.an} · ${fmt(g.anM)}</span>` : '—'}</td></tr>`).join('')}
+    <div class="ag-card"><h3>👤 Por usuario</h3>${Object.keys(grupos).length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Usuario</th><th class="num">Recibos</th><th class="num">Efectivo</th><th class="num">Transferencia / tarjeta</th><th class="num">Otros</th><th class="num">Total</th><th class="num">Anulados</th><th></th></tr></thead><tbody>
+      ${(AW.aud.usuariosTabla = Object.entries(grupos).sort((x, y) => y[1].tot - x[1].tot).map(([u]) => u), Object.entries(grupos).sort((x, y) => y[1].tot - x[1].tot)).map(([u, g], i) => `<tr><td><b>${esc(u)}</b></td><td class="num">${g.n}</td><td class="num">${fmt(g.ef)}</td><td class="num">${fmt(g.tr)}</td><td class="num">${fmt(g.ot)}</td><td class="num"><b>${fmt(g.tot)}</b></td><td class="num">${g.an ? `<span class="ag-rojo">${g.an} · ${fmt(g.anM)}</span>` : '—'}</td><td><button type="button" class="btn-secondary aw-ver" style="padding:5px 12px;font-size:12.5px" onclick="awAudVer(${i})">👁️ Ver</button></td></tr>`).join('')}
       </tbody></table></div>` : '<p class="tln-sub">No hay recibos en este período.</p>'}</div>
     <div class="ag-card"><h3>🧾 Recibos</h3>${filas.length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th class="num">Monto</th><th>Usuario</th><th>Atendió</th><th>Estado</th></tr></thead><tbody>
       ${filas.map(r => `<tr${r.anulado ? ' style="opacity:.6"' : ''}><td><b>${esc(r.v?.numero_venta || '—')}</b></td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
@@ -717,8 +764,9 @@ async function vistaAuditoria(v) {
         <td>${esc(audQuien(r))}</td><td>${esc(r.v?.atendido_por || r.v?.vendedor_nombre || '—')}</td><td>${r.anulado ? '<span class="ag-pill mal">Anulado</span>' : '<span class="ag-pill ok">Válido</span>'}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="tln-sub">No hay recibos en este período.</p>'}</div>`;
 }
-function awAudImprimir() {
-  const filas = audFiltradas(); if (!filas.length) { showToast('No hay recibos para imprimir.', 'warning'); return; }
+function awAudImprimir(i) {
+  const quien = i === undefined ? AW.aud.usuario : (AW.aud.usuariosTabla || [])[i];
+  const filas = audFiltradas(quien); if (!filas.length) { showToast('No hay recibos para imprimir.', 'warning'); return; }
   const w = window.open('', '_blank'); if (!w) { showToast('Permite ventanas emergentes para imprimir.', 'warning'); return; }
   const tot = n2(filas.filter(r => !r.anulado).reduce((s, r) => s + Number(r.k.monto), 0));
   const rango = AW.aud.d === AW.aud.h ? fechaCorta(AW.aud.d) : `${fechaCorta(AW.aud.d)} al ${fechaCorta(AW.aud.h)}`;
@@ -727,7 +775,7 @@ function awAudImprimir() {
     table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:5px 6px;text-align:left}th{background:#f1f5f9}td.n{text-align:right;white-space:nowrap}
     tr.an td{color:#999;text-decoration:line-through}@media print{button{display:none}}</style></head><body>
     <button onclick="print()" style="float:right;padding:8px 14px">Imprimir</button>
-    <h1>${esc(nombreNegocio())} — Auditoría de recibos de agua</h1><p>${esc(rango)} · ${esc(AW.aud.usuario || 'Todos los usuarios')} · ${filas.filter(r => !r.anulado).length} recibo(s) válidos · Total ${esc(fmt(tot))}</p>
+    <h1>${esc(nombreNegocio())} — Auditoría de recibos de agua</h1><p>${esc(rango)} · ${esc(quien || 'Todos los usuarios')} · ${filas.filter(r => !r.anulado).length} recibo(s) válidos · Total ${esc(fmt(tot))}</p>
     <table><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th>Monto</th><th>Usuario</th><th>Atendió</th><th>Estado</th></tr></thead><tbody>
     ${filas.map(r => `<tr class="${r.anulado ? 'an' : ''}"><td>${esc(r.v?.numero_venta || '—')}</td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI'))}</td><td>${esc(r.a?.codigo || '')}</td><td>${esc(r.a ? nombreAb(r.a) : '')}</td>
       <td>${esc(r.v?.metodo_pago_nombre || '')}</td><td class="n">${esc(fmt(r.k.monto))}</td><td>${esc(audQuien(r))}</td><td>${esc(r.v?.atendido_por || r.v?.vendedor_nombre || '')}</td><td>${r.anulado ? 'Anulado' : 'Válido'}</td></tr>`).join('')}
@@ -794,6 +842,7 @@ function vistaAjustes(v) {
     <p class="tln-sub">La mora se suma una vez al mes, al generar el cobro del mes, a quien tenga meses anteriores vencidos (pasados los días de gracia) y sin arreglo de pago.</p>
     <div class="ag-alerta mal" id="awc-err" style="display:none"></div>
     <div class="ag-acciones"><button class="btn-primary" id="awc-ok" onclick="awGuardarAjustes()">Guardar ajustes</button></div></div>
+    ${atendidoBloque(false)}
     <div class="ag-card"><h3>📥 Plantilla de Excel</h3><p class="ag-ayuda">Descarga la plantilla, llena una fila por abonado y súbela en <b>Abonados → Importar Excel</b>.</p>
       <button class="btn-secondary" onclick="awDescargarPlantilla()">⬇️ Descargar plantilla</button></div>`;
 }
