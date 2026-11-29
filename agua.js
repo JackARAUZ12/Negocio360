@@ -211,7 +211,8 @@ async function vistaInicio(v) {
   const moros = activos.length ? Math.round(AW.abonados.filter(a => a.estado === 'activo' && ['atrasado', 'parcial'].includes(calc(a.id).est)).length / activos.length * 100) : 0;
   const kpi = (l, val, s, tab, filtro, cls = '') => `<button type="button" class="ag-kpi ${cls}" onclick="awIrCartera('${filtro || ''}','${tab || 'cartera'}')"><div class="ag-kpi-l">${l}</div><div class="ag-kpi-v">${val}</div>${s ? `<div class="ag-kpi-s">${s}</div>` : ''}</button>`;
   v.innerHTML = `
-    ${!AW.abonados.length ? `<div class="ag-card"><h3>👋 Empieza aquí</h3><p class="ag-ayuda">1) Registra tus abonados uno por uno o súbelos desde la plantilla de Excel. 2) Genera el cobro del mes. 3) Cobra por código.</p>
+    <div id="aw-pp"></div>
+    ${!AW.abonados.length ? `<div class="ag-card" id="aw-empieza"><h3>👋 Empieza aquí</h3><p class="ag-ayuda">1) Registra tus abonados uno por uno o súbelos desde la plantilla de Excel. 2) Genera el cobro del mes. 3) Cobra por código.</p>
       <div class="ag-acciones"><button class="btn-primary" onclick="awEditarAbonado()">＋ Nuevo abonado</button><button class="btn-secondary" onclick="awImportar()">📥 Importar desde Excel</button></div></div>` : ''}
     ${AW.abonados.length && !generado ? `<div class="ag-alerta ambar"><span>🗓️ Todavía no has generado el cobro de <b>${esc(mesTexto(mes))}</b>.</span><button class="btn-primary" style="flex:none" onclick="awTab('mes')">Generar cobro del mes</button></div>` : ''}
     <div class="ag-card"><h3>💳 Cobrar por código</h3>
@@ -236,6 +237,11 @@ async function vistaInicio(v) {
       <button type="button" class="ag-acceso" onclick="navigate('reportes.html')"><span>📊</span><div><b>Reportes</b><small>Ventas y Caja de siempre</small></div></button>
     </div>`;
   setTimeout(() => document.getElementById('aw-cod-rapido')?.focus(), 50);
+  // Primeros pasos del panel (logo, ajustes, Caja, abonados, cobro del mes, primer cobro). Solo lee; si falla, queda "Empieza aquí".
+  try {
+    const pp = document.getElementById('aw-pp');
+    if (pp && window.N360PrimerosPasos?.agua && await window.N360PrimerosPasos.agua(sb, AW.userId, pp)) document.getElementById('aw-empieza')?.remove();
+  } catch (e) { console.warn('primeros pasos agua:', e); }
 }
 function awIrCartera(filtro, tab) {
   if (tab && tab !== 'cartera') { awTab(tab); return; }
@@ -983,7 +989,7 @@ function vistaAjustes(v) {
       ${campo('awc-mora-valor', 'Valor del recargo', c.mora_valor, 'type="number" min="0" step="0.01"')}</div>
     <div class="ag-grid2">${campo('awc-corte', 'Meses atrasados para corte', c.meses_corte, 'type="number" min="1" max="24"')}${campo('awc-recon', 'Cargo de reconexión', c.reconexion, 'type="number" min="0" step="0.01"')}</div>
     <div class="ag-grid2">${campo('awc-iva', 'IVA % (para abonados con IVA)', c.iva_pct, 'type="number" min="0" max="100" step="0.01"')}${campo('awc-prefijo', 'Inicio del código automático', c.prefijo, 'maxlength="8" style="text-transform:uppercase"')}</div>
-    <label class="ag-chk"><input type="checkbox" id="awc-menu" ${c.menu_exclusivo ? 'checked' : ''}> <span><b>Menú solo del panel:</b> el menú de la izquierda muestra solo Panel Agua, Dashboard, Reportes, Estadísticas, Sucursales y Configuración. (No borra ni bloquea nada; se quita desmarcando aquí.)</span></label>
+    <label class="ag-chk"><input type="checkbox" id="awc-menu" ${c.menu_exclusivo ? 'checked' : ''}> <span><b>Menú del panel:</b> el menú de la izquierda esconde lo que el panel ya reemplaza (Ventas, Productos, Clientes, Créditos y Proformas). <b>Caja</b>, Gastos, Compras, Reportes y lo demás siguen ahí. (No borra ni bloquea nada; se quita desmarcando aquí.)</span></label>
     <p class="tln-sub">La mora se suma una vez al mes, al generar el cobro del mes, a quien tenga meses anteriores vencidos (pasados los días de gracia) y sin arreglo de pago.</p>
     <div class="ag-alerta mal" id="awc-err" style="display:none"></div>
     <div class="ag-acciones"><button class="btn-primary" id="awc-ok" onclick="awGuardarAjustes()">Guardar ajustes</button></div></div>

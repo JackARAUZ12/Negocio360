@@ -704,10 +704,13 @@
     setInterval(ciclo, INTERVALO);
   }
 
-  // Panel Agua con "menú solo del panel" (lo enciende el dueño en Ajustes del panel): el menú muestra solo el panel
-  // y lo general. Solo esconde enlaces del menú (no bloquea ninguna página ni toca datos); se apaga desde el mismo panel.
-  const MENU_AGUA = new Set(['agua.html', 'dashboard.html', 'reportes.html', 'estadisticas.html', 'sucursales.html', 'configuracion.html',
-    'chat.html', 'tutoriales.html', 'notificaciones.html', 'general.html']);
+  // Panel Agua con "menú del panel" (lo enciende el dueño en Ajustes del panel; las cuentas nuevas de agua lo traen encendido):
+  // se ESCONDEN solo los módulos que el panel REEMPLAZA (Ventas, Productos, Clientes, Créditos, Proformas…).
+  // Caja y todo lo demás (Gastos, Compras, Bancos, Reportes, Sucursales, Configuración…) siguen en el menú.
+  // Solo esconde enlaces del menú (no bloquea ninguna página ni toca datos); se apaga desde el mismo panel.
+  const AGUA_REEMPLAZA = new Set(['ventas.html', 'productos.html', 'clientes.html', 'creditos.html', 'proformas.html', 'cotizaciones.html',
+    'catalogo360.html', 'codigos-barras.html', 'consulta-inventario.html', 'delivery.html', 'rutas.html',
+    'calculadora-precio.html', 'etiquetas-precio.html', 'produccion.html']);
   function menuSoloAgua() {
     const nav = document.querySelector('.sidebar-nav'); if (!nav) return;
     nav.querySelectorAll('[onclick*="navigate("], a[href$=".html"], a[href*=".html?"]').forEach(el => {
@@ -715,7 +718,7 @@
       if (!href) { const m = (el.getAttribute('onclick') || '').match(/navigate\(['"]([^'"?]+)/); href = m ? m[1] : null; }
       if (!href) return;
       const file = href.split('?')[0].split('/').pop();
-      if (MENU_AGUA.has(file)) return;
+      if (!AGUA_REEMPLAZA.has(file)) return;
       const item = el.closest('.nav-item, .sidebar-item') || el;
       item.style.display = 'none'; item.classList.add('mg-oculto-modulo');
     });

@@ -1497,6 +1497,8 @@ async function finalizarOnboarding() {
     if (moduloEspecialActivo && ['diseno_grafico','imprenta_publicidad','fotografia_video'].includes(tipoNegocioSeleccionado)) { modulosAuto.usa_modulo_diseno = true; }
     if (moduloEspecialActivo && tipoNegocioSeleccionado === 'insumos_medicos') { modulosAuto.usa_modulo_insumos = true; modulosAuto.maneja_lotes_vencimiento = true; }
     if (moduloEspecialActivo && tipoNegocioSeleccionado === 'agroservicio') { modulosAuto.usa_modulo_agro = true; modulosAuto.maneja_lotes_vencimiento = true; modulosAuto.usa_modulo_fiados = true; modulosAuto.maneja_presentaciones = true; }
+    // Agua potable: Panel Agua encendido y el menú del panel (esconde Ventas, Productos, Clientes, Créditos y Proformas; Caja siempre queda)
+    if (moduloEspecialActivo && tipoNegocioSeleccionado === 'agua_potable') { modulosAuto.usa_modulo_agua = true; modulosAuto.agua_config = { menu_exclusivo: true }; }
     if (moduloEspecialActivo && tipoNegocioSeleccionado === 'farmacia') { modulosAuto.usa_modulo_farmacia = true; modulosAuto.usa_farmacia_fase2 = true; modulosAuto.maneja_lotes_vencimiento = true; }
     if (moduloEspecialActivo && ['clinica', 'fisioterapia'].includes(tipoNegocioSeleccionado)) {
       const esp = [...document.querySelectorAll('[data-onb-esp]:checked')].map(el => el.value);
@@ -1556,7 +1558,8 @@ async function finalizarOnboarding() {
     document.getElementById('successScreen').classList.add('active');
 
     // 11f. Redirigir al dashboard
-    window.location.href = 'dashboard.html?onboarding=complete';
+    // Agua potable: entra directo al Panel Agua (ahí están sus primeros pasos)
+    window.location.href = modulosAuto.usa_modulo_agua === true ? 'agua.html' : 'dashboard.html?onboarding=complete';
 
   } catch (err) {
     hideSaving();
@@ -1695,6 +1698,7 @@ const TIPOS_NEGOCIO = [
     { v:'gimnasio', icono:'🏋️', nombre:'Gimnasio' },
     { v:'lavado_autos', icono:'🚿', nombre:'Lavado de autos' },
     { v:'limpieza', icono:'🧹', nombre:'Servicios de limpieza' },
+    { v:'agua_potable', icono:'💧', nombre:'Agua potable / Pozo / Comité de agua' },
     { v:'jardineria', icono:'🌳', nombre:'Jardinería / Paisajismo' },
     { v:'tecnicos_hogar', icono:'🔌', nombre:'Electricista / Plomería / Aire acondicionado' },
     { v:'seguridad', icono:'🛡️', nombre:'Seguridad privada' },
@@ -1773,6 +1777,7 @@ function renderTiposNegocio() {
 // Solo se pre-marcan mientras la persona no haya tocado la seleccion a mano; ella
 // siempre puede marcar o desmarcar lo que quiera.
 const MODULOS_SUGERIDOS_POR_RUBRO = {
+  agua_potable: ['estadisticas','cuentas_por_pagar','salarios','impuestos','sucursales'],
   transporte: ['creditos','proformas','impuestos','cuentas_por_pagar','activos','salarios','rutas','agenda','estadisticas','contabilidad'],
   agroservicio: ['proformas','cuentas_por_pagar','consulta_inventario','codigos_barras','estadisticas','contabilidad','impuestos'],
   insumos_medicos: ['creditos','proformas','impuestos','cuentas_por_pagar','consulta_inventario','codigos_barras',
@@ -1885,6 +1890,7 @@ function renderModuloEspecial() {
   else if (tipoNegocioSeleccionado === 'fisioterapia') especial = { icono:'🏃', nombre:'Módulo de Clínica (terapias)', desc:'Pacientes y expediente con ficha de fisioterapia, quiropraxia y masajes (dolor antes y después, sesión 4 de 10, ejercicios para la casa), agenda y sala de espera, y cobro por Ventas.' };
   else if (tipoNegocioSeleccionado === 'heladeria') especial = { icono:'🍦', nombre:'Módulo de Heladería', desc:'Mesas, comandas y barra (donde se preparan los pedidos), cobro por mesa y pantalla para que los clientes pidan solos desde una tablet del local.' };
   else if (tipoNegocioSeleccionado === 'financiera') especial = { icono:'💼', nombre:'Panel Microfinanciera', desc:'Préstamos y ventas al crédito, cobro en ruta, mora, cobradores con su cartera, cierre del día, documentos (pagaré, contrato, plan de pagos) y reportes de cartera.' };
+  else if (tipoNegocioSeleccionado === 'agua_potable') especial = { icono:'💧', nombre:'Panel Agua', desc:'Abonados por código, cobro del mes, recibo con cada mes pagado, atrasados, arreglos de pago, cortes y reconexión. Con Caja, Gastos y Reportes de siempre.' };
   else if (tipoNegocioSeleccionado === 'clinica') especial = { icono:'🏥', nombre:'Módulo de Clínica', desc:'Pacientes y expediente clínico (médicos con su código de usuario), consultas firmadas, sala de espera sobre la Agenda y cobro por Ventas.' };
 
   if (!especial) { wrap.style.display = 'none'; moduloEspecialActivo = false; return; }

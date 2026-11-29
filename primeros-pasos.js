@@ -107,10 +107,92 @@
     };
   }
 
+  /* ---------- PRIMEROS PASOS DEL PANEL AGUA ----------
+     Para las cuentas de agua potable (Panel Agua encendido) los pasos son los del PANEL, no los de vender productos.
+     Mismo criterio: solo lee, se marca solo, solo para el administrador, se oculta sola o con "Ocultar". */
+  const PASOS_AGUA = [
+    { t: 'Tu logo y datos del negocio', d: 'Salen en el recibo y la factura de cada abonado.', btn: 'Poner logo', url: 'personalizacion.html' },
+    { t: 'Ajustes del cobro', d: 'Día de cobro, días de gracia, mora, reconexión e IVA. Se guardan una vez.', btn: 'Ir a Ajustes', url: 'agua.html#ajustes', tab: 'ajustes' },
+    { t: 'Dinero inicial de Caja', d: 'El efectivo con que empiezas. Así Caja cuadra desde el primer cobro.', btn: 'Ir a Caja', url: 'caja.html' },
+    { t: 'Registra tus abonados', d: 'Uno por uno con su código y cuota, o todos de una vez con la plantilla de Excel.', btn: 'Agregar abonados', url: 'agua.html#abonados', tab: 'abonados' },
+    { t: 'Genera el cobro del mes', d: 'Crea la mensualidad de todos los abonados con un clic.', btn: 'Cobro del mes', url: 'agua.html#mes', tab: 'mes' },
+    { t: 'Haz tu primer cobro', d: 'Busca al abonado por su código, cobra e imprime su recibo.', btn: 'Cobrar por código', url: 'agua.html#inicio', tab: 'inicio' },
+  ];
+  async function estadoAgua(sb, userId) {
+    const [cfg, capital, abon, cargo, cobro] = await Promise.all([
+      sb.from('configuracion_empresa').select('logo_principal_url,agua_config').eq('auth_user_id', userId).maybeSingle(),
+      hayFila(sb, 'capital_negocio', userId).catch(() => false),
+      hayFila(sb, 'agua_abonados', userId),
+      sb.from('agua_cargos').select('id').eq('auth_user_id', userId).eq('tipo', 'mensualidad').limit(1),
+      sb.from('agua_cobros').select('id').eq('auth_user_id', userId).eq('estado', 'aplicado').limit(1),
+    ]);
+    if (cfg.error) throw cfg.error; if (cargo.error) throw cargo.error; if (cobro.error) throw cobro.error;
+    const c = cfg.data || {};
+    return [!!c.logo_principal_url, !!(c.agua_config && c.agua_config.dia_cobro != null), !!capital, abon, (cargo.data || []).length > 0, (cobro.data || []).length > 0];
+  }
+  // dentroPanel: el contenedor del panel (los botones cambian de pestaña sin recargar). Sin él: tarjeta en el Dashboard.
+  function pintarAgua(userId, hechos, dentroPanel) {
+    const n = PASOS_AGUA.length, listos = hechos.filter(Boolean).length, actual = hechos.findIndex(h => !h);
+    estilos();
+    let card = document.getElementById('pp-card');
+    if (dentroPanel) {
+      if (!card) { card = document.createElement('section'); card.id = 'pp-card'; dentroPanel.insertAdjacentElement('afterbegin', card); }
+    } else {
+      const cont = document.getElementById('content'), ancla = cont && cont.querySelector('.greeting-row');
+      if (!cont || !ancla) return;
+      if (!card) { card = document.createElement('section'); card.id = 'pp-card'; ancla.insertAdjacentElement('afterend', card); }
+    }
+    card.innerHTML = `
+      <div class="pp-top">
+        <div>
+          <h2>💧 Primeros pasos del Panel Agua — ${listos} de ${n} listos</h2>
+          <p class="pp-sub">Haz estos pasos en orden y tu servicio de agua queda listo para cobrar.${dentroPanel ? '' : ' Todo se trabaja desde el <b>Panel Agua</b>.'}</p>
+        </div>
+        <button type="button" class="pp-ocultar" title="Ocultar esta guía">Ocultar ✕</button>
+      </div>
+      <div class="pp-barra"><i style="width:${Math.round(listos / n * 100)}%"></i></div>
+      <div class="pp-lista">
+        ${PASOS_AGUA.map((p, i) => `
+          <div class="pp-paso ${hechos[i] ? 'pp-hecho' : (i === actual ? 'pp-actual' : '')}">
+            <div class="pp-num">${hechos[i] ? '✓' : i + 1}</div>
+            <div class="pp-txt">
+              <b>${p.t}</b>
+              <span>${p.d}</span>
+              ${hechos[i] ? '<div class="pp-ok">Hecho</div>' : `<a class="pp-btn" href="${p.url}"${dentroPanel && p.tab ? ` data-pp-tab="${p.tab}"` : ''}>${p.btn} →</a>`}
+            </div>
+          </div>`).join('')}
+      </div>
+      <p class="pp-sub" style="margin:12px 0 0">Opcional: tamaño del ticket, impresora y “¿Quién atendió?” en <b>Ajustes</b> del panel; usuarios de tu equipo en <b>Configuración</b>.</p>`;
+    card.querySelectorAll('[data-pp-tab]').forEach(a => a.addEventListener('click', ev => {
+      if (typeof window.awTab !== 'function') return;
+      ev.preventDefault(); window.awTab(a.getAttribute('data-pp-tab'));
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) {}
+    }));
+    card.querySelector('.pp-ocultar').onclick = () => {
+      try { localStorage.setItem('n360_pp_agua_oculto_' + userId, '1'); } catch (_) {}
+      card.remove();
+    };
+  }
+  async function agua(sb, userId, dentroPanel) {
+    try {
+      if (!sb || !userId || esPerfilTrabajador()) return false;
+      try { if (localStorage.getItem('n360_pp_agua_oculto_' + userId) === '1') return false; } catch (_) {}
+      const hechos = await estadoAgua(sb, userId);
+      if (hechos.every(Boolean)) return false;
+      pintarAgua(userId, hechos, dentroPanel || null);
+      return true;
+    } catch (e) { console.warn('primeros-pasos agua:', e); return false; }
+  }
+
   async function iniciar(sb, userId) {
     try {
       if (!sb || !userId) return;
       if (esPerfilTrabajador()) return;
+      // Cuenta de agua potable: sus primeros pasos son los del Panel Agua (nunca los de vender productos)
+      try {
+        const { data: cf } = await sb.from('configuracion_empresa').select('usa_modulo_agua').eq('auth_user_id', userId).maybeSingle();
+        if (cf && cf.usa_modulo_agua === true) { await agua(sb, userId); return; }
+      } catch (_) {}
       try { if (localStorage.getItem('n360_pp_oculto_' + userId) === '1') return; } catch (_) {}
 
       const [conMovs, conCapital, conProd, conVenta] = await Promise.all([
@@ -127,5 +209,5 @@
     }
   }
 
-  window.N360PrimerosPasos = { iniciar };
+  window.N360PrimerosPasos = { iniciar, agua };
 })();
