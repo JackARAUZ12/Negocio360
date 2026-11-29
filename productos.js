@@ -481,6 +481,9 @@ async function cargarProductos() {
           delta: (desde) => N360Leer.todo(() => baseP().gte('updated_at', desde), 'productos'),
           contar: () => supabaseClient.from('productos').select('id', { count: 'exact', head: true }).eq('auth_user_id', STATE.user.id),
           camposOrden: ['created_at'],
+          // Menos tráfico: un producto nuevo se agrega a la copia (más reciente primero, empate por id) en vez de releer todo
+          ordenar: (a, b) => { const ca = String(a.created_at || ''), cb = String(b.created_at || ''); if (ca !== cb) return ca < cb ? 1 : -1; return String(a.id) < String(b.id) ? -1 : (String(a.id) > String(b.id) ? 1 : 0); },
+          edadMaxMs: 30 * 60 * 1000,
         })
       : await completoP();
 

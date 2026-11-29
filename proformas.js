@@ -1199,6 +1199,13 @@ function calcularEstadoProforma(p) {
   return p.estado;
 }
 
+// Mismo orden que la lectura completa: created_at más reciente primero; empate por id (como N360Leer.todo)
+function ordenProformasLista(a, b) {
+  const ca = String(a.created_at || ''), cb = String(b.created_at || '');
+  if (ca !== cb) return ca < cb ? 1 : -1;
+  return String(a.id) < String(b.id) ? -1 : (String(a.id) > String(b.id) ? 1 : 0);
+}
+
 async function loadProformas() {
   const tbody = document.getElementById('prof-tbody');
   if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Cargando proformas…</td></tr>`;
@@ -1209,7 +1216,9 @@ async function loadProformas() {
       ? await N360Cache.lista({ clave: 'proformas_lista', userId: STATE.userId, completo: completoP,
           delta: (desde) => N360Leer.todo(() => baseP().gte('updated_at', desde), 'proformas'),
           contar: () => sbClient.from('proformas').select('id', { count: 'exact', head: true }).eq('auth_user_id', STATE.userId),
-          camposOrden: ['created_at'] })
+          camposOrden: ['created_at'],
+          // Menos tráfico: una proforma nueva se agrega a la copia (ordenada igual: más reciente primero) en vez de releer todas
+          ordenar: ordenProformasLista, edadMaxMs: 30 * 60 * 1000 })
       : await completoP();
     if (error) throw error;
 

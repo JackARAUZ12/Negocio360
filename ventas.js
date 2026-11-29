@@ -411,19 +411,28 @@ async function loadKPIs() {
 
     // Ventas del mes
     // FIX: mismo criterio — ingreso NETO de IVA
-    const { data: mesVentas } = await N360Leer.todo(() => {
-      let qMes = sb.from('ventas').select('total,ganancia,fecha,impuesto,estado_pago,metodo_pago')
-        .eq('auth_user_id', S.userId).eq('estado','completada')
-        .gte('fecha', mesStart).lt('fecha', siguienteDiaISO(today));
-      if (restriccionKpi) qMes = qMes.eq('creado_por_nombre', restriccionKpi);
-      return qMes;
-    }, 'ventas del mes');
+    // Liviano: el servidor devuelve el mes ya sumado por forma de pago (mismo resultado, sin bajar cada venta).
+    // Si falla, se leen las ventas una por una como antes.
+    let mesVentas = null, cnt = 0;
+    try {
+      const { data: rsm, error: ersm } = await sb.rpc('ventas_resumen_periodo', { p_user: S.userId, p_desde: mesStart, p_hasta_excl: siguienteDiaISO(today), p_creado_por: restriccionKpi || null });
+      if (!ersm && Array.isArray(rsm)) { mesVentas = rsm; cnt = rsm.reduce((s, r) => s + Number(r.n || 0), 0); }
+    } catch (_) { mesVentas = null; }
+    if (!mesVentas) {
+      ({ data: mesVentas } = await N360Leer.todo(() => {
+        let qMes = sb.from('ventas').select('total,ganancia,fecha,impuesto,estado_pago,metodo_pago')
+          .eq('auth_user_id', S.userId).eq('estado','completada')
+          .gte('fecha', mesStart).lt('fecha', siguienteDiaISO(today));
+        if (restriccionKpi) qMes = qMes.eq('creado_por_nombre', restriccionKpi);
+        return qMes;
+      }, 'ventas del mes'));
+      cnt = mesVentas?.length || 0;
+    }
     const devMes = window.N360DevolucionesVenta ? await N360DevolucionesVenta.filasNegativas(sb, S.userId, mesStart, today, { creadoPor: restriccionKpi || null }) : [];
     const mes = (mesVentas || []).concat(devMes);
 
     const totalMes = (mes||[]).reduce((s,r) => s + (Number(r.total) - Number(r.impuesto||0)), 0);
     const ganMes   = (mes||[]).reduce((s,r) => s+Number(r.ganancia),0);
-    const cnt      = mesVentas?.length || 0;
     const ticket   = cnt > 0 ? totalMes/cnt : 0;
 
     setKPI('kpi-mes',     fmt(totalMes), totalMes>0?'positive':'neutral',

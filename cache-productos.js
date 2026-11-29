@@ -48,29 +48,41 @@
     }
     return r;
   }
-  /* op = { clave, userId, completo(), delta(desdeISO), contar(), filtro?(fila), camposOrden?[] } */
+  /* op = { clave, userId, completo(), delta(desdeISO), contar(), filtro?(fila), camposOrden?[],
+          ordenar?(a,b), edadMaxMs? }
+     ordenar: si se da, una fila NUEVA se agrega a la copia y la lista se vuelve a ordenar con esa misma regla
+              (solo para listas ordenadas por un campo que se compara exacto, como created_at); sin ordenar,
+              una fila nueva obliga a leer la lista completa, como siempre.
+     edadMaxMs: cada cuánto se fuerza una lectura completa (por defecto 10 minutos). */
   async function lista(op) {
     if (!op || !op.userId || apagado()) return op.completo();
     const k = 'n360_cl_' + op.clave + '_' + op.userId;
     try {
       const c = leer(k);
-      if (!c || Date.now() - c.t > EDAD_MAX_MS || !c.data.length) return completa(op, k);
+      if (!c || Date.now() - c.t > (op.edadMaxMs || EDAD_MAX_MS) || !c.data.length) return completa(op, k);
       const [d, n] = await Promise.all([op.delta(c.max), op.contar()]);
       if (!d || d.error || !Array.isArray(d.data) || !n || n.error || typeof n.count !== 'number') return completa(op, k);
       const pos = new Map();
       for (let i = 0; i < c.data.length; i++) pos.set(c.data[i].id, i);
       const out = c.data.slice();
       const orden = op.camposOrden || [];
+      let reordenar = false;
       for (let i = 0; i < d.data.length; i++) {
         const f = d.data[i];
         const p = pos.get(f.id);
         const pertenece = !op.filtro || op.filtro(f);
-        if (p === undefined) { if (pertenece) return completa(op, k); continue; } // producto nuevo (si no pertenece a la lista, no importa)
+        if (p === undefined) {                                             // fila nueva (si no pertenece a la lista, no importa)
+          if (!pertenece) continue;
+          if (typeof op.ordenar !== 'function') return completa(op, k);
+          for (let j = 0; j < orden.length; j++) if (f[orden[j]] == null) return completa(op, k); // sin campo de orden: lectura completa
+          pos.set(f.id, out.length); out.push(f); reordenar = true; continue;
+        }
         if (!pertenece) return completa(op, k);                            // salió de la lista (p. ej. desactivado)
         for (let j = 0; j < orden.length; j++) if (out[p][orden[j]] !== f[orden[j]]) return completa(op, k); // podría cambiar el orden
         out[p] = f;
       }
       if (n.count !== out.length) return completa(op, k);                  // se borró o agregó alguno
+      if (reordenar) out.sort(op.ordenar);
       const m = maxActualizado(out);
       if (!m) return completa(op, k);
       guardar(k, out, m > c.max ? m : c.max);

@@ -2517,6 +2517,9 @@ async function loadVentasCategorias(userId) {
     // pago recurrente crea una fila en venta_detalles con tipo_item
     // 'servicio' (ver ventas.js, registro de pago recurrente).
     const restriccionCat = obtenerRestriccionPerfilDashboard();
+    // Liviano: el servidor devuelve el total ya sumado (mismo resultado, sin bajar todas las líneas)
+    const rs = await resumenMesProductos(userId, monthStart, today, restriccionCat);
+    if (rs) { renderDonutChart(rs.ventas > 0 ? (rs.categorias || {}) : {}); return; }
     const { data: ventasMes, error: errV } = await traerIdsVentasDelMes(userId, monthStart, today, restriccionCat);
     if (errV || !ventasMes || ventasMes.length === 0) { renderDonutChart({}); return; }
 
@@ -2532,6 +2535,19 @@ async function loadVentasCategorias(userId) {
     }
     renderDonutChart(map);
   } catch(e) { console.warn('categorias:', e); }
+}
+
+/* Resumen del mes hecho en el servidor (dona + top 5): una sola consulta pequeña en vez de bajar
+   todas las ventas y todas sus líneas dos veces. Si falla, se usa la forma anterior (null). */
+const _resMesCache = {};
+function resumenMesProductos(userId, desde, hasta, restriccion) {
+  const k = [userId, desde, hasta, restriccion || ''].join('|');
+  const c = _resMesCache[k];
+  if (c && Date.now() - c.t < 30000) return c.p;
+  const p = sbClient.rpc('dashboard_mes_productos', { p_user: userId, p_desde: desde, p_hasta: hasta, p_creado_por: restriccion || null })
+    .then(({ data, error }) => (error || !data || typeof data !== 'object') ? null : data, () => null);
+  _resMesCache[k] = { t: Date.now(), p };
+  return p;
 }
 
 async function traerIdsVentasDelMes(userId, monthStart, today, restriccion) {
@@ -2587,6 +2603,13 @@ async function loadTopProductos(userId) {
 
     // Step 1: Get IDs of completed ventas this month
     const restriccionTop = obtenerRestriccionPerfilDashboard();
+    const rs = await resumenMesProductos(userId, monthStart, today, restriccionTop);
+    if (rs) {
+      if (!rs.ventas) { if (list) list.innerHTML = `<div class="empty-table"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8"/></svg><p>Sin ventas este mes</p></div>`; return; }
+      if (!rs.lineas_producto) { if (list) list.innerHTML = `<div class="empty-table"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8"/></svg><p>Sin ventas registradas</p></div>`; return; }
+      pintarTopProductos(list, (rs.top || []).map(x => ({ nombre: x.nombre, cantidad: Number(x.cantidad) || 0, subtotal: Number(x.subtotal) || 0 })));
+      return;
+    }
     const { data: ventasMes, error: errV } = await traerIdsVentasDelMes(userId, monthStart, today, restriccionTop);
 
     if (errV || !ventasMes || ventasMes.length === 0) {
@@ -2625,7 +2648,15 @@ async function loadTopProductos(userId) {
     const top5 = Object.values(grouped)
       .sort((a, b) => b.subtotal - a.subtotal)
       .slice(0, 5);
+    pintarTopProductos(list, top5);
+  } catch(e) {
+    console.warn('top-productos:', e);
+    if (list) list.innerHTML = `<div class="empty-table"><p>Sin ventas registradas</p></div>`;
+  }
+}
 
+function pintarTopProductos(list, top5) {
+  try {
     const colors = ['#5a5af4','#8b5cf6','#22c55e','#f97316','#06b6d4'];
     const sym    = monedaParaMostrar(empresaConfig?.moneda);
 
