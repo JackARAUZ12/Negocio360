@@ -316,13 +316,27 @@ async function loadMetodosPago() {
       .eq('auth_user_id', STATE.userId)
       .eq('activo', true)
       .order('orden');
-    STATE.metodosPago = data || [];
+    // Un método llamado "Crédito"/"Fiado" NO es una forma de pagar: si se usaba aquí, la compra quedaba como pagada
+    // y salía el dinero de Caja aunque se debiera. Las compras al crédito van en Cuentas por pagar.
+    STATE.metodosCreditoOcultos = (data || []).filter(m => esMetodoCreditoCompra(m.nombre)).length;
+    STATE.metodosPago = (data || []).filter(m => !esMetodoCreditoCompra(m.nombre));
     populateMetodosSelect();
   } catch(e) {
     console.warn('loadMetodosPago:', e);
     STATE.metodosPago = [{ id: null, nombre: 'Efectivo', es_default: true }];
     populateMetodosSelect();
   }
+}
+
+function esMetodoCreditoCompra(nombre) { return /cr[eé]dito|fiado/i.test(String(nombre || '')); }
+// Aviso junto a "Método de pago": dónde se registra una compra al crédito
+function avisoCompraCredito(sel) {
+  if (!sel || !sel.parentElement || sel.parentElement.querySelector('.n360-aviso-credito')) return;
+  const p = document.createElement('p');
+  p.className = 'n360-aviso-credito';
+  p.style.cssText = 'font-size:12px;color:var(--text-muted);margin:6px 0 0';
+  p.innerHTML = '¿Te lo dieron <b>al crédito</b>? Regístralo en <a href="cuentas-por-pagar.html" style="color:var(--accent)">Cuentas por pagar</a>: entra al inventario y queda la deuda, sin sacar dinero de Caja. Cuando pagues, el pago se registra ahí mismo.';
+  sel.insertAdjacentElement('afterend', p);
 }
 
 function populateMetodosSelect() {
@@ -341,6 +355,7 @@ function populateMetodosSelect() {
     if (!sel) return;
     sel.innerHTML = opciones;
     if (def) sel.value = def.id || '';
+    avisoCompraCredito(sel);
   });
 }
 

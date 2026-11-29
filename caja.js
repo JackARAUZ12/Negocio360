@@ -1872,14 +1872,14 @@ async function calcularSaldoBanco(bancoId) {
 ===================================================== */
 async function obtenerCuentasTransferencia() {
   const { data: bancos } = await sbClient.from('bancos')
-    .select('id, nombre').eq('auth_user_id', STATE.userId).eq('activo', true).order('nombre');
+    .select('id, nombre, moneda').eq('auth_user_id', STATE.userId).eq('activo', true).order('nombre');
   // "Caja General" NO es una cuenta real propia -- es el TOTAL que
   // suma efectivo + caja chica + todos los bancos, asi que no tiene
   // sentido transferir "hacia/desde" ella misma. Solo Caja Chica y
   // los bancos son cuentas reales que SI se pueden mover entre si.
   return [
-    { valor: 'chica', label: '👛 Caja Chica', origen_caja: 'chica', banco_id: null },
-    ...(bancos || []).map(b => ({ valor: 'banco:' + b.id, label: '🏦 ' + b.nombre, origen_caja: null, banco_id: b.id })),
+    { valor: 'chica', label: '👛 Caja Chica', origen_caja: 'chica', banco_id: null, moneda: monedaBaseNegocio() },
+    ...(bancos || []).map(b => ({ valor: 'banco:' + b.id, label: '🏦 ' + b.nombre, origen_caja: null, banco_id: b.id, moneda: b.moneda === 'USD' ? 'USD' : 'NIO' })),
   ];
 }
 
@@ -1905,11 +1905,41 @@ async function abrirNuevaTransferencia() {
     }),
   })));
   STATE._cuentasTransferenciaCache = cuentasConSaldo;
-  const opciones = cuentasConSaldo.map(c => `<option value="${c.valor}">${c.label} — ${fmt(c.saldo)}</option>`).join('');
+  const opciones = cuentasConSaldo.map(c => `<option value="${c.valor}">${c.label} — ${fmtMoneda(c.saldo, c.moneda)}</option>`).join('');
   origenSel.innerHTML = opciones;
   destinoSel.innerHTML = opciones;
   // Por defecto, destino distinto del origen (si hay mas de 1 opcion)
   if (cuentasConSaldo.length > 1) destinoSel.selectedIndex = 1;
+  trActualizarMoneda();
+}
+
+/* Cada cuenta en SU moneda: el monto se escribe en la moneda de la cuenta de ORIGEN.
+   Si la cuenta de destino tiene otra moneda, se convierte con el tipo de cambio del negocio
+   y se muestra antes de transferir. Ej.: negocio en dólares, de un banco en córdobas a otro
+   en córdobas → se escriben córdobas y entran los mismos córdobas. */
+function trConvertir(monto, de, a) {
+  if (de === a) return round2(monto);
+  const tasa = Number(STATE.empresaConfig?.tasa_cambio_usd || 0);
+  if (!(tasa > 0)) return null;
+  return round2(de === 'NIO' ? monto / tasa : monto * tasa);
+}
+function trCuentasElegidas() {
+  const cuentas = STATE._cuentasTransferenciaCache || [];
+  return { origen: cuentas.find(c => c.valor === document.getElementById('tr-origen')?.value),
+           destino: cuentas.find(c => c.valor === document.getElementById('tr-destino')?.value) };
+}
+function trActualizarMoneda() {
+  const { origen, destino } = trCuentasElegidas();
+  const lab = document.getElementById('tr-monto-label'), info = document.getElementById('tr-conversion');
+  if (!lab || !info) return;
+  const mo = origen?.moneda || monedaBaseNegocio(), md = destino?.moneda || monedaBaseNegocio();
+  lab.textContent = `Monto * (en ${mo === 'USD' ? 'dólares' : 'córdobas'}, ${simboloMoneda(mo)})`;
+  const monto = round2(parseFloat(document.getElementById('tr-monto')?.value) || 0);
+  if (mo === md) { info.textContent = ''; return; }
+  const tasa = Number(STATE.empresaConfig?.tasa_cambio_usd || 0);
+  if (!(tasa > 0)) { info.textContent = '⚠️ Las cuentas tienen monedas distintas: configura el tipo de cambio para poder transferir.'; return; }
+  const entra = monto > 0 ? trConvertir(monto, mo, md) : null;
+  info.textContent = `💱 Monedas distintas (tipo de cambio ${tasa}).` + (entra != null ? ` Entran ${fmtMoneda(entra, md)} a ${destino.label.replace(/^[^\s]+ /, '')}.` : '');
 }
 
 async function obtenerSaldoActualCuenta(origenCaja, bancoId) {
@@ -1943,21 +1973,33 @@ async function guardarTransferencia() {
   const destino = cuentas.find(c => c.valor === destinoVal);
   if (!origen || !destino) { errEl.textContent = 'Elige cuentas válidas.'; return; }
 
+  // El monto escrito está en la moneda de la cuenta de ORIGEN. Se calcula lo que vale en la moneda del negocio
+  // (lo que cuenta en Caja) y lo que entra en la moneda de la cuenta de destino.
+  const base = monedaBaseNegocio();
+  const mo = origen.moneda || base, md = destino.moneda || base;
+  const montoBase = trConvertir(monto, mo, base), montoDestino = trConvertir(monto, mo, md);
+  if (montoBase == null || montoDestino == null || !(montoBase > 0) || !(montoDestino > 0)) {
+    errEl.textContent = 'Las cuentas tienen monedas distintas: configura el tipo de cambio del negocio para poder transferir.'; return;
+  }
+
   setBtnLoading('btn-guardar-transferencia', true);
   try {
     // Saldo FRESCO del origen (el que se vio al abrir el modal pudo cambiar).
     const saldoOrigen = await obtenerSaldoActualCuenta(origen.origen_caja, origen.banco_id);
-    if (monto > saldoOrigen) { errEl.textContent = `No hay suficiente saldo en ${origen.label.replace(/^[^\s]+ /, '')} (disponible: ${fmt(saldoOrigen)}).`; return; }
+    if (monto > saldoOrigen) { errEl.textContent = `No hay suficiente saldo en ${origen.label.replace(/^[^\s]+ /, '')} (disponible: ${fmtMoneda(saldoOrigen, mo)}).`; return; }
 
     const notaTexto = nota ? ` — ${nota}` : '';
     // El servidor registra AMBAS patas juntas (o ninguna), continuando la cadena de saldos.
     const { data, error } = await sbClient.rpc('registrar_transferencia_interna', {
-      p_transferencia_id: crypto.randomUUID(), p_monto: monto,
+      p_transferencia_id: crypto.randomUUID(), p_monto: montoBase,
       p_sale_origen_caja: origen.origen_caja, p_sale_banco: origen.banco_id,
       p_entra_origen_caja: destino.origen_caja, p_entra_banco: destino.banco_id,
       p_concepto_sale: `Transferencia hacia ${destino.label}${notaTexto}`,
       p_concepto_entra: `Transferencia desde ${origen.label}${notaTexto}`,
       p_es_reverso: false, p_fecha: todayISO(),
+      // Monto en la moneda de cada banco (solo cuando su moneda es distinta a la del negocio)
+      p_monto_banco_sale: (origen.banco_id && mo !== base) ? monto : null,
+      p_monto_banco_entra: (destino.banco_id && md !== base) ? montoDestino : null,
     });
     if (error) throw error;
     if (!data?.ok) { errEl.textContent = data?.mensaje || 'No se pudo completar la transferencia.'; return; }
@@ -1980,7 +2022,7 @@ async function loadTransferencias() {
   const tbody = document.getElementById('transferencias-tbody');
   try {
     const { data, error } = await sbClient.from('movimientos_financieros')
-      .select('fecha, concepto, monto, tipo_flujo, transferencia_id, es_reverso, estado, created_at')
+      .select('fecha, concepto, monto, monto_moneda_banco, banco_id, tipo_flujo, transferencia_id, es_reverso, estado, created_at')
       .eq('auth_user_id', STATE.userId).eq('tipo_movimiento', 'TRANSFERENCIA')
       .order('created_at', { ascending: false }).limit(400);
     if (error) throw error;
@@ -1996,6 +2038,20 @@ async function loadTransferencias() {
       grupos.set(m.transferencia_id, g);
     });
     const lista = [...grupos.values()].filter(g => g.egreso && g.ingreso);
+    // Moneda de cada banco: el monto se muestra en la moneda de la cuenta de origen (y lo que entró, si es otra moneda)
+    const monedaDe = new Map((STATE.bancos || []).map(b => [b.id, b.moneda === 'USD' ? 'USD' : 'NIO']));
+    if (lista.some(g => g.egreso.banco_id && !monedaDe.has(g.egreso.banco_id) || g.ingreso.banco_id && !monedaDe.has(g.ingreso.banco_id))) {
+      const { data: bs } = await sbClient.from('bancos').select('id, moneda').eq('auth_user_id', STATE.userId);
+      (bs || []).forEach(b => monedaDe.set(b.id, b.moneda === 'USD' ? 'USD' : 'NIO'));
+    }
+    const base = monedaBaseNegocio();
+    const montoPata = (m) => { const mon = m.banco_id ? (monedaDe.get(m.banco_id) || base) : base;
+      if (mon === base) return { v: Number(m.monto), mon };
+      if (m.monto_moneda_banco != null) return { v: Number(m.monto_moneda_banco), mon };
+      return { v: Number(m.monto), mon: base };   // transferencias viejas: se muestran como se guardaron
+    };
+    const textoMonto = (g) => { const s = montoPata(g.egreso), e = montoPata(g.ingreso);
+      return fmtMoneda(s.v, s.mon) + (e.mon !== s.mon ? ` → ${fmtMoneda(e.v, e.mon)}` : ''); };
     if (!lista.length) { tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">Sin transferencias todavía.</td></tr>'; return; }
 
     tbody.innerHTML = lista.map(g => {
@@ -2006,7 +2062,7 @@ async function loadTransferencias() {
       const accion = (!anulada && !g.reversada)
         ? `<button class="btn-secondary btn-sm" onclick="revertirTransferencia('${g.id}')" title="Devuelve el dinero a la cuenta de origen">↩️ Revertir</button>` : '';
       return `<tr><td>${g.egreso.fecha}</td><td>${esc(nombreCuentaDeConcepto(g.ingreso.concepto, 'Transferencia desde '))}</td>`
-        + `<td>${esc(nombreCuentaDeConcepto(g.egreso.concepto, 'Transferencia hacia '))}</td><td>${fmt(g.egreso.monto)}</td>`
+        + `<td>${esc(nombreCuentaDeConcepto(g.egreso.concepto, 'Transferencia hacia '))}</td><td>${textoMonto(g)}</td>`
         + `<td>${esc(notaDeConcepto(g.egreso.concepto))}</td><td>${estado}</td><td>${accion}</td></tr>`;
     }).join('');
   } catch (e) {
@@ -2020,7 +2076,7 @@ async function loadTransferencias() {
 async function revertirTransferencia(transferenciaId) {
   try {
     const { data: patas, error } = await sbClient.from('movimientos_financieros')
-      .select('tipo_flujo, monto, concepto, origen_caja, banco_id, es_reverso, estado')
+      .select('tipo_flujo, monto, monto_moneda_banco, concepto, origen_caja, banco_id, es_reverso, estado')
       .eq('auth_user_id', STATE.userId).eq('transferencia_id', transferenciaId);
     if (error) throw error;
     const orig = (patas || []).filter(p => !p.es_reverso);
@@ -2034,11 +2090,16 @@ async function revertirTransferencia(transferenciaId) {
     const nombreDestino = nombreCuentaDeConcepto(egreso.concepto, 'Transferencia hacia ');
     const nombreOrigen = nombreCuentaDeConcepto(ingreso.concepto, 'Transferencia desde ');
     const saldoDestino = await obtenerSaldoActualCuenta(ingreso.origen_caja, ingreso.banco_id);
-    if (monto > saldoDestino) {
-      showToast(`No se puede revertir: en ${nombreDestino.replace(/^[^\s]+ /, '')} solo hay ${fmt(saldoDestino)} y se necesitan ${fmt(monto)}.`, 'error');
+    // Lo que tiene que salir de la cuenta que recibió, en SU moneda (el saldo de un banco está en su moneda)
+    let monDest = monedaBaseNegocio();
+    if (ingreso.banco_id) { const { data: bd } = await sbClient.from('bancos').select('moneda').eq('id', ingreso.banco_id).maybeSingle(); monDest = bd?.moneda === 'USD' ? 'USD' : 'NIO'; }
+    const necesita = monDest === monedaBaseNegocio() ? monto
+      : (ingreso.monto_moneda_banco != null ? Number(ingreso.monto_moneda_banco) : (trConvertir(monto, monedaBaseNegocio(), monDest) ?? monto));
+    if (necesita > saldoDestino + 0.004) {
+      showToast(`No se puede revertir: en ${nombreDestino.replace(/^[^\s]+ /, '')} solo hay ${fmtMoneda(saldoDestino, monDest)} y se necesitan ${fmtMoneda(necesita, monDest)}.`, 'error');
       return;
     }
-    if (!confirm(`¿Revertir esta transferencia?\n\nSe devolverán ${fmt(monto)} de ${nombreDestino} a ${nombreOrigen}.`)) return;
+    if (!confirm(`¿Revertir esta transferencia?\n\nSe devolverán ${fmtMoneda(necesita, monDest)} de ${nombreDestino} a ${nombreOrigen}.`)) return;
 
     const { data, error: errRpc } = await sbClient.rpc('registrar_transferencia_interna', {
       p_transferencia_id: transferenciaId, p_monto: monto,
