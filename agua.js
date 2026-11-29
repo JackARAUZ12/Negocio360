@@ -475,7 +475,8 @@ async function awFicha(id) {
     ${c.arreglo ? `<div class="ag-alerta ${c.arreglo.cumple ? '' : 'mal'}" style="display:block"><b>🤝 Arreglo de pago:</b> ${esc(fmt(c.arreglo.r.monto))} · pagado ${esc(fmt(c.arreglo.pagado))} · falta ${esc(fmt(c.arreglo.resta))} ${c.arreglo.cumple ? '· al día' : '· <b>incumplido</b>'}
       <div class="tln-sub">${(c.arreglo.r.cuotas || []).map(q => `${fechaCorta(q.fecha)}: ${fmt(q.monto)}`).join(' · ')}</div></div>` : ''}
     <div class="ag-acciones" style="margin:0"><button class="btn-secondary" onclick="awCargoExtra('${id}')">➕ Cargo extra</button>${!c.arreglo && c.deudaVencida > 0 ? `<button class="btn-secondary" onclick="awNuevoArreglo('${id}')">🤝 Arreglo de pago</button>` : ''}${acciones}</div>
-    ${cobros.length ? `<div><b>Últimos pagos</b><ul class="aw-hist">${cobros.map(k => `<li>${k._recibo ? `<b>Recibo ${esc(k._recibo)}</b> · ` : ''}${esc(fmt(k.monto))} <small>· ${esc(new Date(k.aplicado_en || k.created_at).toLocaleString('es-NI'))}${Number(k.a_favor) > 0 ? ' · ' + esc(fmt(k.a_favor)) + ' a favor' : ''}</small></li>`).join('')}</ul></div>` : ''}
+    ${cobros.length ? `<div><b>Últimos pagos</b><ul class="aw-hist">${cobros.map(k => `<li style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:180px">${k._recibo ? `<b>Recibo ${esc(k._recibo)}</b> · ` : ''}${esc(fmt(k.monto))} <small>· ${esc(new Date(k.aplicado_en || k.created_at).toLocaleString('es-NI'))}${Number(k.a_favor) > 0 ? ' · ' + esc(fmt(k.a_favor)) + ' a favor' : ''}</small></span>
+      ${k.venta_id ? `<span class="aw-acc">${botonesRecibo(k.venta_id, `'${id}'`)}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
     <div><b>Historial</b><ul class="aw-hist">${eventos.length ? eventos.map(e => `<li>${esc(e.descripcion)}<br><small>${esc(new Date(e.created_at).toLocaleString('es-NI'))}${e.usuario ? ' · ' + esc(e.usuario) : ''}</small></li>`).join('') : '<li><small>Sin movimientos todavía.</small></li>'}</ul></div>
   </div><div class="tl-modal-pie"><button class="btn-secondary" onclick="awCerrarModal()">Cerrar</button></div>`;
 }
@@ -713,7 +714,7 @@ function awAudVer(i) {
     ${filas.length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Factura</th><th>Hora</th><th>Código</th><th>Abonado</th><th>Método</th><th class="num">Monto</th><th>Usuario del sistema</th><th>Estado</th></tr></thead><tbody>
       ${filas.map(r => `<tr${r.anulado ? ' style="opacity:.6"' : ''}><td><b>${esc(r.v?.numero_venta || '—')}</b></td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI', AW.aud.d === AW.aud.h ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' }))}</td>
         <td>${esc(r.a?.codigo || '—')}</td><td>${esc(r.a ? nombreAb(r.a) : '—')}</td><td>${esc(r.v?.metodo_pago_nombre || '—')}</td><td class="num">${fmt(r.k.monto)}</td>
-        <td>${esc(audSistema(r))}</td><td>${r.anulado ? '<span class="ag-pill mal">Anulada</span>' : '<span class="ag-pill ok">Válida</span>'}</td></tr>`).join('')}
+        <td>${esc(audSistema(r))}</td><td>${estadoRecibo(r)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="tln-sub">No tiene facturas en este período.</p>'}
   </div><div class="tl-modal-pie"><button class="btn-secondary" onclick="awAudImprimir(${i})">🖨️ Imprimir</button><button class="btn-primary" onclick="awCerrarModal()">Listo</button></div>`);
 }
@@ -728,7 +729,7 @@ async function vistaAuditoria(v) {
       .gte('aplicado_en', audIso(d)).lte('aplicado_en', audIso(h, true)).order('aplicado_en').order('id'));
     const ids = [...new Set(cob.map(k => k.venta_id))];
     for (let i = 0; i < ids.length; i += 150) {
-      const { data, error } = await sb.from('ventas').select('id,numero_venta,total,metodo_pago_nombre,estado,creado_por_nombre,atendido_por,vendedor_nombre,anulada_en')
+      const { data, error } = await sb.from('ventas').select('id,numero_venta,total,metodo_pago_nombre,estado,creado_por_nombre,atendido_por,vendedor_nombre,anulada_en,anulada_por,anulado_motivo')
         .in('id', ids.slice(i, i + 150)).eq('auth_user_id', AW.userId);
       if (error) throw error; ventas = ventas.concat(data || []);
     }
@@ -771,10 +772,11 @@ async function vistaAuditoria(v) {
     <div class="ag-card"><h3>👤 Por persona <small class="tln-sub" style="font-weight:400">(quién atendió; si no se eligió, el usuario que cobró)</small></h3>${Object.keys(grupos).length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Persona</th><th class="num">Recibos</th><th class="num">Efectivo</th><th class="num">Transferencia / tarjeta</th><th class="num">Otros</th><th class="num">Total</th><th class="num">Anulados</th><th></th></tr></thead><tbody>
       ${(AW.aud.usuariosTabla = Object.entries(grupos).sort((x, y) => y[1].tot - x[1].tot).map(([u]) => u), Object.entries(grupos).sort((x, y) => y[1].tot - x[1].tot)).map(([u, g], i) => `<tr><td><b>${esc(u)}</b></td><td class="num">${g.n}</td><td class="num">${fmt(g.ef)}</td><td class="num">${fmt(g.tr)}</td><td class="num">${fmt(g.ot)}</td><td class="num"><b>${fmt(g.tot)}</b></td><td class="num">${g.an ? `<span class="ag-rojo">${g.an} · ${fmt(g.anM)}</span>` : '—'}</td><td><button type="button" class="btn-secondary aw-ver" style="padding:5px 12px;font-size:12.5px" onclick="awAudVer(${i})">👁️ Ver</button></td></tr>`).join('')}
       </tbody></table></div>` : '<p class="tln-sub">No hay recibos en este período.</p>'}</div>
-    <div class="ag-card"><h3>🧾 Recibos</h3>${filas.length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th class="num">Monto</th><th>Atendió</th><th>Usuario del sistema</th><th>Estado</th></tr></thead><tbody>
-      ${filas.map(r => `<tr${r.anulado ? ' style="opacity:.6"' : ''}><td><b>${esc(r.v?.numero_venta || '—')}</b></td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+    <div class="ag-card"><h3>🧾 Recibos</h3><p class="ag-ayuda" style="margin-top:-4px">🖨️ reimprime o manda el recibo · 🚫 lo anula (pide el motivo y queda registrado quién y cuándo).</p>${filas.length ? `<div class="ag-tw"><table class="ag-tabla"><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th class="num">Monto</th><th>Atendió</th><th>Usuario del sistema</th><th>Estado</th><th></th></tr></thead><tbody>
+      ${filas.map(r => `<tr${r.anulado ? ' class="aw-anulado"' : ''}><td><b>${esc(r.v?.numero_venta || '—')}</b></td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
         <td>${esc(r.a?.codigo || '—')}</td><td>${esc(r.a ? nombreAb(r.a) : '—')}</td><td>${esc(r.v?.metodo_pago_nombre || '—')}</td><td class="num">${fmt(r.k.monto)}</td>
-        <td><b>${esc(audQuien(r))}</b></td><td>${esc(audSistema(r))}</td><td>${r.anulado ? '<span class="ag-pill mal">Anulado</span>' : '<span class="ag-pill ok">Válido</span>'}</td></tr>`).join('')}
+        <td><b>${esc(audQuien(r))}</b></td><td>${esc(audSistema(r))}</td><td>${estadoRecibo(r)}</td>
+        <td>${r.anulado || !r.k.venta_id ? '' : `<span class="aw-acc">${botonesRecibo(r.k.venta_id, 'null')}</span>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="tln-sub">No hay recibos en este período.</p>'}</div>`;
 }
 function awAudImprimir(i) {
@@ -791,7 +793,7 @@ function awAudImprimir(i) {
     <h1>${esc(nombreNegocio())} — Auditoría de recibos de agua</h1><p>${esc(rango)} · ${esc(quien || 'Todos los usuarios')} · ${filas.filter(r => !r.anulado).length} recibo(s) válidos · Total ${esc(fmt(tot))}</p>
     <table><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th>Monto</th><th>Atendió</th><th>Usuario del sistema</th><th>Estado</th></tr></thead><tbody>
     ${filas.map(r => `<tr class="${r.anulado ? 'an' : ''}"><td>${esc(r.v?.numero_venta || '—')}</td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI'))}</td><td>${esc(r.a?.codigo || '')}</td><td>${esc(r.a ? nombreAb(r.a) : '')}</td>
-      <td>${esc(r.v?.metodo_pago_nombre || '')}</td><td class="n">${esc(fmt(r.k.monto))}</td><td>${esc(audQuien(r))}</td><td>${esc(audSistema(r))}</td><td>${r.anulado ? 'Anulado' : 'Válido'}</td></tr>`).join('')}
+      <td>${esc(r.v?.metodo_pago_nombre || '')}</td><td class="n">${esc(fmt(r.k.monto))}</td><td>${esc(audQuien(r))}</td><td>${esc(audSistema(r))}</td><td>${r.anulado ? 'Anulado' + esc(anulTexto(r) ? ' — ' + anulTexto(r) : '') : 'Válido'}</td></tr>`).join('')}
     </tbody></table></body></html>`);
   w.document.close();
 }
@@ -800,9 +802,139 @@ function awAudExcel() {
   if (!window.XLSX) { showToast('No se pudo cargar Excel. Revisa tu conexión.', 'error'); return; }
   const ws = XLSX.utils.json_to_sheet(filas.map(r => ({ 'Recibo': r.v?.numero_venta || '', 'Fecha y hora': new Date(r.k.aplicado_en).toLocaleString('es-NI'),
     'Código': r.a?.codigo || '', 'Abonado': r.a ? nombreAb(r.a) : '', 'Método': r.v?.metodo_pago_nombre || '', 'Monto': Number(r.k.monto),
-    'Atendió': audQuien(r), 'Usuario del sistema': audSistema(r), 'Estado': r.anulado ? 'Anulado' : 'Válido' })));
+    'Atendió': audQuien(r), 'Usuario del sistema': audSistema(r), 'Estado': r.anulado ? 'Anulado' : 'Válido',
+    'Anulado por': r.anulado ? (r.v?.anulada_por || '') : '', 'Anulado el': r.anulado && r.v?.anulada_en ? new Date(r.v.anulada_en).toLocaleString('es-NI') : '', 'Motivo de anulación': r.anulado ? (r.v?.anulado_motivo || '') : '' })));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Recibos');
   XLSX.writeFile(wb, `auditoria_recibos_agua_${AW.aud.d}_${AW.aud.h}.xlsx`);
+}
+
+/* ---------- ANULAR Y REIMPRIMIR UN RECIBO ----------
+   Anular usa la MISMA anulación de Ventas (en el servidor, todo o nada): sale de Caja, se revierte el IVA y
+   los meses que pagó vuelven a quedar pendientes. El recibo NO se borra: queda "Anulado" con motivo, quién y cuándo. */
+function anulTexto(r) {
+  if (!r.anulado) return '';
+  const p = [];
+  if (r.v?.anulada_por) p.push('por ' + r.v.anulada_por);
+  if (r.v?.anulada_en) p.push(new Date(r.v.anulada_en).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' }));
+  if (r.v?.anulado_motivo) p.push('Motivo: ' + r.v.anulado_motivo);
+  return p.join(' · ');
+}
+function estadoRecibo(r) {
+  if (!r.anulado) return '<span class="ag-pill ok">Válido</span>';
+  const t = anulTexto(r);
+  return `<span class="ag-pill mal">Anulado</span>${t ? `<div class="aw-anul-info">${esc(t)}</div>` : ''}`;
+}
+// abJs: id del abonado entre comillas (para volver a su ficha) o null (volver a Auditoría)
+function botonesRecibo(ventaId, abJs) {
+  return `<button type="button" class="aw-btn" title="Reimprimir o enviar el recibo" onclick="awReimprimir('${ventaId}')">🖨️</button><button type="button" class="aw-btn aw-btn-anular" title="Anular este recibo" onclick="awAnularRecibo('${ventaId}',${abJs})">🚫 Anular</button>`;
+}
+async function awAnularRecibo(ventaId, abId) {
+  awModal(`${cabModal('🚫 Anular recibo')}<div class="tl-modal-cuerpo"><p class="tln-sub">Revisando el recibo…</p></div>`);
+  let v, k, cargos = [];
+  try {
+    const [rv, rk] = await Promise.all([
+      sb.from('ventas').select('id,numero_venta,total,metodo_pago_nombre,estado,created_at').eq('id', ventaId).eq('auth_user_id', AW.userId).maybeSingle(),
+      sb.from('agua_cobros').select('id,abonado_id,monto,a_favor,aplicaciones,estado,aplicado_en').eq('venta_id', ventaId).eq('auth_user_id', AW.userId).maybeSingle(),
+    ]);
+    if (rv.error) throw rv.error; if (rk.error) throw rk.error;
+    v = rv.data; k = rk.data;
+    const ids = ((k && k.aplicaciones) || []).map(x => x.cargo_id).filter(Boolean);
+    if (ids.length) { const { data } = await sb.from('agua_cargos').select('id,concepto').in('id', ids).eq('auth_user_id', AW.userId); const c = Object.fromEntries((data || []).map(x => [x.id, x.concepto])); cargos = k.aplicaciones.map(x => ({ concepto: c[x.cargo_id] || 'Cargo', monto: Number(x.monto) })); }
+  } catch (e) { document.querySelector('#aw-modal-box .tl-modal-cuerpo').innerHTML = `<div class="ag-alerta mal" style="display:block">No se pudo leer el recibo: ${esc(err(e))}</div>`; return; }
+  const cuerpo = document.querySelector('#aw-modal-box .tl-modal-cuerpo');
+  if (!v || !k) { cuerpo.innerHTML = '<div class="ag-alerta mal" style="display:block">No se encontró el recibo.</div>'; return; }
+  if (v.estado === 'anulada' || k.estado !== 'aplicado') { cuerpo.innerHTML = '<div class="ag-alerta" style="display:block">Este recibo ya está anulado.</div>'; return; }
+  const a = abonado(k.abonado_id), favor = Number(k.a_favor) || 0;
+  const favorUsado = favor > 0 && Number(a?.saldo_favor || 0) + 0.005 < favor;
+  AW.anul = { ventaId, abId: abId || null, numero: v.numero_venta };
+  document.getElementById('aw-modal-box').innerHTML = `${cabModal(`🚫 Anular recibo ${esc(v.numero_venta || '')}`)}<div class="tl-modal-cuerpo">
+    <div class="ag-alerta mal" style="display:block"><b>Esto va a pasar:</b>
+      <ul style="margin:6px 0 0 18px;padding:0;line-height:1.55;list-style:disc">
+        <li>Se anula la factura <b>${esc(v.numero_venta || '')}</b> de <b>${esc(a ? `${a.codigo} · ${nombreAb(a)}` : 'el abonado')}</b> por <b>${esc(fmt(k.monto))}</b>${v.metodo_pago_nombre ? ' (' + esc(v.metodo_pago_nombre) + ')' : ''}.</li>
+        <li>Se descuentan <b>${esc(fmt(k.monto))}</b> de Caja (o del banco donde entró) y se revierte su IVA.</li>
+        ${cargos.length ? `<li>Vuelven a quedar pendientes: ${cargos.map(c => `<b>${esc(c.concepto)}</b> (${esc(fmt(c.monto))})`).join(', ')}.</li>` : ''}
+        ${favor > 0 ? `<li>Se le quitan <b>${esc(fmt(favor))}</b> de saldo a favor que dejó este pago.</li>` : ''}
+        <li>El recibo <b>no se borra</b>: queda como <b>Anulado</b> con el motivo, quién lo anuló y cuándo. Su número no se vuelve a usar.</li>
+      </ul></div>
+    ${favorUsado ? `<div class="ag-alerta mal" style="display:block">⚠️ El saldo a favor que dejó este recibo (${esc(fmt(favor))}) <b>ya se usó en otro mes</b>. No se puede anular sin descuadrar la cuenta del abonado.</div>` : `
+    <div class="ag-campo"><label for="awn-motivo">¿Por qué se anula? <span class="ag-rojo">*</span></label>
+      <textarea class="ag-inp" id="awn-motivo" rows="2" maxlength="300" placeholder="Ej.: cobro equivocado, abonado equivocado, monto mal digitado…" style="resize:vertical"></textarea></div>
+    <div class="ag-campo"><label for="awn-quien">¿Quién anula? <span class="ag-rojo">*</span></label>
+      <input class="ag-inp" id="awn-quien" maxlength="80" value="${esc(AW.nombre || '')}" placeholder="Tu nombre"></div>
+    <p class="tln-sub" style="margin:0">También queda guardado el usuario con que se entró al sistema${AW.nombre ? ` (<b>${esc(AW.nombre)}</b>)` : ''}.</p>
+    <div class="ag-err" id="awn-err" style="color:var(--danger,#dc2626);font-size:13px"></div>`}
+  </div><div class="tl-modal-pie"><button class="btn-secondary" onclick="awVolverDeAnular()">Cancelar</button>${favorUsado ? '' : `<button class="btn-primary" id="awn-btn" style="background:#dc2626;border-color:#dc2626" onclick="awConfirmarAnular()">🚫 Sí, anular recibo</button>`}</div>`;
+  setTimeout(() => document.getElementById('awn-motivo')?.focus(), 50);
+}
+function awVolverDeAnular() { const ab = AW.anul?.abId; AW.anul = null; if (ab) awFicha(ab); else awCerrarModal(); }
+async function awConfirmarAnular() {
+  const s = AW.anul; if (!s || AW.ocupado) return;
+  const motivo = (document.getElementById('awn-motivo')?.value || '').trim(), quien = (document.getElementById('awn-quien')?.value || '').trim();
+  const er = document.getElementById('awn-err');
+  if (motivo.length < 3) { er.textContent = 'Escribe por qué se anula (queda en el registro).'; document.getElementById('awn-motivo').focus(); return; }
+  if (!quien) { er.textContent = 'Escribe quién anula.'; document.getElementById('awn-quien').focus(); return; }
+  const b = document.getElementById('awn-btn'); b.disabled = true; b.textContent = 'Anulando…'; er.textContent = '';
+  AW.ocupado = true;
+  try {
+    const r = await rpc('agua_anular_recibo', { p_venta_id: s.ventaId, p_motivo: motivo, p_quien: quien, p_usuario: AW.nombre || null, p_fecha: hoyISO() });
+    AW.ocupado = false;
+    showToast(r?.ya_anulada ? `El recibo ${s.numero || ''} ya estaba anulado.` : `Recibo ${r?.numero || s.numero || ''} anulado. Se descontó de Caja y los meses volvieron a quedar pendientes.`, r?.ya_anulada ? 'warning' : 'success');
+    AW.anul = null;
+    await awCargar();
+    if (s.abId) awFicha(s.abId); else { awCerrarModal(); }
+    if (AW.tab) await awTab(AW.tab);
+  } catch (e) {
+    AW.ocupado = false; b.disabled = false; b.textContent = '🚫 Sí, anular recibo';
+    er.textContent = err(e);
+  }
+}
+// Reimprimir: el mismo ticket / PDF de Ventas (misma impresora y formato), sin volver a cobrar.
+function awMotorRecibo() {
+  const listo = () => { try { return document.getElementById('aw-motor-rec')?.contentWindow?.N360MotorVenta || null; } catch (_) { return null; } };
+  if (listo()) return Promise.resolve(listo());
+  return AW._motorProm || (AW._motorProm = new Promise((res, rej) => {
+    let fr = document.getElementById('aw-motor-rec');
+    if (!fr) { fr = document.createElement('iframe'); fr.id = 'aw-motor-rec'; fr.title = 'Recibos'; fr.setAttribute('aria-hidden', 'true'); fr.style.cssText = 'position:fixed;width:1px;height:1px;left:-9999px;top:0;border:0;opacity:0'; document.body.appendChild(fr); }
+    fr.src = 'ventas.html?agua_cobro=1&motor=1';
+    let n = 0; const t = setInterval(() => { n++; const m = listo(); if (m) { clearInterval(t); res(m); } else if (n > 400) { clearInterval(t); AW._motorProm = null; rej(new Error('No se pudo preparar el recibo. Revisa tu conexión.')); } }, 50);
+  }));
+}
+async function awReimprimir(ventaId) {
+  let v = null, k = null;
+  try {
+    const [rv, rk] = await Promise.all([
+      sb.from('ventas').select('id,numero_venta,total,estado').eq('id', ventaId).eq('auth_user_id', AW.userId).maybeSingle(),
+      sb.from('agua_cobros').select('abonado_id,monto').eq('venta_id', ventaId).eq('auth_user_id', AW.userId).maybeSingle(),
+    ]);
+    v = rv.data; k = rk.data;
+  } catch (_) {}
+  if (!v) { showToast('No se encontró el recibo.', 'error'); return; }
+  if (v.estado === 'anulada') { showToast('Este recibo está anulado: no se reimprime.', 'warning'); return; }
+  const a = k ? abonado(k.abonado_id) : null, tel = telWa(a?.whatsapp || a?.telefono);
+  AW.reimp = { ventaId, numero: v.numero_venta, total: Number(k?.monto ?? v.total), a, tel };
+  awModal(`${cabModal(`🖨️ Recibo ${esc(v.numero_venta || '')}`)}<div class="tl-modal-cuerpo">
+    <p class="tln-sub" style="margin:0">${a ? `${esc(a.codigo)} · ${esc(nombreAb(a))} · ` : ''}${esc(fmt(AW.reimp.total))}. Sale igual que la primera vez (es una copia, no se vuelve a cobrar).</p>
+    <div class="ag-acciones" style="margin:6px 0 0"><button class="btn-primary" onclick="awReimpTicket()">🧾 Imprimir ticket</button><button class="btn-secondary" onclick="awReimpPdf()">📄 Recibo PDF</button>${tel ? '<button class="btn-secondary" onclick="awReimpWa()">📲 WhatsApp</button>' : ''}</div>
+    <div class="tln-sub" id="awr-estado" style="margin-top:6px"></div>
+  </div><div class="tl-modal-pie"><button class="btn-secondary" onclick="awCerrarModal()">Cerrar</button></div>`);
+}
+async function awReimpTicket() {
+  const s = AW.reimp; if (!s) return;
+  let w = null; try { w = window.open('', '_blank', 'width=380,height=600'); } catch (_) {}
+  const est = document.getElementById('awr-estado'); if (est) est.textContent = 'Preparando el ticket…';
+  try { const m = await awMotorRecibo(); await m.imprimirTicket(s.ventaId, w); if (est) est.textContent = '✅ Ticket enviado a imprimir.'; }
+  catch (e) { try { w && w.close(); } catch (_) {} if (est) est.textContent = ''; showToast(err(e), 'error'); }
+}
+async function awReimpPdf() {
+  const s = AW.reimp; if (!s) return;
+  const est = document.getElementById('awr-estado'); if (est) est.textContent = 'Preparando el PDF…';
+  try { const m = await awMotorRecibo(); await m.descargarRecibo(s.ventaId); if (est) est.textContent = '✅ PDF listo.'; }
+  catch (e) { if (est) est.textContent = ''; showToast(err(e), 'error'); }
+}
+function awReimpWa() {
+  const s = AW.reimp; if (!s || !s.tel) return;
+  const msg = `Hola ${s.a?.nombre || ''}, te reenviamos tu recibo ${s.numero || ''} por ${fmt(s.total)} de ${nombreNegocio()}. ¡Gracias por tu pago!`;
+  window.open(`https://wa.me/${s.tel}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 
 /* ---------- CORTES ---------- */
