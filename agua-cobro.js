@@ -181,7 +181,7 @@ const AWCobro = (() => {
       E.cobro = data;
       const productoId = await servicioAgua();
       sessionStorage.setItem('n360_agua_cobro', JSON.stringify({ cobroId: data.cobro_id, clienteId: data.cliente_id, productoId, base: Number(data.base) || 0,
-        ivaPct: Number(data.iva_pct) || 0, monto: Number(data.monto) || 0, concepto: data.concepto, observaciones: data.concepto, auto: true }));
+        ivaPct: Number(data.iva_pct) || 0, monto: Number(data.monto) || 0, concepto: data.concepto, lineas: Array.isArray(data.lineas) ? data.lineas : null, observaciones: data.concepto, auto: true }));
       document.getElementById('awc-cuerpo').innerHTML = '<div class="awc-cargando">Preparando la venta…</div>';
       document.getElementById('awc-pie').innerHTML = '';
       cargarMotor();

@@ -3348,6 +3348,18 @@ async function aplicarCobroAgua() {
   const it = S.carrito.find(x => x.id === prod.id);
   if (!it) { showToast('No se pudo cargar la mensualidad en la venta.', 'error'); return; }
   it.precio = Math.round((Number(d.base) || 0) * 100) / 100; it.cantidad = 1; if (d.concepto) it.nombre = String(d.concepto).slice(0, 240);
+  // Una línea por mes en la factura ("Pago de marzo 2026", "Pago de abril 2026"…). Solo si las bases de las líneas
+  // suman EXACTAMENTE la base del cobro (así total, IVA y Caja quedan iguales); si no, queda la línea única de siempre.
+  const lin = Array.isArray(d.lineas) ? d.lineas.filter(l => l && l.concepto && Number(l.base) > 0) : [];
+  const sumaLin = Math.round(lin.reduce((t, l) => t + Math.round(Number(l.base) * 100), 0)) / 100;
+  if (lin.length > 1 && lin.length <= 60 && lin.length === (d.lineas || []).length && Math.abs(sumaLin - it.precio) < 0.005) {
+    lin.forEach((l, i) => {
+      const x = i === 0 ? it : { ...it };
+      x.precio = Math.round(Number(l.base) * 100) / 100; x.cantidad = 1; x.descuento = 0; x.nombre = String(l.concepto).slice(0, 240); x.aguaLinea = i + 1;
+      if (i > 0) S.carrito.push(x);
+      recalcItem(x);
+    });
+  } else if (lin.length === 1) it.nombre = String(lin[0].concepto).slice(0, 240);
   recalcItem(it); renderCarrito('servicio');
   // IVA: solo si los meses que se cobran lo llevan (abonado con IVA)
   S.ivaActivo = Number(d.ivaPct) > 0; S.ivaModo = 'unica';
