@@ -725,6 +725,50 @@
     recalcularTitulosSidebar();
   }
 
+  // Dashboard de una cuenta de agua con el menú del panel: fuera los accesos a módulos que el panel reemplaza
+  // (Nueva venta, Nuevo producto, Clientes, Créditos, Proformas…, tarjetas de productos/clientes) y, en su lugar,
+  // accesos al Panel Agua. "Ventas del día/mes" quedan como "Cobrado hoy / este mes" y abren la Auditoría del panel.
+  // Solo esconde y cambia enlaces en pantalla: no toca datos ni cálculos.
+  function inicioAgua() {
+    const cont = document.getElementById('content'); if (!cont) return;
+    if (!document.getElementById('mg-agua-estilo')) {
+      const st = document.createElement('style'); st.id = 'mg-agua-estilo';
+      st.textContent = '.mg-agua-oculto{display:none!important}';
+      document.head.appendChild(st);
+    }
+    const destino = el => {
+      const t = (el.getAttribute('onclick') || '') + ' ' + (el.getAttribute('href') || '');
+      const m = t.match(/([a-z0-9-]+\.html)/i); return m ? m[1].toLowerCase() : null;
+    };
+    cont.querySelectorAll('[onclick], a[href]').forEach(el => {
+      const f = destino(el); if (!f || !AGUA_REEMPLAZA.has(f)) return;
+      if (el.classList.contains('kpi-card') && f === 'ventas.html') {
+        const lab = el.querySelector('.kpi-label');
+        if (lab && /del día/i.test(lab.textContent)) lab.textContent = 'Cobrado hoy';
+        else if (lab && /del mes/i.test(lab.textContent)) lab.textContent = 'Cobrado este mes';
+        el.setAttribute('onclick', "location.href='agua.html#auditoria'");
+        return;
+      }
+      const caja = el.closest('.kpi-card, .action-btn, .alert-item, .chart-card') || el;
+      caja.classList.add('mg-agua-oculto');
+    });
+    cont.querySelectorAll('.chart-card').forEach(c => {
+      const t = c.querySelector('.chart-card-title');
+      if (t && /categor|productos más vendidos/i.test(t.textContent)) c.classList.add('mg-agua-oculto');
+    });
+    const grid = cont.querySelector('.quick-actions-grid');
+    if (grid && !document.getElementById('mg-qa-agua')) {
+      const mk = (id, ico, nom, desc, url) => {
+        const d = document.createElement('div'); d.className = 'action-btn'; d.id = id;
+        d.setAttribute('onclick', `location.href='${url}'`);
+        d.innerHTML = `<div class="action-icon" style="background:var(--accent-soft,rgba(37,99,235,.1));font-size:20px">${ico}</div><span class="action-name">${nom}</span><span class="action-desc">${desc}</span>`;
+        return d;
+      };
+      grid.insertBefore(mk('mg-qa-agua-ab', '➕', 'Nuevo abonado', 'Registrar abonado', 'agua.html#abonados'), grid.firstChild);
+      grid.insertBefore(mk('mg-qa-agua', '💧', 'Cobrar agua', 'Cobrar por código', 'agua.html#inicio'), grid.firstChild);
+    }
+  }
+
   async function init() {
     try { inyectarEstiloEncabezadoMovil(); } catch (e) { /* solo estetico */ }
     if (!window.supabase) return; // la página no cargó el SDK de Supabase
@@ -741,6 +785,9 @@
     asegurarChatEnSidebar();
     try { asegurarTutorialesEnSidebar(); } catch (e) { console.warn("modulos-guard tutoriales:", e); }
     try { if (cfg._aguaMenuExclusivo) menuSoloAgua(); } catch (e) { console.warn('modulos-guard menu agua:', e); }
+    if (cfg._aguaMenuExclusivo && /(^|\/)dashboard\.html$/i.test(location.pathname)) {
+      try { inicioAgua(); setTimeout(() => { try { inicioAgua(); } catch (_) {} }, 3000); } catch (e) { console.warn('modulos-guard inicio agua:', e); }
+    }
     inyectarBotonTutorial(client).catch(e => console.warn("modulos-guard boton tutorial:", e));
     inyectarBuscadorSidebar();
     try { iniciarContabilidadEnFondo(client, session.user.id); } catch (e) { console.warn('modulos-guard conta fondo:', e); }
