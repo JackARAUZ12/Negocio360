@@ -392,6 +392,6 @@ const AWCobro = (() => {
     E.abierto = false; E.alCerrar = null;
     if (typeof fin === 'function') { try { fin(cobrado); } catch (_) {} }
   }
-  return { abrir, cerrar, _estado: () => E };
+  return { abrir, cerrar, servicio: servicioAgua, _estado: () => E };
 })();
 window.AWCobro = AWCobro;

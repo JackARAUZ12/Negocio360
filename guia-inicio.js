@@ -44,6 +44,15 @@
   };
 
   let sb = null, uid = null, esDemo = false, paso = null;
+  // Cuentas de AGUA (Panel Agua encendido): el paso 2 no es "primer producto" (Productos no está en su menú),
+  // es "primer abonado" en el Panel Agua. Al guardarlo se asegura el servicio "Servicio de agua" (el mismo que
+  // crea el primer cobro), y con eso el servidor da el paso por hecho. Mismo orden y mismos candados.
+  let esAgua = false;
+  function modoAgua() {
+    esAgua = true;
+    PAGINA.producto = 'agua.html';
+    Object.keys(PERMITIDAS).forEach(k => { if (!PERMITIDAS[k].includes('agua.html')) PERMITIDAS[k].push('agua.html'); });
+  }
   let reloj = null, sondeo = null, pausa = false, ultimaClave = '', ultimoObjetivo = null;
 
   const espera = ms => new Promise(r => setTimeout(r, ms));
@@ -163,6 +172,13 @@
     const irMenu = (pag, titulo, texto) => {
       const link = enlaceMenu(pag);
       if (link && visible(link)) return { objetivo: link, titulo, texto, dim: true };
+      // El menú ya está abierto pero el enlace quedó más abajo (fuera de la vista): bajar hasta él,
+      // en vez de pedir "Abre el menú" (eso dejaba a la persona abriendo y cerrando el menú sin avanzar).
+      const r = link && link.getBoundingClientRect();
+      if (r && r.width > 0 && r.right > 0 && r.left < window.innerWidth) {
+        if (link !== ultimoObjetivo || !visible(link)) { ultimoObjetivo = link; try { link.scrollIntoView({ block: 'center' }); } catch (_) {} }
+        return { objetivo: link, titulo, texto, dim: true };
+      }
       const ham = botonMenu();
       if (ham) return { objetivo: ham, titulo: 'Abre el menú', texto: 'Toca aquí para abrir el menú de módulos.', dim: true };
       if (link && link.offsetParent && link !== ultimoObjetivo) { ultimoObjetivo = link; try { link.scrollIntoView({ block: 'center' }); } catch (_) {} }
@@ -192,6 +208,24 @@
       return { objetivo: null, titulo: 'Pon tu saldo inicial de caja',
         texto: 'Tu caja está en 0. Escribe con cuánto efectivo empieza tu negocio.',
         botones: [{ txt: 'Poner mi saldo inicial', fn: () => { try { openModal('modal-capital-inicial'); } catch (_) {} } }] };
+    }
+
+    if (paso === 'producto' && esAgua) {
+      if (archivo !== 'agua.html') {
+        return irMenu('agua.html', 'Toca aquí: Panel Agua',
+          'Ahí registras a tus abonados: las personas a las que les cobras el agua.');
+      }
+      if (modalAbierto('aw-modal', 'abierto')) {
+        const btn = document.getElementById('awe-guardar');
+        if (btn && visible(btn)) {
+          return { objetivo: btn, titulo: 'Llena los datos y toca aquí',
+            texto: 'Nombre, dirección y cuota mensual (el código se pone solo). Luego toca Guardar.', dim: false };
+        }
+        return null;
+      }
+      const nuevo = Array.from(document.querySelectorAll('[onclick="awEditarAbonado()"]')).find(visible);
+      if (nuevo) return { objetivo: nuevo, titulo: 'Toca aquí: Nuevo abonado', texto: 'Para registrar a tu primer abonado con su código y su cuota.', dim: true };
+      return { objetivo: null, titulo: 'Registra tu primer abonado', texto: 'Busca el botón "Nuevo abonado" en el Panel Agua.' };
     }
 
     if (paso === 'producto') {
@@ -344,8 +378,8 @@
     detener();
     document.documentElement.classList.remove('gi-activa');
     ventana(`<div class="gi-ico">🎉</div>${puntos(4)}<h2>¡Todo listo!</h2>
-      <p>Ya se desbloquearon todos los módulos. Lo siguiente: registrar tu primera venta en <b>Ventas</b>.</p>`,
-      'Empezar a usar Negocio360', () => { cerrarVentana(); location.href = 'dashboard.html'; });
+      <p>${esAgua ? 'Ya se desbloquearon todos los módulos. Lo siguiente: en el <b>Panel Agua</b> genera el cobro del mes y haz tu primer cobro.' : 'Ya se desbloquearon todos los módulos. Lo siguiente: registrar tu primera venta en <b>Ventas</b>.'}</p>`,
+      'Empezar a usar Negocio360', () => { cerrarVentana(); location.href = esAgua ? 'agua.html' : 'dashboard.html'; });
   }
 
   function avanzar(anterior, nuevo) {
@@ -353,8 +387,8 @@
     if (esDemo) ssSet('n360_guia_demo_' + uid, nuevo);
     if (nuevo === 'listo') { lsSet('n360_guia_listo_' + uid, '1'); return terminar(); }
     const msg = anterior === 'caja'
-      ? ['✅', '¡Muy bien!', 'Tu caja ya tiene su saldo inicial. Ahora vamos a cargar tu inventario.']
-      : ['📦', '¡Excelente!', 'Ya tienes tu primer producto. Falta un último paso.'];
+      ? ['✅', '¡Muy bien!', esAgua ? 'Tu caja ya tiene su saldo inicial. Ahora vamos a registrar a tu primer abonado.' : 'Tu caja ya tiene su saldo inicial. Ahora vamos a cargar tu inventario.']
+      : (esAgua ? ['💧', '¡Excelente!', 'Ya registraste a tu primer abonado. Falta un último paso.'] : ['📦', '¡Excelente!', 'Ya tienes tu primer producto. Falta un último paso.']);
     ventana(`<div class="gi-ico">${msg[0]}</div>${puntos(ORDEN.indexOf(nuevo) + 1)}<h2>${msg[1]}</h2><p>${msg[2]}</p>`,
       'Continuar', () => { cerrarVentana(); arrancarSondeo(); });
   }
@@ -421,6 +455,19 @@
           await revisar(); return paso !== 'caja';
         };
         setTimeout(async () => { if (!(await ver())) setTimeout(ver, 2500); }, 1200);
+      }
+      if (paso === 'producto' && esAgua && ev.target.closest('#awe-guardar')) {
+        const ver = async () => {
+          if (modalAbierto('aw-modal', 'abierto')) return false;          // sigue abierto: faltan datos o hubo error
+          try {
+            const { data } = await sb.from('agua_abonados').select('id').eq('auth_user_id', uid).limit(1);
+            if (!data || !data.length) return false;
+            if (window.AWCobro && typeof window.AWCobro.servicio === 'function') await window.AWCobro.servicio();
+          } catch (_) { return false; }
+          if (esDemo) { avanzar('producto', 'tutoriales'); return true; }
+          await revisar(); return paso !== 'producto';
+        };
+        setTimeout(async () => { if (!(await ver())) setTimeout(ver, 2500); }, 1500);
       }
       if (paso === 'producto' && ev.target.closest('#btnGuardarProducto')) {
         const ver = async () => {
@@ -490,6 +537,10 @@
       paso = r.paso;
     }
     if (!ORDEN.includes(paso)) return;
+    try {
+      const { data: cf } = await sb.from('configuracion_empresa').select('usa_modulo_agua').eq('auth_user_id', uid).maybeSingle();
+      if (cf && cf.usa_modulo_agua === true) modoAgua();
+    } catch (_) {}
 
     // 1) Esperar a que elija usuario y ponga su código (si usa multiusuario)
     if (r.multiusuario !== false) {
@@ -532,6 +583,13 @@
     }
     // En Caja la ventana de saldo inicial sale sola (como en una cuenta real), también en demostración.
     if (paso === 'caja' && archivo === 'caja.html') abrirSaldoInicialSolo();
+    // Cuenta de agua que YA tiene abonados (ej. los importó): el paso 2 ya está hecho de verdad.
+    if (esAgua && !esDemo && paso === 'producto' && archivo === 'agua.html') {
+      try {
+        const { data } = await sb.from('agua_abonados').select('id').eq('auth_user_id', uid).limit(1);
+        if (data && data.length && window.AWCobro && typeof window.AWCobro.servicio === 'function') { await window.AWCobro.servicio(); await revisar(); }
+      } catch (_) {}
+    }
     arrancarSondeo();
     reloj = setInterval(dibujar, 300);
     window.addEventListener('resize', dibujar);
