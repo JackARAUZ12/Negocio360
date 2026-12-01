@@ -3309,6 +3309,17 @@ async function pruebaEdicionMasiva(browser, base) {
     // 7) Excel: bajar y subir
     const [desc] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#pem button:has-text("Bajar Excel")')]);
     verificar(/costos_precios_existencias_.*\.xlsx$/.test(desc.suggestedFilename()), `${tag}: "Bajar Excel" descarga el archivo con los productos`);
+    { const XL = require(path.join(__dirname, 'vendor', 'xlsx.full.min.js')); const wb = XL.read(fs.readFileSync(await desc.path()), { type: 'buffer', cellStyles: true });
+      const ws = wb.Sheets['Productos'], cab = XL.utils.sheet_to_json(ws, { header: 1 })[0], ult = cab.length - 1;
+      const costo = ws[XL.utils.encode_cell({ r: 1, c: cab.indexOf('Costo') })];
+      verificar(cab[0] === 'Código' && cab[1] === 'Producto' && cab[ult] === 'ID (no cambiar)' && ws['!cols'][ult].hidden === true && !!ws['!autofilter'] && costo && costo.z === '#,##0.00',
+        `${tag}: el Excel sale ordenado (Código, Producto… y el ID oculto al final), con filtros y dinero con 2 decimales`);
+      const r1 = XL.utils.sheet_to_json(ws, { header: 1 }); const fila = r1.findIndex(x => x[1] === 'Acetaminofén 500 mg'); ws[XL.utils.encode_cell({ r: fila, c: cab.indexOf('Costo') })] = { t: 'n', v: 7 };
+      const buf = Buffer.from(XL.write(wb, { type: 'base64', bookType: 'xlsx' }), 'base64');
+      await page.setInputFiles('#pem-arch', { name: 'vuelta.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf });
+      await page.waitForFunction(() => /Leí/.test(document.getElementById('pem-aviso').textContent), null, { timeout: 10000 });
+      verificar(await page.inputValue('#pem .pem-in[data-id="prod-acet"][data-k="costo"]') === '7' && /1 producto con cambios/.test(await page.textContent('#pem-aviso')), `${tag}: el mismo Excel bajado, cambiado y vuelto a subir funciona (solo cambia lo que se editó)`);
+      await page.click('#pem-limpiar'); await page.waitForTimeout(150); }
     const b64 = await page.evaluate(() => {
       const filas = [['ID (no cambiar)', 'Código', 'Producto', 'Categoría', 'Costo', 'Costo: Proveedor A', 'Costo: Proveedor B', 'Precio', 'Precio: Precio base', 'Precio: MAYORISTA', 'Existencia'],
         ['prod-acet', '', 'Acetaminofén 500 mg', '', 5.5, '', '', '14', '', '', 90],

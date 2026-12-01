@@ -340,23 +340,31 @@
   window.pemBajarExcel = function () {
     if (typeof XLSX === 'undefined') { toast('error', 'No se pudo', 'La herramienta de Excel no cargó. Recarga la página.'); return; }
     const ver = puedeCostos(), nc = ver ? nivelesCosto() : [], np = nivelesPrecio();
-    const cab = ['ID (no cambiar)', 'Código', 'Producto', 'Categoría'];
+    // Orden claro: Código, Producto, Categoría, costos, precios, existencia; el ID va al final y oculto (solo lo usa el sistema).
+    const cab = ['Código', 'Producto', 'Categoría'];
     if (ver) cab.push('Costo'); nc.forEach(n => cab.push('Costo: ' + n));
-    cab.push('Precio'); np.forEach(n => cab.push('Precio: ' + n)); cab.push('Existencia');
-    const filas = visibles().map(f => {
-      const r = [f.id, f.sku, f.nombre, f.cat];
-      if (ver) r.push(f.escCosto ? '' : val(f, 'costo'));
-      nc.forEach(n => { const e = f.ec.find(x => norm(x.nombre) === norm(n)); r.push(e ? val(f, 'ec', e.id) : ''); });
-      r.push(f.escPrecio ? '' : val(f, 'precio'));
-      np.forEach(n => { const e = f.ep.find(x => norm(x.nombre) === norm(n)); r.push(e ? val(f, 'ep', e.id) : ''); });
-      r.push(f.tipo === 'producto' ? val(f, 'stock') : '');
+    cab.push('Precio'); np.forEach(n => cab.push('Precio: ' + n)); cab.push('Existencia', 'ID (no cambiar)');
+    const num = x => (x === '' || x === null || x === undefined ? '' : Number(x));
+    const filas = visibles().slice().sort((a, b) => (a.cat || 'zzz').localeCompare(b.cat || 'zzz', 'es') || a.nombre.localeCompare(b.nombre, 'es')).map(f => {
+      const r = [f.sku, f.nombre, f.cat];
+      if (ver) r.push(f.escCosto ? '' : num(val(f, 'costo')));
+      nc.forEach(n => { const e = f.ec.find(x => norm(x.nombre) === norm(n)); r.push(e ? num(val(f, 'ec', e.id)) : ''); });
+      r.push(f.escPrecio ? '' : num(val(f, 'precio')));
+      np.forEach(n => { const e = f.ep.find(x => norm(x.nombre) === norm(n)); r.push(e ? num(val(f, 'ep', e.id)) : ''); });
+      r.push(f.tipo === 'producto' ? num(val(f, 'stock')) : '', f.id);
       return r;
     });
     const ws = XLSX.utils.aoa_to_sheet([cab, ...filas]);
-    ws['!cols'] = cab.map((c, i) => ({ wch: i === 0 ? 10 : i === 2 ? 40 : Math.max(12, c.length + 2) }));
+    const ultCol = cab.length - 1, idCol = ultCol, exCol = ultCol - 1;
+    // Formato de números: dinero con 2 decimales y separador de miles; existencia sin decimales de sobra.
+    for (let r = 1; r <= filas.length; r++) for (let c = 3; c < idCol; c++) {
+      const cel = ws[XLSX.utils.encode_cell({ r, c })]; if (cel && cel.t === 'n') cel.z = c === exCol ? '#,##0.###' : '#,##0.00';
+    }
+    ws['!cols'] = cab.map((c, i) => i === idCol ? { wch: 38, hidden: true } : i === 0 ? { wch: 14 } : i === 1 ? { wch: 42 } : i === 2 ? { wch: 18 } : { wch: Math.max(13, c.length + 3) });
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: ultCol - 1 } }) };
     const ins = XLSX.utils.aoa_to_sheet([['Cómo usar este archivo'], [''],
       ['1. Cambia solo los números de las columnas Costo, Precio y Existencia (y las de escala, si tienes).'],
-      ['2. No cambies la columna "ID (no cambiar)": así el sistema sabe qué producto es.'],
+      ['2. No borres la última columna "ID (no cambiar)" (está oculta): así el sistema sabe qué producto es.'],
       ['3. Puedes borrar las filas de productos que no vas a cambiar.'],
       ['4. Guarda el archivo y en Negocio360 toca "Subir Excel" en "Editar varios".'],
       ['5. Revisa lo que cambió (en amarillo) y toca "Revisar y guardar". Nada se guarda antes.'],
