@@ -349,6 +349,7 @@ function renderPedidos() {
           <div style="font-size:12px;color:var(--text-muted);margin-top:2px">📍 ${esc(p.direccion)}${p.referencia ? ' — '+esc(p.referencia) : ''}</div>
           ${repartidorTexto ? `<div style="font-size:12px;margin-top:4px">${repartidorTexto}${p.repartidor_telefono ? ' · '+esc(p.repartidor_telefono) : ''}</div>` : ''}
           ${p.tipo_pago === 'parcial' ? `<div style="font-size:12px;margin-top:4px;color:${faltaSaldo?'#f59e0b':'var(--success)'};font-weight:600">💰 Anticipo: ${fmt(p.monto_anticipo)} — ${faltaSaldo ? `Falta: ${fmt(p.saldo_pendiente)}` : 'Saldo ya cobrado'}</div>` : ''}
+          ${p.modo === 'seguimiento' && Number(p.monto_nota) > 0 ? `<div style="font-size:12px;margin-top:4px;font-weight:600">📝 Cobrar al entregar: ${fmt(p.monto_nota)} <span style="font-weight:400;color:var(--text-muted)">(solo nota)</span></div>` : ''}
           <div style="font-size:11px;color:var(--text-muted);margin-top:4px">Creado: ${fmtFechaHora(p.fecha_pedido)}</div>
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
@@ -890,6 +891,7 @@ async function guardarNuevoPedido() {
       tipo_pago: tipoPago, monto_anticipo: montoAnticipo, saldo_pendiente: saldoPendiente,
       movimiento_anticipo_id: movimientoAnticipoId,
       observaciones: observaciones || null, estado: 'pendiente',
+      monto_nota: (window.dvNotaCobro ? window.dvNotaCobro() : null),   // "Solo seguimiento": lo que el repartidor cobra (solo nota)
     });
     if (error) throw error;
     showToast(STATE.modoVentaPedido === 'nueva' ? 'Venta y pedido de delivery creados' : 'Pedido de delivery creado');
@@ -1181,7 +1183,8 @@ async function reportarRobo() {
     // completo: la venta y el movimiento de Caja del anticipo. El
     // stock NUNCA se devuelve aquí -- es la unica diferencia real
     // frente a una anulación normal.
-    if (p.venta_id) {
+    // En "Solo seguimiento" la venta se maneja en Ventas: aquí solo se marca el pedido.
+    if (p.venta_id && p.modo !== 'seguimiento') {
       const bloqDev = await bloqueoDevolucionesVenta(sb, p.venta_id);
       if (bloqDev) { errEl.textContent = bloqDev; return; }
       await sb.from('ventas').update({

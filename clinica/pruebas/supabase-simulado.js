@@ -62,6 +62,9 @@
           if (tabla === 'clinica_pacientes' && !fila.numero_expediente) fila.numero_expediente = 'EXP-' + String(db[tabla].length + 1).padStart(6, '0');
           if (tabla.startsWith('clinica_') && fila.activo === undefined && ['clinica_pacientes', 'clinica_consultorios', 'clinica_personal'].includes(tabla)) fila.activo = true;
           if (tabla === 'clientes' && fila.activo === undefined) fila.activo = true;
+          if (tabla === 'delivery_pedidos') { const ce = (db.configuracion_empresa || [])[0] || {}; fila.modo = ce.delivery_modo || 'completo';   // como el disparador del servidor
+            if (fila.modo === 'seguimiento') Object.assign(fila, { costo_envio: 0, cobro_envio: 0, monto_anticipo: 0, saldo_pendiente: 0 }); }
+          if (tabla === 'movimientos_financieros' && / de envío — Delivery /.test(fila.concepto || '') && ((db.configuracion_empresa || [])[0] || {}).delivery_modo === 'seguimiento') { error = { message: 'Delivery está en "Solo seguimiento"' }; return null; }
           if (tabla === 'clinica_estancias') { const pref = fila.tipo === 'hospitalizacion' ? 'HOS' : 'OBS'; fila.numero = pref + '-' + String(db[tabla].filter(x => String(x.numero).startsWith(pref)).length + 1).padStart(6, '0');
             fila.estado = fila.estado || 'activa'; fila.ingreso_en = fila.ingreso_en || new Date().toISOString(); if (!fila.tipo) fila.tipo = 'observacion';
             if (db[tabla].some(x => x.paciente_id === fila.paciente_id && x.estado === 'activa')) { error = { message: 'duplicate key value violates unique constraint "clinica_estancias_una_activa"' }; return null; } }
@@ -672,6 +675,14 @@
           db.agenda_citas = db.agenda_citas.filter(c => c.id !== id); db.agenda_citas.push({ id, auth_user_id: UID, ...d });
           db.agenda_citas_servicios = db.agenda_citas_servicios.filter(x => x.cita_id !== id).concat((args.p_servicios || []).map((x, i) => ({ id: uuid(), cita_id: id, orden: i, ...x })));
           guardarDB(db); return { data: { ok: true, cita_id: id }, error: null };
+        }
+        if (nombre === 'delivery_modo_cambiar') {
+          const db = leerDB(); const ce = (db.configuracion_empresa || [])[0]; const m = (args || {}).p_modo;
+          if (!ce || !['completo', 'seguimiento'].includes(m)) return { data: { ok: false, motivo: 'valor' }, error: null };
+          if (m === 'seguimiento' && (ce.delivery_modo || 'completo') === 'completo') {
+            const pend = (db.delivery_pedidos || []).filter(p => (p.modo || 'completo') === 'completo' && Number(p.saldo_pendiente) > 0 && !p.saldo_pagado && !['cancelado', 'robado_perdido'].includes(p.estado));
+            if (pend.length) return { data: { ok: false, motivo: 'pendiente', saldos: pend.length, pedidos: pend.map(p => p.numero).join(', ') }, error: null }; }
+          ce.delivery_modo = m; guardarDB(db); return { data: { ok: true, modo: m }, error: null };
         }
         if (nombre === 'soy_cuenta_demo') return { data: window.__DEMO === true, error: null };
         if (nombre === 'listar_perfiles_del_grupo_v2') { const db = leerDB(); return { data: (db.perfiles_acceso || []).map(p => ({ ...p, activo: p.activo !== false })), error: null }; }

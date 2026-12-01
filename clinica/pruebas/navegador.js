@@ -3417,6 +3417,44 @@ async function pruebaMensajeriaModo(browser, base) {
 }
 const leer2 = page => page.evaluate(() => JSON.parse(sessionStorage.getItem('__DB')));
 
+async function pruebaDeliveryModo(browser, base) {
+  console.log('\n▶ Delivery: modo "Solo seguimiento" (sin Caja) y volver a Completo');
+  for (const [ancho, alto] of [[360, 740], [1280, 900]]) {
+    const tag = ancho < 500 ? 'celular' : 'computadora';
+    const { ctx, page } = await nuevaPagina(browser, base, ancho, alto);
+    const leer = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('__DB')));
+    const db0 = semilla(); db0.delivery_pedidos = [{ id: 'dp-1', auth_user_id: UID, numero: 'D-0001', cliente_nombre: 'Ana', direccion: 'Calle 1', estado: 'entregado', tipo_pago: 'parcial', monto_anticipo: 50, saldo_pendiente: 100, saldo_pagado: false, modo: 'completo', fecha_pedido: new Date().toISOString() }];
+    db0.movimientos_financieros = []; db0.ventas = [];
+    await page.goto(base + '/delivery.html');
+    await page.evaluate(db => { sessionStorage.setItem('__DB', JSON.stringify(db)); sessionStorage.setItem('__LOG', '[]'); }, db0);
+    await page.goto(base + '/delivery.html');
+    await page.waitForSelector('#modal-dv-modo.modal-open', { timeout: 20000 });
+    verificar(await page.locator('#modal-dv-modo .dv-op.sug[data-dvmodo="completo"]').count() === 1, `${tag}: la primera vez pregunta cómo usar Delivery (con pedidos ya hechos recomienda Completo)`);
+    await page.click('#modal-dv-modo [data-dvmodo="seguimiento"]'); await page.waitForTimeout(500);
+    verificar((await page.textContent('#dv-modo-av')).includes('D-0001'), `${tag}: con un saldo por cobrar no deja pasar a "Solo seguimiento" y dice cuál pedido (D-0001)`);
+    await page.evaluate(() => { const db = JSON.parse(sessionStorage.getItem('__DB')); db.delivery_pedidos[0].saldo_pagado = true; sessionStorage.setItem('__DB', JSON.stringify(db)); });
+    await page.click('#modal-dv-modo [data-dvmodo="seguimiento"]'); await page.waitForTimeout(600);
+    let db = await leer();
+    verificar(db.configuracion_empresa[0].delivery_modo === 'seguimiento' && (await page.textContent('#dv-btn-modo')).includes('Solo seguimiento'), `${tag}: ya cobrado el saldo, pasa a "Solo seguimiento" y el botón lo muestra`);
+    await page.click('button:has-text("+ Nuevo pedido")'); await page.waitForTimeout(400);
+    const vis = { nueva: await page.isVisible('.modo-venta-btn[data-modo="nueva"]'), costo: await page.isVisible('#np-costo-envio'), nota: await page.isVisible('#np-monto-nota'), vincular: await page.isVisible('.modo-venta-btn[data-modo="existente"]') };
+    verificar(!vis.nueva && !vis.costo && vis.nota && vis.vincular, `${tag}: en el pedido nuevo no aparecen "Crear venta aquí" ni costo/cobro del envío; sí "vincular venta" y la nota de cobro`);
+    await sinDesborde(page, `${tag} nuevo pedido en seguimiento`);
+    await page.fill('#np-cliente', 'Luis Mora'); await page.fill('#np-direccion', 'Altamira 2'); await page.fill('#np-monto-nota', '450');
+    await page.click('#btn-guardar-pedido'); await page.waitForTimeout(900);
+    db = await leer(); const p = (db.delivery_pedidos || []).find(x => x.cliente_nombre === 'Luis Mora');
+    verificar(p && p.modo === 'seguimiento' && Number(p.monto_nota) === 450 && Number(p.costo_envio || 0) === 0 && (db.movimientos_financieros || []).length === 0 && (db.ventas || []).length === 0,
+      `${tag}: el pedido queda de seguimiento con la nota (C$ 450) y sin movimientos de Caja ni ventas`);
+    verificar((await page.textContent('body')).includes('solo nota'), `${tag}: la tarjeta del pedido muestra "Cobrar al entregar … (solo nota)"`);
+    await page.click('#dv-btn-modo'); await page.click('#modal-dv-modo [data-dvmodo="completo"]'); await page.waitForTimeout(500);
+    db = await leer();
+    verificar(db.configuracion_empresa[0].delivery_modo === 'completo' && await page.isVisible('#dv-btn-modo') && (db.delivery_pedidos.find(x => x.cliente_nombre === 'Luis Mora') || {}).modo === 'seguimiento',
+      `${tag}: se puede volver a Completo y el pedido de seguimiento sigue sin dinero`);
+    verificar(page.__errores.length === 0, `${tag} Delivery modo: sin errores (${page.__errores.join(' | ')})`);
+    await ctx.close();
+  }
+}
+
 async function pruebaMensajeriaFase4(browser, base) {
   console.log('\n▶ Mensajería Fase 4: portal del comercio, ubicación del repartidor y cuenta demo');
   for (const [ancho, alto] of [[360, 740], [1280, 900]]) {
@@ -3524,6 +3562,7 @@ async function pruebaMensajeriaFase4(browser, base) {
   const browser = await chromium.launch({ executablePath: fs.existsSync('/opt/pw-browsers/chromium') ? undefined : undefined });
   try {
     if (process.env.SOLO_MSJ) { await pruebaMensajeria(browser, base); await pruebaMensajeriaDinero(browser, base); await pruebaMensajeriaFase3(browser, base); await pruebaMensajeriaFase4(browser, base); await pruebaMensajeriaHoy(browser, base); throw 'fin'; }
+    if (process.env.SOLO_DVMODO) { await pruebaDeliveryModo(browser, base); throw 'fin'; }
     if (process.env.SOLO_MSJMODO) { await pruebaMensajeriaModo(browser, base); throw 'fin'; }
     if (process.env.SOLO_PEM) { await pruebaEdicionMasiva(browser, base); throw 'fin'; }
     if (process.env.SOLO_MSJH) { await pruebaMensajeriaHoy(browser, base); throw 'fin'; }
@@ -3583,6 +3622,7 @@ async function pruebaMensajeriaFase4(browser, base) {
     await pruebaMensajeriaFase4(browser, base);
     await pruebaMensajeriaHoy(browser, base);
     await pruebaMensajeriaModo(browser, base);
+    await pruebaDeliveryModo(browser, base);
     await pruebaEdicionMasiva(browser, base);
     await pruebaProduccion(browser, base);
     await pruebaVentaPreparados(browser, base);

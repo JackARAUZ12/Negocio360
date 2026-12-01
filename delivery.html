@@ -1233,7 +1233,8 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="M2 17.5h1.5l1.5-8h9l3.5 4h4.5v4H21"/></svg>
             Pedidos de Delivery
           </div>
-          <button class="btn-primary btn-sm" onclick="abrirNuevoPedido()">+ Nuevo pedido</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-secondary btn-sm" id="dv-btn-modo" onclick="dvAbrirModo()">⚙️ Modo de uso</button>
+          <button class="btn-primary btn-sm" onclick="abrirNuevoPedido()">+ Nuevo pedido</button></div>
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 14px">
@@ -1324,6 +1325,10 @@
             <div class="form-group">
               <label>Referencia (opcional)</label>
               <input type="text" id="np-referencia" placeholder="Ej: casa celeste, portón negro"/>
+            </div>
+            <div class="form-group dv-solo-seg">
+              <label>Cobrar al entregar (solo nota para el repartidor)</label>
+              <input type="number" id="np-monto-nota" step="0.01" min="0" placeholder="0.00"/>
             </div>
 
             <div class="form-row">
@@ -1487,7 +1492,8 @@
 </div><!-- /app -->
 
 <script src="paginar-lectura.js?v=20261029d"></script>
-<script src="delivery.js?v=20261123b"></script>
+<script src="delivery.js?v=20261202a"></script>
+<script src="delivery-modo.js?v=20261202a"></script>
 <script src="moneda-visualizacion.js?v=1"></script>
 <script src="perfiles-guard.js?v=20261130k"></script>
 <script src="modulos-guard.js?v=20261130l"></script>
