@@ -16,7 +16,7 @@
 
   const ACCIONES = [
     { k: 'crear',      et: 'Crear productos y servicios',            ds: 'Botones "Nuevo producto", "Nuevo servicio" y "Nueva materia prima".', fns: ['abrirModalNuevo', 'irAIngresarMateriaPrima'] },
-    { k: 'editar',     et: 'Editar',                                 ds: 'Cambiar datos, precios, costos y fotos de un producto o servicio (✏️).', fns: ['abrirEditar'] },
+    { k: 'editar',     et: 'Editar',                                 ds: 'Cambiar datos, precios, costos y fotos de un producto o servicio (✏️), también varios a la vez.', fns: ['abrirEditar', 'abrirEdicionMasiva'] },
     { k: 'duplicar',   et: 'Duplicar',                               ds: 'Crear una copia de un producto (📋).', fns: ['duplicarProducto'] },
     { k: 'eliminar',   et: 'Eliminar',                               ds: 'Borrar productos o servicios (🗑️).', fns: ['confirmarEliminarProducto'] },
     { k: 'movimiento', et: 'Movimientos especiales',                 ds: 'Mermas y bajas de existencia (📉).', fns: ['abrirMovimiento'] },

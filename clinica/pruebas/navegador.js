@@ -3226,6 +3226,129 @@ async function pruebaMensajeriaHoy(browser, base) {
   }
 }
 
+// Productos · Editar varios a la vez (pedido de ALL PLASTIC): costos, precios fijos y por escala, existencias, Excel, guardar todo o nada y deshacer.
+function semillaEdicionMasiva() {
+  const db = semilla(); const ahora = new Date().toISOString();
+  db.productos.push(
+    { id: 'pm-bolsa', auth_user_id: UID, nombre: 'Bolsa plástica 10x12', sku: 'BOL-10', categoria: 'Bolsas', tipo: 'producto', precio: 0, costo: 20, stock_actual: 50, activo: true, tipo_precio: 'escala', tipo_costo: 'fijo', created_at: ahora },
+    { id: 'pm-vaso', auth_user_id: UID, nombre: 'Vaso desechable 12oz', sku: 'VAS-12', categoria: 'Vasos', tipo: 'producto', precio: 40, costo: 25, stock_actual: 30, activo: true, tipo_precio: 'fijo', tipo_costo: 'escala', created_at: ahora });
+  db.precios_escala = [{ id: 'esc-det', auth_user_id: UID, producto_id: 'pm-bolsa', nombre: 'Precio base', precio: 30, orden: 0 }, { id: 'esc-may', auth_user_id: UID, producto_id: 'pm-bolsa', nombre: 'MAYORISTA', precio: 25, orden: 1 }];
+  db.costos_escala = [{ id: 'cesc-1', auth_user_id: UID, producto_id: 'pm-vaso', nombre: 'Proveedor A', costo: 25, orden: 0 }, { id: 'cesc-2', auth_user_id: UID, producto_id: 'pm-vaso', nombre: 'Proveedor B', costo: 27, orden: 1 }];
+  db.movimientos_inventario = []; db.productos_edicion_masiva_log = []; db.auditoria_log = [];
+  return db;
+}
+async function pruebaEdicionMasiva(browser, base) {
+  console.log('\n▶ Productos: editar costos, precios y existencias de varios a la vez');
+  const XLSXJS = fs.readFileSync(path.join(__dirname, 'vendor', 'xlsx.full.min.js'));
+  for (const [ancho, alto] of [[360, 740], [1280, 900]]) {
+    const tag = ancho < 500 ? 'celular' : 'computadora';
+    const { ctx, page } = await nuevaPagina(browser, base, ancho, alto);
+    await ctx.route(/xlsx(@[\d.]+)?\/dist\/xlsx\.full\.min\.js/, r => r.fulfill({ contentType: 'application/javascript', body: XLSXJS }));
+    const leer = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('__DB')));
+    const prod = (db, id) => db.productos.find(p => p.id === id);
+    await page.goto(base + '/productos.html');
+    await page.evaluate(db => { sessionStorage.setItem('__DB', JSON.stringify(db)); sessionStorage.setItem('__LOG', '[]'); }, semillaEdicionMasiva());
+    await page.goto(base + '/productos.html'); await page.waitForSelector('#btnEdicionMasiva', { state: 'visible', timeout: 20000 });
+    await page.waitForTimeout(800);
+    await page.click('#btnEdicionMasiva'); await page.waitForSelector('#pem.abierto .pem-t tbody tr', { timeout: 15000 });
+    const filas = await page.$$eval('#pem .pem-t tbody tr', t => t.map(r => r.querySelector('.pem-nom b').textContent));
+    verificar(filas.length === 4 && filas.includes('Bolsa plástica 10x12') && filas.includes('Consulta general'), `${tag}: "Editar varios" muestra todos los productos y servicios activos (${filas.length})`);
+    const inp = (id, k, e) => `#pem .pem-in[data-id="${id}"][data-k="${k}"]${e ? `[data-e="${e}"]` : ''}`;
+    verificar(await page.locator(inp('pm-bolsa', 'ep', 'esc-may')).count() === 1 && await page.locator(inp('pm-vaso', 'ec', 'cesc-2')).count() === 1 && await page.locator('#pem tr[data-fila="prod-consulta"] .pem-in[data-k="stock"]').count() === 0,
+      `${tag}: cada nivel de escala de precios y de costos tiene su casilla; un servicio no tiene existencia`);
+    await sinDesborde(page, `${tag} editar varios`);
+    // 1) Escribir a mano: se pinta de amarillo y dice cuánto era antes
+    await page.fill(inp('prod-acet', 'costo'), '6');
+    verificar(await page.locator(inp('prod-acet', 'costo')).evaluate(e => e.classList.contains('cambio')) && (await page.textContent('#pem tr[data-fila="prod-acet"]')).includes('antes') && (await page.textContent('#pem-n')).includes('1 producto'),
+      `${tag}: al escribir un costo nuevo se pinta de amarillo, muestra el de antes y cuenta 1 producto con cambios`);
+    await page.fill(inp('prod-acet', 'stock'), '-3');
+    verificar(await page.locator(inp('prod-acet', 'stock')).evaluate(e => e.classList.contains('malo')), `${tag}: un número negativo se marca en rojo`);
+    await page.fill(inp('prod-acet', 'stock'), '120');
+    // 2) Cambiar todos de una vez: subir todos los precios 10 %
+    if (!(await page.locator('#pem-todos').evaluate(d => d.open))) await page.click('#pem-todos > summary');
+    await page.selectOption('#pem-modo', 'subir'); await page.selectOption('#pem-que', 'precio'); await page.fill('#pem-num', '10'); await page.selectOption('#pem-unidad', 'pct');
+    await page.click('#pem-aplicar');
+    const v = sel => page.inputValue(sel);
+    verificar(await v(inp('prod-acet', 'precio')) === '13.75' && await v(inp('prod-consulta', 'precio')) === '550' && await v(inp('pm-bolsa', 'ep', 'esc-det')) === '33' && await v(inp('pm-bolsa', 'ep', 'esc-may')) === '27.5',
+      `${tag}: "Subir el Precio un 10 %" cambia precios fijos y cada nivel de la escala (12.50→13.75, 500→550, 30→33, 25→27.50)`);
+    // 3) Precio MAYORISTA = costo + 20 %
+    await page.selectOption('#pem-modo', 'margen'); await page.selectOption('#pem-que', 'ep:MAYORISTA'); await page.fill('#pem-num', '20'); await page.click('#pem-aplicar');
+    verificar(await v(inp('pm-bolsa', 'ep', 'esc-may')) === '24', `${tag}: "Precio MAYORISTA = costo + 20 %" pone 24 (costo 20)`);
+    // 4) Escala de costos: subir el costo 4 (monto)
+    await page.selectOption('#pem-modo', 'subir'); await page.selectOption('#pem-que', 'costo'); await page.fill('#pem-num', '4'); await page.selectOption('#pem-unidad', 'monto');
+    await page.fill('#pem-q', 'vaso'); await page.waitForTimeout(150);
+    await page.click('#pem-aplicar');
+    verificar(await v(inp('pm-vaso', 'ec', 'cesc-1')) === '29' && await v(inp('pm-vaso', 'ec', 'cesc-2')) === '31', `${tag}: con la búsqueda "vaso", subir el costo 4 cambia solo ese producto y sus 2 costos de escala`);
+    await page.fill('#pem-q', ''); await page.waitForTimeout(150);
+    let db = await leer();
+    verificar(prod(db, 'prod-acet').costo === 5 && prod(db, 'prod-acet').precio === 12.5, `${tag}: mientras no se guarda, nada cambia en el sistema`);
+    // 5) Revisar y guardar: pide el motivo de la existencia
+    await page.click('#pem-guardar'); await page.waitForSelector('#pem-conf.abierto');
+    const res = await page.textContent('#pem-conf .pem-res');
+    verificar(/2\s*costos/.test(res) && /4\s*precios/.test(res) && /1\s*existencias/.test(res), `${tag}: el resumen dice 2 costos, 4 precios y 1 existencia (${res.replace(/\s+/g, ' ')})`);
+    await modalesSinDesborde(page, `${tag} revisar edición masiva`);
+    await page.click('#pem-ok'); await page.waitForTimeout(300);
+    verificar((await page.textContent('#pem-conf-err')).includes('Elige por qué'), `${tag}: sin motivo de la existencia no deja guardar`);
+    await page.click('#pem-conf [data-mot="conteo_fisico"]'); await page.fill('#pem-nota', 'conteo de diciembre');
+    await page.click('#pem-ok'); await page.waitForFunction(() => !document.getElementById('pem-conf').classList.contains('abierto'), null, { timeout: 10000 });
+    db = await leer();
+    const acet = prod(db, 'prod-acet'), mov = db.movimientos_inventario.find(m => m.producto_id === 'prod-acet');
+    verificar(acet.costo === 6 && acet.precio === 13.75 && acet.stock_actual === 120 && prod(db, 'prod-consulta').precio === 550
+      && db.precios_escala.find(e => e.id === 'esc-det').precio === 33 && db.precios_escala.find(e => e.id === 'esc-may').precio === 24
+      && db.costos_escala.find(e => e.id === 'cesc-1').costo === 29 && prod(db, 'pm-vaso').costo === 29 && prod(db, 'pm-vaso').precio === 44,
+      `${tag}: al guardar quedan costo 6, precio 13.75, existencia 120, servicio 550, escala 33/24 y costo de escala 29 (el costo principal sigue al primero)`);
+    verificar(mov && mov.tipo === 'ajuste_manual' && mov.razon === 'conteo_fisico' && mov.cantidad === 20 && /conteo de diciembre/.test(mov.nota) && mov.descuenta_caja === false,
+      `${tag}: la existencia deja su movimiento de inventario (+20, conteo físico, con la nota) y no toca Caja`);
+    verificar((db.ventas || []).length === 0 && (db.movimientos_financieros || []).length === 0, `${tag}: no se crearon ventas ni movimientos de Caja`);
+    verificar((await page.textContent('#pem-aviso')).includes('Guardado') && await page.isVisible('#pem-deshacer-ult') && (await page.textContent('#pem-n')).includes('Sin cambios'), `${tag}: dice "Guardado" y ofrece deshacer`);
+    // 6) Deshacer la última edición
+    await page.click('#pem-deshacer-ult'); await page.waitForFunction(() => /volvieron/.test(document.getElementById('pem-aviso').textContent), null, { timeout: 10000 });
+    db = await leer();
+    verificar(prod(db, 'prod-acet').costo === 5 && prod(db, 'prod-acet').precio === 12.5 && prod(db, 'prod-acet').stock_actual === 100 && db.precios_escala.find(e => e.id === 'esc-may').precio === 25 && prod(db, 'pm-vaso').costo === 25,
+      `${tag}: "Deshacer" deja todo como estaba (costo 5, precio 12.50, existencia 100, mayorista 25, costo vaso 25)`);
+    // 7) Excel: bajar y subir
+    const [desc] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#pem button:has-text("Bajar Excel")')]);
+    verificar(/costos_precios_existencias_.*\.xlsx$/.test(desc.suggestedFilename()), `${tag}: "Bajar Excel" descarga el archivo con los productos`);
+    const b64 = await page.evaluate(() => {
+      const filas = [['ID (no cambiar)', 'Código', 'Producto', 'Categoría', 'Costo', 'Costo: Proveedor A', 'Costo: Proveedor B', 'Precio', 'Precio: Precio base', 'Precio: MAYORISTA', 'Existencia'],
+        ['prod-acet', '', 'Acetaminofén 500 mg', '', 5.5, '', '', '14', '', '', 90],
+        ['', 'BOL-10', 'Bolsa plástica 10x12', 'Bolsas', '', '', '', '', '35', '1,250.50', ''],
+        ['', '', 'Producto que no existe', '', 3, '', '', 4, '', '', ''],
+        ['', '', 'Vaso desechable 12oz', '', '', 'abc', '', '', '', '', '']];
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filas), 'Productos');
+      return XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+    });
+    await page.setInputFiles('#pem-arch', { name: 'precios.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(b64, 'base64') });
+    await page.waitForFunction(() => /Leí/.test(document.getElementById('pem-aviso').textContent), null, { timeout: 10000 });
+    const av = await page.textContent('#pem-aviso');
+    verificar(/2 productos con cambios/.test(av) && av.includes('Producto que no existe') && av.includes('abc'), `${tag}: al subir el Excel avisa 2 productos con cambios, el que no existe y la casilla que no es número`);
+    verificar(await v(inp('prod-acet', 'costo')) === '5.5' && await v(inp('prod-acet', 'precio')) === '14' && await v(inp('prod-acet', 'stock')) === '90' && await v(inp('pm-bolsa', 'ep', 'esc-may')) === '1250.5' && await v(inp('pm-bolsa', 'ep', 'esc-det')) === '35',
+      `${tag}: el Excel se encuentra por ID, por código o por nombre y llena costo 5.50, precio 14, existencia 90 y la escala (35 y 1,250.50)`);
+    if (process.env.FOTO_PEM) await page.screenshot({ path: `${process.env.FOTO_PEM}-${ancho}.png` });
+    if (process.env.FOTO_PEM) { await page.evaluate(() => document.querySelector('#pem .pem-t').scrollIntoView()); await page.screenshot({ path: `${process.env.FOTO_PEM}-lista-${ancho}.png` }); }
+    await sinDesborde(page, `${tag} editar varios con cambios`);
+    await page.click('#pem-limpiar'); await page.waitForTimeout(200);
+    verificar((await page.textContent('#pem-n')).includes('Sin cambios'), `${tag}: "Borrar mis cambios" limpia la tabla sin guardar nada`);
+    verificar(page.__errores.length === 0, `${tag} editar varios: sin errores (${page.__errores.join(' | ')})`);
+    await ctx.close();
+  }
+  // Usuario que no puede ver costos: no ve la columna de costo; usuario sin permiso de editar: no ve el botón
+  for (const [perm, verCostos, tagU] of [[{ editar: true }, false, 'usuario sin ver costos'], [{ editar: false }, true, 'usuario sin permiso de editar']]) {
+    const { ctx, page } = await nuevaPagina(browser, base, 1280, 900);
+    await ctx.addInitScript(vc => sessionStorage.setItem('n360_perfil_activo', JSON.stringify({ id: 'perf-caj', nombre: 'Cajera', tipo: 'restringido', ver_costos: vc, modulos: ['productos'] })), verCostos);
+    await page.goto(base + '/productos.html');
+    await page.evaluate(([db, p]) => { db.permisos_inventario = [{ id: 'pi1', auth_user_id: db.configuracion_empresa[0].auth_user_id, perfil_id: null, acciones: p }]; sessionStorage.setItem('__DB', JSON.stringify(db)); }, [semillaEdicionMasiva(), perm]);
+    await page.goto(base + '/productos.html'); await page.waitForTimeout(2500);
+    if (perm.editar) {
+      await page.evaluate(() => abrirEdicionMasiva()); await page.waitForSelector('#pem.abierto .pem-t tbody tr', { timeout: 15000 });
+      verificar(await page.locator('#pem .pem-in[data-k="costo"], #pem .pem-in[data-k="ec"]').count() === 0 && !(await page.textContent('#pem thead')).includes('Costo'), `${tagU}: no ve ni puede cambiar costos`);
+    } else {
+      verificar(!(await page.isVisible('#btnEdicionMasiva')), `${tagU}: no ve el botón "Editar varios"`);
+    }
+    await ctx.close();
+  }
+}
+
 async function pruebaMensajeriaFase4(browser, base) {
   console.log('\n▶ Mensajería Fase 4: portal del comercio, ubicación del repartidor y cuenta demo');
   for (const [ancho, alto] of [[360, 740], [1280, 900]]) {
@@ -3333,6 +3456,7 @@ async function pruebaMensajeriaFase4(browser, base) {
   const browser = await chromium.launch({ executablePath: fs.existsSync('/opt/pw-browsers/chromium') ? undefined : undefined });
   try {
     if (process.env.SOLO_MSJ) { await pruebaMensajeria(browser, base); await pruebaMensajeriaDinero(browser, base); await pruebaMensajeriaFase3(browser, base); await pruebaMensajeriaFase4(browser, base); await pruebaMensajeriaHoy(browser, base); throw 'fin'; }
+    if (process.env.SOLO_PEM) { await pruebaEdicionMasiva(browser, base); throw 'fin'; }
     if (process.env.SOLO_MSJH) { await pruebaMensajeriaHoy(browser, base); throw 'fin'; }
     if (process.env.SOLO_MSJ4) { await pruebaMensajeriaFase4(browser, base); throw 'fin'; }
     if (process.env.SOLO_MSJ3) { await pruebaMensajeriaFase3(browser, base); throw 'fin'; }
@@ -3389,6 +3513,7 @@ async function pruebaMensajeriaFase4(browser, base) {
     await pruebaMensajeriaFase3(browser, base);
     await pruebaMensajeriaFase4(browser, base);
     await pruebaMensajeriaHoy(browser, base);
+    await pruebaEdicionMasiva(browser, base);
     await pruebaProduccion(browser, base);
     await pruebaVentaPreparados(browser, base);
     await pruebaPasarConsulta(browser, base);

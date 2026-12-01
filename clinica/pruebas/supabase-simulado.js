@@ -356,6 +356,68 @@
     return undefined;
   }
 
+  // Productos · edición masiva (imita productos_edicion_masiva del servidor: todo o nada, stock con su motivo, deshacer la última).
+  function rpcPem(nombre, a) {
+    const db = leerDB(); const T = k => (db[k] = db[k] || []); const r2 = x => Math.round(Number(x) * 10000) / 10000;
+    const RAZ = ['inventario_inicial', 'conteo_fisico', 'devolucion_cliente', 'traslado_recibido', 'error_anterior', 'otro', 'dano', 'vencimiento', 'robo', 'uso_interno'];
+    const aplicar = (cambios, motivo, notaBase) => {
+      if (!Array.isArray(cambios) || !cambios.length) throw { motivo: 'sin_cambios' };
+      const antes = [], despues = []; let nC = 0, nP = 0, nS = 0; const vistos = new Set();
+      cambios.forEach((c, i) => {
+        const p = T('productos').find(x => x.id === c.id && x.auth_user_id === UID); if (!p) throw { motivo: 'producto', fila: i + 1 };
+        if (vistos.has(p.id)) throw { motivo: 'repetido', fila: i + 1, producto: p.nombre }; vistos.add(p.id);
+        const A = { id: p.id, nombre: p.nombre }, D = { id: p.id, nombre: p.nombre }; let toco = false;
+        const num = v => { const n = Number(v); if (v === '' || v === null || !isFinite(n) || n < 0 || n > 1e9) throw { motivo: 'valor', fila: i + 1, producto: p.nombre }; return n; };
+        if ('costo' in c) { const v = r2(num(c.costo)); if (p.tipo_costo === 'escala') throw { motivo: 'costo_es_escala', fila: i + 1, producto: p.nombre };
+          if (v !== Number(p.costo || 0)) { A.costo = Number(p.costo || 0); D.costo = v; p.costo = v; nC++; toco = true; } }
+        if ('precio' in c) { const v = r2(num(c.precio)); if (p.tipo_precio === 'escala') throw { motivo: 'precio_es_escala', fila: i + 1, producto: p.nombre };
+          if (v !== Number(p.precio || 0)) { A.precio = Number(p.precio || 0); D.precio = v; p.precio = v; nP++; toco = true; } }
+        if (Array.isArray(c.escalas_precio) && c.escalas_precio.length) { if (p.tipo_precio !== 'escala') throw { motivo: 'no_es_escala', fila: i + 1, producto: p.nombre };
+          const ea = [], ed = []; c.escalas_precio.forEach(e => { const v = r2(num(e.precio)); const x = T('precios_escala').find(y => y.id === e.id && y.producto_id === p.id); if (!x) throw { motivo: 'escala', fila: i + 1, producto: p.nombre };
+            if (v !== Number(x.precio)) { ea.push({ id: x.id, precio: Number(x.precio) }); ed.push({ id: x.id, precio: v }); x.precio = v; } });
+          if (ed.length) { A.escalas_precio = ea; D.escalas_precio = ed; nP++; toco = true; } }
+        if (Array.isArray(c.escalas_costo) && c.escalas_costo.length) { if (p.tipo_costo !== 'escala') throw { motivo: 'no_es_escala', fila: i + 1, producto: p.nombre };
+          const ea = [], ed = []; c.escalas_costo.forEach(e => { const v = r2(num(e.costo)); const x = T('costos_escala').find(y => y.id === e.id && y.producto_id === p.id); if (!x) throw { motivo: 'escala', fila: i + 1, producto: p.nombre };
+            if (v !== Number(x.costo)) { ea.push({ id: x.id, costo: Number(x.costo) }); ed.push({ id: x.id, costo: v }); x.costo = v; } });
+          if (ed.length) { const pri = T('costos_escala').filter(y => y.producto_id === p.id).sort((m, n) => (m.orden || 0) - (n.orden || 0))[0];
+            if (pri && Number(pri.costo) !== Number(p.costo || 0)) { A.costo = Number(p.costo || 0); D.costo = Number(pri.costo); p.costo = Number(pri.costo); }
+            A.escalas_costo = ea; D.escalas_costo = ed; nC++; toco = true; } }
+        if ('stock' in c) { if (p.tipo !== 'producto') throw { motivo: 'no_es_producto', fila: i + 1, producto: p.nombre };
+          const v = Math.round(num(c.stock) * 1000) / 1000, esp = c.stock_esperado == null ? null : Number(c.stock_esperado), ant = Number(p.stock_actual || 0);
+          const des = esp != null && Math.abs(ant - esp) > 0.0005 ? Math.max(0, Math.round((ant + v - esp) * 1000) / 1000) : v;
+          if (des !== ant) { if (!motivo || !RAZ.includes(motivo.razon)) throw { motivo: 'motivo', fila: i + 1, producto: p.nombre };
+            if (motivo.razon === 'otro' && !String(motivo.nota || '').trim()) throw { motivo: 'motivo_nota', fila: i + 1, producto: p.nombre };
+            p.stock_actual = des; T('movimientos_inventario').push({ id: uuid(), auth_user_id: UID, producto_id: p.id, tipo: 'ajuste_manual', razon: motivo.razon, cantidad: Math.round((des - ant) * 1000) / 1000, stock_antes: ant, stock_despues: des,
+              nota: notaBase + (String(motivo.nota || '').trim() ? ' · ' + String(motivo.nota).trim() : ''), descuenta_caja: false, created_at: new Date().toISOString() });
+            A.stock = ant; D.stock = des; nS++; toco = true; } }
+        if (toco) { antes.push(A); despues.push(D); }
+      });
+      return { productos: antes.length, costos: nC, precios: nP, stock: nS, antes, despues };
+    };
+    const copia = JSON.stringify(db);
+    try {
+      if (nombre === 'productos_edicion_masiva') {
+        const r = aplicar(a.p_cambios, a.p_motivo, 'Edición masiva');
+        if (!r.productos) return { ok: true, productos: 0, costos: 0, precios: 0, stock: 0 };
+        const id = uuid(); T('productos_edicion_masiva_log').push({ id, auth_user_id: UID, por: a.p_por || 'Admin', resumen: {}, antes: r.antes, despues: r.despues, deshecha_at: null, created_at: new Date().toISOString() + '#' + T('productos_edicion_masiva_log').length });
+        T('auditoria_log').push({ id: uuid(), auth_user_id: UID, perfil_nombre: a.p_por || 'Admin', modulo: 'productos.html', tabla: 'productos', accion: 'UPDATE', resumen: 'Edición masiva: ' + r.productos + ' productos', created_at: new Date().toISOString() });
+        guardarDB(db); return { ok: true, id, productos: r.productos, costos: r.costos, precios: r.precios, stock: r.stock };
+      }
+      if (nombre === 'productos_edicion_masiva_deshacer') {
+        const L = T('productos_edicion_masiva_log'), l = L.find(x => x.id === a.p_id); if (!l) return { ok: false, motivo: 'no_existe' };
+        if (l.deshecha_at) return { ok: false, motivo: 'ya_deshecha' };
+        const ult = L.filter(x => !x.deshecha_at).sort((m, n) => String(n.created_at).localeCompare(String(m.created_at)))[0]; if (!ult || ult.id !== l.id) return { ok: false, motivo: 'no_es_la_ultima' };
+        const cambios = l.antes.map(A => { const D = l.despues.find(x => x.id === A.id) || {}; const c = { id: A.id };
+          if (A.escalas_costo) c.escalas_costo = A.escalas_costo; else if ('costo' in A) c.costo = A.costo;
+          if ('precio' in A) c.precio = A.precio; if (A.escalas_precio) c.escalas_precio = A.escalas_precio;
+          if ('stock' in A) { c.stock = A.stock; c.stock_esperado = D.stock; } return c; });
+        const r = aplicar(cambios, { razon: 'error_anterior', nota: 'Deshacer edición masiva' }, 'Edición masiva deshecha');
+        l.deshecha_at = new Date().toISOString(); guardarDB(db); return { ok: true, productos: r.productos };
+      }
+    } catch (e) { sessionStorage.setItem('__DB', copia); if (e && e.motivo) return { ok: false, ...e }; throw e; }
+    return null;
+  }
+
   // Mensajería: imita las funciones msj_* del servidor (tarifa, estados permitidos, entrega una sola vez, cuadre).
   function rpcMensajeria(nombre, a) {
     const db = leerDB(); const T = k => (db[k] = db[k] || []); const ahora = new Date().toISOString();
@@ -594,6 +656,7 @@
         const l = JSON.parse(sessionStorage.getItem('__LOG') || '[]'); l.push({ op: 'rpc', tabla: nombre, datos: args }); sessionStorage.setItem('__LOG', JSON.stringify(l));
         if (nombre === 'clinica_demo_preparar') { window.__demoPreparada = (window.__demoPreparada || 0) + 1; return { data: window.__DEMO === true ? { ok: true, creadas: 0 } : { ok: false, motivo: 'solo_demo' }, error: null }; }
         if (nombre.startsWith('restaurante_cobro_')) { try { const r = rpcRestaurante(nombre, args || {}); return { data: r ?? null, error: null }; } catch (e) { return { data: null, error: e }; } }
+        if (nombre.startsWith('productos_edicion_masiva')) { try { const r = rpcPem(nombre, args || {}); return { data: r ?? null, error: null }; } catch (e) { return { data: null, error: e }; } }
         if (nombre.startsWith('msj_')) { try { const r = rpcMensajeria(nombre, args || {}); return { data: r ?? null, error: null }; } catch (e) { return { data: null, error: e }; } }
         if (nombre.startsWith('clinica_')) { try { const r = rpcClinica(nombre, args || {}); return { data: r ?? null, error: null }; } catch (e) { return { data: null, error: e }; } }
         if (nombre === 'agenda_cita_guardar') {            // guarda la cita y sus servicios (sin revisar cruces de horario)
