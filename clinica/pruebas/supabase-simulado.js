@@ -461,7 +461,7 @@
     switch (nombre) {
       case 'msj_tarifa_calcular': return tarifa(a.p_zona, a.p_comercio, a.p_urgente, a.p_tamano);
       case 'msj_config_guardar': { const p = a.p || {}; const c = T('mensajeria_config'); const i = c.findIndex(x => x.auth_user_id === UID); const fila = { auth_user_id: UID, recargo_urgente: r2(p.recargo_urgente || 0), recargo_grande: r2(p.recargo_grande || 0), recargo_reintento: r2(p.recargo_reintento || 0), tope_efectivo: r2(p.tope_efectivo || 0),
-          iva_incluido: !!p.iva_incluido, iva_porcentaje: p.iva_porcentaje == null ? 15 : r2(p.iva_porcentaje), cobrar_devueltos: p.cobrar_devueltos !== false };
+          iva_incluido: !!p.iva_incluido, iva_porcentaje: p.iva_porcentaje == null ? 15 : r2(p.iva_porcentaje), cobrar_devueltos: p.cobrar_devueltos !== false, modo: i >= 0 ? c[i].modo : undefined };
         if (Object.values(fila).some(v => typeof v === 'number' && v < 0)) return NO('valor'); if (i >= 0) c[i] = fila; else c.push(fila); out = { ok: true }; break; }
       case 'msj_zona_guardar': { const p = a.p || {}, nom = String(p.nombre || '').trim(); if (nom.length < 2) return NO('nombre'); if (!(Number(p.tarifa) >= 0)) return NO('valor');
         if (T('mensajeria_zonas').some(z => norm(z.nombre) === norm(nom) && z.id !== p.id)) return NO('nombre_duplicado');
@@ -490,7 +490,7 @@
         if (p.id) { const e = T('mensajeria_envios').find(x => x.id === p.id); if (!['por_recoger', 'en_bodega', 'asignado', 'no_entregado'].includes(e.estado) || e.tarifa_venta_id || e.liquidacion_id) return NO('no_editable'); Object.assign(e, datos); evt(e.id, 'editado', 'Tarifa ' + t, p.por); out = { ok: true, id: e.id, numero: e.numero, tarifa: t }; break; }
         const id = uuid(), numero = num('mensajeria_envios', 'ENV-');
         const rastreo_token = Array.from({ length: 40 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
-        T('mensajeria_envios').push({ id, auth_user_id: UID, numero, rastreo_token, ...datos, recargo_reintentos: 0, estado: p.en_bodega ? 'en_bodega' : 'por_recoger', repartidor_id: null, intentos: 0, cobrado_cod: 0, cobrado_envio: 0, cuadre_id: null, creado_por: p.por || null, created_at: ahora });
+        T('mensajeria_envios').push({ id, auth_user_id: UID, numero, rastreo_token, modo: (cfg().modo || 'completo'), ...datos, recargo_reintentos: 0, estado: p.en_bodega ? 'en_bodega' : 'por_recoger', repartidor_id: null, intentos: 0, cobrado_cod: 0, cobrado_envio: 0, cuadre_id: null, creado_por: p.por || null, created_at: ahora });
         evt(id, 'creado', 'Tarifa ' + t, p.por); out = { ok: true, id, numero, tarifa: t, rastreo_token }; break; }
       case 'msj_envios_asignar': { const r = T('mensajeria_repartidores').find(x => x.id === a.p_repartidor); if (!r) return NO('repartidor'); if (!r.activo) return NO('repartidor_inactivo');
         const l = T('mensajeria_envios').filter(e => (a.p_ids || []).includes(e.id)); if (!l.length) return NO('sin_seleccion');
@@ -626,6 +626,13 @@
         const r = T('mensajeria_repartidores').find(x => x.id === a.p_repartidor && x.activo !== false); if (!r) return NO('repartidor');
         Object.assign(r, { ubic_lat: a.p_lat, ubic_lng: a.p_lng, ubic_precision: a.p_precision ?? null, ubic_at: ahora }); out = { ok: true }; break; }
       case 'msj_demo_preparar': return window.__DEMO_MSJ === true ? { ok: true, creados: 0 } : NO('solo_demo');
+      case 'msj_modo_cambiar': { if (!['completo', 'seguimiento'].includes(a.p_modo)) return NO('valor'); const C = T('mensajeria_config'); let c = C.find(x => x.auth_user_id === UID);
+        if (a.p_modo === 'seguimiento' && (c ? c.modo || 'completo' : 'completo') === 'completo') {
+          const calle = T('mensajeria_envios').filter(e => (e.modo || 'completo') === 'completo' && ['por_recoger', 'en_bodega', 'asignado', 'en_ruta', 'no_entregado'].includes(e.estado) && (Number(e.monto_cobrar) > 0 || e.envio_lo_paga === 'destinatario')).length;
+          const cuadre = T('mensajeria_envios').filter(e => (e.modo || 'completo') === 'completo' && e.estado === 'entregado' && !e.cuadre_id && (Number(e.cobrado_cod) > 0 || Number(e.cobrado_envio) > 0)).length;
+          if (calle + cuadre) return { ok: false, motivo: 'pendiente', calle, cuadre, liquidar: 0, deuda: 0, pagos: 0 }; }
+        if (c) c.modo = a.p_modo; else C.push({ auth_user_id: UID, recargo_urgente: 0, recargo_grande: 0, recargo_reintento: 0, tope_efectivo: 0, modo: a.p_modo });
+        out = { ok: true, modo: a.p_modo }; break; }
       case 'msj_rastreo': {
         const e = T('mensajeria_envios').find(x => x.rastreo_token === a.p_token && /^[0-9a-f]{40}$/.test(a.p_token || ''));
         const cfgE = (db.configuracion_empresa || [])[0] || {};

@@ -86,7 +86,7 @@ TR.tarjeta = function (e) {
   const wa = tel ? msWa(tel, `Hola ${e.destinatario_nombre}, soy ${TR.rep.nombre}, repartidor de ${TL.empresaConfig?.nombre_comercial || ''}. Voy en camino con su envío ${e.numero}.${c > 0 ? ' Monto a pagar: ' + fmt(c) + '.' : ''}${msRastreoUrl(e) ? ' Sígalo aquí: ' + msRastreoUrl(e) : ''}`) : '';
   return `<div class="ms-ent${e.urgente ? ' urg' : ''}">
     <h3><span>${esc(e.destinatario_nombre)}</span><span>${e.urgente ? '<span class="ms-chip urg">🚨 Urgente</span> ' : ''}${msChip(e.estado)}</span></h3>
-    <div class="ms-dir">📍 ${esc(e.direccion)}</div>
+    <div class="ms-dir">📍 ${esc(e.direccion)}</div>${msCobroNota(e)}
     ${e.referencia ? `<div class="tl-muted">🔎 ${esc(e.referencia)}</div>` : ''}
     <div class="tl-muted"><span class="ms-num">${esc(e.numero)}</span>${e.zona_nombre ? ' · ' + esc(e.zona_nombre) : ''} · De: ${esc(e.remitente_nombre)} · ${Number(e.paquetes)} paquete${Number(e.paquetes) === 1 ? '' : 's'}</div>
     ${e.descripcion ? `<div class="tl-muted">📦 ${esc(e.descripcion)}</div>` : ''}

@@ -69,7 +69,20 @@ function msPor() { const pf = msPerfil(); return String((pf && pf.nombre) || TL.
 
 function msChip(estado) { const e = MS_ESTADOS[estado] || { t: estado, i: '' }; return `<span class="ms-chip ${esc(estado)}">${e.i} ${esc(e.t)}</span>`; }
 // Lo que el repartidor debe cobrar al entregar: contra entrega + la tarifa si la paga quien recibe.
-function msPorCobrar(e) { return Number(e.monto_cobrar || 0) + (e.envio_lo_paga === 'destinatario' ? Number(e.tarifa || 0) + Number(e.recargo_reintentos || 0) : 0); }
+// Lo que hay que cobrar al entregar. En "Solo seguimiento" no se registra cobro (es solo una nota): msPorCobrar da 0 y msCobroNota lo muestra.
+function msCobroBruto(e) { return Number(e.monto_cobrar || 0) + (e.envio_lo_paga === 'destinatario' ? Number(e.tarifa || 0) + Number(e.recargo_reintentos || 0) : 0); }
+function msPorCobrar(e) { return e && e.modo === 'seguimiento' ? 0 : msCobroBruto(e); }
+function msCobroNota(e) { const c = e && e.modo === 'seguimiento' ? msCobroBruto(e) : 0; return c > 0 ? `<div class="ms-linea">📝 <span>Cobrar <b>${fmt(c)}</b> <span class="tl-muted">(solo nota: tu negocio lo registra aparte)</span></span></div>` : ''; }
+// Modo de uso de Mensajería: 'completo' (con dinero) o 'seguimiento' (solo el camino del envío). Sin elegir = completo.
+const msModo = cfg => (cfg && cfg.modo) || 'completo';
+function msModoMotivo(r) {
+  if (r && r.motivo === 'pendiente') {
+    const p = [r.cuadre && `${r.cuadre} entrega(s) cobradas sin cuadrar`, r.calle && `${r.calle} envío(s) con cobro todavía en camino`, r.liquidar && `${r.liquidar} comercio(s) por liquidar`,
+      r.deuda && `${r.deuda} repartidor(es) con saldo pendiente`, r.pagos && `${r.pagos} entrega(s) sin pagar al repartidor`].filter(Boolean);
+    return 'Para pasar a “Solo seguimiento” primero cierra lo que tiene dinero pendiente: ' + p.join(', ') + '.';
+  }
+  return msMensaje(r);
+}
 function msTelDigitos(t) { let d = String(t || '').replace(/\D/g, ''); if (d.length === 8) d = '505' + d; return d; }
 function msWa(tel, texto) { const d = msTelDigitos(tel); return d ? `https://wa.me/${d}${texto ? '?text=' + encodeURIComponent(texto) : ''}` : ''; }
 function msMaps(e) {
@@ -210,7 +223,7 @@ async function msVerFoto(ruta) {
 function msEntregar(e, alTerminar) {
   const cobrar = msPorCobrar(e);
   const st = { metodo: cobrar > 0 ? null : '', foto: null, ocupado: false };
-  const cuerpo = `<div class="ms-linea">📦 <span><b>${esc(e.numero)}</b> · ${esc(e.destinatario_nombre)}<br>${esc(e.direccion)}</span></div>
+  const cuerpo = `<div class="ms-linea">📦 <span><b>${esc(e.numero)}</b> · ${esc(e.destinatario_nombre)}<br>${esc(e.direccion)}</span></div>${msCobroNota(e)}
     ${cobrar > 0 ? `<div class="tl-sec"><b>💵 Cobrar ${fmt(cobrar)}</b>
       <span class="tl-muted">${Number(e.monto_cobrar) > 0 ? 'Producto (contra entrega): ' + fmt(e.monto_cobrar) : ''}${Number(e.monto_cobrar) > 0 && cobrar > Number(e.monto_cobrar) ? ' · ' : ''}${cobrar > Number(e.monto_cobrar) ? 'Envío: ' + fmt(cobrar - Number(e.monto_cobrar)) : ''}</span>
       <div class="ms-opciones" role="radiogroup" aria-label="Cómo pagó"><button type="button" class="ms-opcion" data-met="efectivo" role="radio" aria-checked="false">💵 Efectivo</button><button type="button" class="ms-opcion" data-met="transferencia" role="radio" aria-checked="false">🏦 Transferencia</button></div></div>`
@@ -276,7 +289,7 @@ function msQrSvg(texto, celda = 3) {
   try { if (typeof qrcode === 'undefined' || !texto) return ''; const q = qrcode(0, 'M'); q.addData(texto); q.make(); return q.createSvgTag(celda, 0); } catch (_) { return ''; }
 }
 function msEtiquetaHTML(e) {
-  const cobrar = msPorCobrar(e), qr = msQrSvg(msRastreoUrl(e));
+  const cobrar = msCobroBruto(e), qr = msQrSvg(msRastreoUrl(e));
   return `<div class="et"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="n">${esc(e.numero)}</span><span style="text-align:right">${esc(TL.empresaConfig?.nombre_comercial || '')}</span></div>
     <div class="t">Para</div><div class="v">${esc(e.destinatario_nombre)}${e.destinatario_telefono ? ' · ' + esc(e.destinatario_telefono) : ''}</div>
     <div class="t">Dirección</div><div class="v">${esc(e.direccion)}${e.referencia ? '<br><span style="font-weight:400">' + esc(e.referencia) + '</span>' : ''}</div>

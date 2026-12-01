@@ -2803,7 +2803,7 @@ function semillaMensajeria() {
   const db = semilla();
   Object.assign(db.configuracion_empresa[0], { usa_modulo_clinica: false, usa_modulo_mensajeria: true, nombre_comercial: 'Envíos Rápidos' });
   db.tutoriales_vistos.push({ auth_user_id: UID, modulo_key: 'mensajeria_panel' });
-  db.mensajeria_zonas = []; db.mensajeria_repartidores = []; db.mensajeria_envios = []; db.mensajeria_cuadres = []; db.mensajeria_envio_eventos = []; db.mensajeria_tarifas_comercio = []; db.mensajeria_config = [];
+  db.mensajeria_zonas = []; db.mensajeria_repartidores = []; db.mensajeria_envios = []; db.mensajeria_cuadres = []; db.mensajeria_envio_eventos = []; db.mensajeria_tarifas_comercio = []; db.mensajeria_config = [{ auth_user_id: UID, modo: 'completo' }];
   return db;
 }
 async function pruebaMensajeria(browser, base) {
@@ -2995,7 +2995,7 @@ async function pruebaMensajeria(browser, base) {
 function semillaMensajeriaDinero() {
   const db = semillaMensajeria(); const ahora = new Date().toISOString();
   db.bancos = [{ id: 'bco-1', auth_user_id: UID, nombre: 'BAC', activo: true, moneda: 'NIO' }];
-  db.mensajeria_config = [{ auth_user_id: UID, recargo_urgente: 0, recargo_grande: 0, recargo_reintento: 0, tope_efectivo: 0, iva_incluido: false, iva_porcentaje: 15, cobrar_devueltos: true }];
+  db.mensajeria_config = [{ auth_user_id: UID, modo: 'completo', recargo_urgente: 0, recargo_grande: 0, recargo_reintento: 0, tope_efectivo: 0, iva_incluido: false, iva_porcentaje: 15, cobrar_devueltos: true }];
   db.mensajeria_zonas = [{ id: 'z-1', auth_user_id: UID, nombre: 'Centro', tarifa: 80, activo: true }];
   db.mensajeria_repartidores = [{ id: 'r-1', auth_user_id: UID, nombre: 'Pedro Ruiz', activo: true, tipo: 'independiente', vehiculo: 'moto', pago_tipo: 'por_entrega', pago_valor: 30 }];
   const base = { auth_user_id: UID, zona_id: 'z-1', zona_nombre: 'Centro', paquetes: 1, tamano: 'pequeno', urgente: false, tarifa: 80, recargo_reintentos: 0, intentos: 1, cuadre_id: null, liquidacion_id: null, tarifa_venta_id: null, pago_id: null, created_at: ahora };
@@ -3360,6 +3360,63 @@ async function pruebaEdicionMasiva(browser, base) {
   }
 }
 
+async function pruebaMensajeriaModo(browser, base) {
+  console.log('\n▶ Mensajería: modo "Solo seguimiento" (sin dinero) y cambio de modo con candados');
+  const marco = async (page, re) => { let fr = null; for (let i = 0; i < 150 && !fr; i++) { fr = page.frames().find(f => re.test(f.url())); if (!fr) await page.waitForTimeout(100); } return fr; };
+  for (const [ancho, alto] of [[360, 740], [1280, 900]]) {
+    const tag = ancho < 500 ? 'celular' : 'computadora';
+    const { ctx, page } = await nuevaPagina(browser, base, ancho, alto);
+    const leer = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('__DB')));
+    const db0 = semillaMensajeria(); db0.mensajeria_config = [];
+    db0.mensajeria_zonas = [{ id: 'z-1', auth_user_id: UID, nombre: 'Centro', tarifa: 80, activo: true }];
+    db0.mensajeria_repartidores = [{ id: 'r-1', auth_user_id: UID, nombre: 'Pedro Ruiz', activo: true, tipo: 'empleado', vehiculo: 'moto', pago_tipo: 'ninguno', pago_valor: 0 }];
+    await page.goto(base + '/mensajeria.html');
+    await page.evaluate(db => { sessionStorage.setItem('__DB', JSON.stringify(db)); sessionStorage.setItem('__LOG', '[]'); }, db0);
+    await page.goto(base + '/mensajeria.html');
+    await page.waitForSelector('#tpn-modo.abierto', { timeout: 20000 });
+    verificar(await page.locator('#tpn-modo .ms-modo-op.sug[data-modo="seguimiento"]').count() === 1, `${tag}: la primera vez pregunta cómo usar Mensajería y recomienda "Solo seguimiento" (empresa nueva)`);
+    await modalesSinDesborde(page, `${tag} pregunta de modo`);
+    await page.click('#tpn-modo [data-modo="seguimiento"]');
+    await page.waitForSelector('#tln-tabs .tln-tab', { timeout: 20000 }); await page.waitForTimeout(600);
+    const tabs = await page.$$eval('#tln-tabs .tln-tab', t => t.map(a => a.dataset.sub));
+    const hoy = await page.$$eval('#tln-hoy .ms-hoy-c', t => t.map(b => b.dataset.hoy));
+    verificar(!tabs.includes('cuadre') && !tabs.includes('liquidar') && !tabs.includes('pagos') && tabs.includes('despacho') && !hoy.includes('calle') && !hoy.includes('liquidar') && hoy.length === 4,
+      `${tag}: en "Solo seguimiento" el panel no muestra Cuadre, Liquidar ni Pagos, ni los cuadros de dinero`);
+    verificar(!(await page.textContent('#tln-ciclo')).includes('Cuadrar') && !(await page.isVisible('#tpn-modo.abierto')), `${tag}: el ciclo termina en "Entregar" y ya no vuelve a preguntar`);
+    await sinDesborde(page, `${tag} panel solo seguimiento`);
+    // Envío con monto a cobrar: queda como nota, sin botón de cobrar
+    await page.click('#tln-nuevo');
+    const fe = await marco(page, /mensajeria-envios\.html/); await fe.waitForSelector('#e-modal.abierto', { timeout: 15000 });
+    await fe.fill('#f-rem', 'Tienda Rosa'); await fe.fill('#f-des', 'Luis Mora'); await fe.fill('#f-dir', 'Altamira 2'); await fe.selectOption('#f-zona', 'z-1');
+    await fe.selectOption('#f-paga', 'destinatario');
+    await fe.click('#e-guardar'); await fe.waitForSelector('#e-listo.abierto', { timeout: 10000 }); await fe.click('#e-listo [data-cerrar]');
+    let db = await fe.evaluate(() => JSON.parse(sessionStorage.getItem('__DB')));
+    const env = db.mensajeria_envios.find(e => e.destinatario_nombre === 'Luis Mora');
+    const tarj = fe.locator('.tl-card', { hasText: 'Luis Mora' });
+    verificar(env && env.modo === 'seguimiento' && (await tarj.textContent()).includes('solo nota') && await tarj.locator('text=Cobrar envío').count() === 0,
+      `${tag}: el envío queda "de seguimiento": el cobro (C$ 80) es solo una nota y no hay botón para cobrarlo`);
+    verificar((db.ventas || []).length === 0 && (db.movimientos_financieros || []).length === 0, `${tag}: en "Solo seguimiento" no se crean ventas ni movimientos de Caja`);
+    // Ajustes: cambiar a Completo
+    await page.evaluate(() => tpIr('mensajeria-ajustes.html?tab=recargos'));
+    const fa = await marco(page, /mensajeria-ajustes\.html/); await fa.waitForSelector('.ms-modo-op.on', { timeout: 15000 });
+    verificar((await fa.textContent('.ms-modo-op.on')).includes('Solo seguimiento'), `${tag}: Ajustes muestra el modo actual`);
+    await fa.click('.ms-modo-op:has-text("Completo")'); await page.waitForTimeout(1500);
+    db = await leer();
+    verificar(db.mensajeria_config[0].modo === 'completo', `${tag}: desde Ajustes se puede pasar a "Completo, con dinero"`);
+    verificar(page.__errores.length === 0, `${tag} modo: sin errores (${page.__errores.join(' | ')})`);
+    await ctx.close();
+  }
+  // Con dinero pendiente no deja pasar a "Solo seguimiento"
+  const { ctx, page } = await nuevaPagina(browser, base, 1280, 900);
+  await page.goto(base + '/mensajeria-ajustes.html');
+  await page.evaluate(db => { db.mensajeria_envios.push({ ...db.mensajeria_envios[3], id: 'm-x', numero: 'ENV-000009', monto_cobrar: 300, estado: 'en_ruta' }); sessionStorage.setItem('__DB', JSON.stringify(db)); }, semillaMensajeriaDinero());
+  await page.goto(base + '/mensajeria-ajustes.html?tab=recargos'); await page.waitForSelector('.ms-modo-op', { timeout: 20000 });
+  await page.click('.ms-modo-op:has-text("Solo seguimiento")'); await page.waitForTimeout(800);
+  verificar((await page.textContent('#a-modo-av')).includes('primero cierra') && (await leer2(page)).mensajeria_config[0].modo === 'completo', 'con un envío con cobro en camino no deja pasar a "Solo seguimiento" y dice qué falta');
+  await ctx.close();
+}
+const leer2 = page => page.evaluate(() => JSON.parse(sessionStorage.getItem('__DB')));
+
 async function pruebaMensajeriaFase4(browser, base) {
   console.log('\n▶ Mensajería Fase 4: portal del comercio, ubicación del repartidor y cuenta demo');
   for (const [ancho, alto] of [[360, 740], [1280, 900]]) {
@@ -3467,6 +3524,7 @@ async function pruebaMensajeriaFase4(browser, base) {
   const browser = await chromium.launch({ executablePath: fs.existsSync('/opt/pw-browsers/chromium') ? undefined : undefined });
   try {
     if (process.env.SOLO_MSJ) { await pruebaMensajeria(browser, base); await pruebaMensajeriaDinero(browser, base); await pruebaMensajeriaFase3(browser, base); await pruebaMensajeriaFase4(browser, base); await pruebaMensajeriaHoy(browser, base); throw 'fin'; }
+    if (process.env.SOLO_MSJMODO) { await pruebaMensajeriaModo(browser, base); throw 'fin'; }
     if (process.env.SOLO_PEM) { await pruebaEdicionMasiva(browser, base); throw 'fin'; }
     if (process.env.SOLO_MSJH) { await pruebaMensajeriaHoy(browser, base); throw 'fin'; }
     if (process.env.SOLO_MSJ4) { await pruebaMensajeriaFase4(browser, base); throw 'fin'; }
@@ -3524,6 +3582,7 @@ async function pruebaMensajeriaFase4(browser, base) {
     await pruebaMensajeriaFase3(browser, base);
     await pruebaMensajeriaFase4(browser, base);
     await pruebaMensajeriaHoy(browser, base);
+    await pruebaMensajeriaModo(browser, base);
     await pruebaEdicionMasiva(browser, base);
     await pruebaProduccion(browser, base);
     await pruebaVentaPreparados(browser, base);

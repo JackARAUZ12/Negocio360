@@ -56,7 +56,9 @@ function tpnIniciar() {
 function tpnPermitidos() {
   let permitidos = null;
   try { const pf = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); if (pf && pf.tipo !== 'admin') permitidos = new Set(pf.modulos || []); } catch (_) {}
-  return TPN_SUBS.filter(s => !permitidos || permitidos.has(s.key));
+  // "Solo seguimiento": sin las partes de dinero (cuadre, liquidar comercios, pago a repartidores).
+  const sinDinero = TPN.modo === 'seguimiento' ? new Set(['cuadre', 'liquidar', 'pagos']) : null;
+  return TPN_SUBS.filter(s => (!permitidos || permitidos.has(s.key)) && !(sinDinero && sinDinero.has(s.id)));
 }
 const tpnSub = id => TPN.subs.find(s => s.id === id);
 
@@ -226,7 +228,7 @@ function tpnPintarHoy() {
     { k: 'calle', ico: '💵', n: fmt(d.enCalle || 0), t: 'Efectivo en la calle', s: d.conEfectivo ? `${tpnS(d.conEfectivo, 'repartidor por cuadrar', 'repartidores por cuadrar')}` : 'todo cuadrado', ir: "tpnIrSub('cuadre')", sub: 'cuadre', tono: d.enCalle ? 'ambar' : '', dinero: true },
     { k: 'liquidar', ico: '🤝', n: d.porLiquidar || 0, t: 'Comercios por liquidar', s: `de comercios: ${fmt(d.deComercios || 0)}`, ir: "tpnIrSub('liquidar')", sub: 'liquidar' },
   ];
-  $t('tln-hoy').innerHTML = c.map(x => {
+  $t('tln-hoy').innerHTML = c.filter(x => TPN.modo !== 'seguimiento' || !['calle', 'liquidar'].includes(x.k)).map(x => {
     const ok = !!tpnSub(x.sub);
     return `<button type="button" class="ms-hoy-c ${x.tono || ''}${x.dinero ? ' dinero' : ''}" data-hoy="${x.k}" ${ok ? `onclick="${x.ir}"` : 'disabled title="No tienes acceso a esta parte"'}>
       <span class="ms-hoy-ico" aria-hidden="true">${x.ico}</span><b class="ms-hoy-n">${esc(String(x.n))}</b><span class="ms-hoy-t">${esc(x.t)}</span><span class="ms-hoy-s">${esc(x.s)}</span></button>`;
@@ -348,6 +350,27 @@ function tpnRecorrido(forzar) {
 // En la cuenta demo, cada día aparecen envíos nuevos (en una cuenta real no hace nada).
 window.tallerListo = async function () {
   try { const r = await sb.rpc('msj_demo_preparar'); if (r && r.data && r.data.creados > 0) TPN.demoNuevos = r.data.creados; } catch (_) {}
+  try { const cfg = await msConfig(); TPN.modoElegido = !!cfg.modo; TPN.modo = msModo(cfg); } catch (_) { TPN.modo = 'completo'; TPN.modoElegido = true; }
+  if (TPN.modo === 'seguimiento') TPN_CICLO.splice(3);   // el ciclo termina en "Entregar"
   tpnIniciar();
+  if (!TPN.modoElegido) tpnPreguntarModo();
   if (TPN.demoNuevos && typeof showToast === 'function') showToast(`🛵 Cuenta demo: llegaron ${TPN.demoNuevos} envíos nuevos de hoy`);
 };
+
+/* ---------- La primera vez: ¿cómo vas a usar Mensajería? (solo el administrador) ---------- */
+async function tpnPreguntarModo() {
+  const pf = msPerfil(); if (pf && pf.tipo && pf.tipo !== 'admin') return;
+  let hayEnvios = false;
+  try { const r = await sb.from('mensajeria_envios').select('id', { count: 'exact', head: true }).eq('auth_user_id', TL.userId); hayEnvios = (r.count || 0) > 0; } catch (_) {}
+  const sug = hayEnvios ? 'completo' : 'seguimiento';
+  const op = (k, t, d) => `<button type="button" class="ms-modo-op${k === sug ? ' sug' : ''}" data-modo="${k}"><b>${t}</b><span>${d}</span>${k === sug ? '<em>Recomendado para ti</em>' : ''}</button>`;
+  const m = msVentana('tpn-modo', '🛵 ¿Cómo vas a usar Mensajería?', `<div class="ms-modo">
+      ${op('seguimiento', '📍 Solo seguimiento', 'Registras cada envío y ves dónde va: asignado, en camino, entregado. <b>No toca Caja ni Ventas</b>; los montos quedan como nota para el repartidor.')}
+      ${op('completo', '🧾 Completo, con dinero', 'Además: tus tarifas entran como venta, cuadre del efectivo de cada repartidor, liquidación a comercios y pago a repartidores.')}
+    </div><div class="tl-muted" style="margin-top:8px">Lo puedes cambiar después en “Zonas, tarifas y repartidores → Recargos y tope”.</div><div id="tpn-modo-av"></div>`, '', 560);
+  m.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', async () => {
+    const r = await msRpc('msj_modo_cambiar', { p_modo: b.dataset.modo, p_por: msPor() });
+    if (!r.ok) { m.querySelector('#tpn-modo-av').innerHTML = `<div class="tl-aviso">${esc(msModoMotivo(r))}</div>`; return; }
+    location.reload();
+  }));
+}

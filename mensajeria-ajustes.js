@@ -79,8 +79,14 @@ TA.guardarPrecio = async function (zona) {
 
 /* ---------- Recargos y tope de efectivo ---------- */
 TA.pintarRecargos = function () {
-  const c = TA.cfg, v = x => Number(x || 0) ? Number(x) : '';
-  $a('a-cuerpo').innerHTML = `<div class="tl-sec" style="max-width:560px"><b>➕ Recargos que se suman a la tarifa</b>
+  const c = TA.cfg, v = x => Number(x || 0) ? Number(x) : '', md = msModo(c);
+  const pfm = msPerfil(), admin = !(pfm && pfm.tipo && pfm.tipo !== 'admin');
+  const modoHTML = `<div class="tl-sec" style="max-width:560px;margin-bottom:12px"><b>🧭 Modo de uso</b>
+    <div class="ms-modo">${[['seguimiento', '📍 Solo seguimiento', 'Solo el camino de cada envío (asignado, en camino, entregado). No toca Caja ni Ventas; los montos son una nota.'],
+      ['completo', '🧾 Completo, con dinero', 'Tarifas como venta, cuadre de repartidores, liquidación a comercios y pago a repartidores.']].map(([k, t, d]) =>
+      `<button type="button" class="ms-modo-op${md === k ? ' on' : ''}" ${admin ? `onclick="TA.cambiarModo('${k}')"` : 'disabled'}><b>${t}${md === k ? ' ✓' : ''}</b><span>${d}</span></button>`).join('')}</div>
+    ${admin ? '' : '<div class="tl-muted">Solo el administrador puede cambiar el modo.</div>'}<div id="a-modo-av"></div></div>`;
+  $a('a-cuerpo').innerHTML = modoHTML + `<div class="tl-sec" style="max-width:560px"><b>➕ Recargos que se suman a la tarifa</b>
     <div class="tl-grid">
       <div class="tl-f"><label for="r-urg">🚨 Envío urgente</label><input class="tl-inp" id="r-urg" type="number" inputmode="decimal" min="0" step="0.01" value="${v(c.recargo_urgente)}" placeholder="0.00"></div>
       <div class="tl-f"><label for="r-gra">📦 Paquete grande</label><input class="tl-inp" id="r-gra" type="number" inputmode="decimal" min="0" step="0.01" value="${v(c.recargo_grande)}" placeholder="0.00"></div>
@@ -163,6 +169,15 @@ TA.repActivar = async function (id, activo) {
   const r = await msRpc('msj_repartidor_activar', { p_id: id, p_activo: activo });
   if (!r.ok) showToast(r.msg, 'error'); else showToast(activo ? 'Repartidor activado' : 'Repartidor desactivado');
   TA.recargar();
+};
+
+TA.cambiarModo = async function (modo) {
+  if (msModo(TA.cfg) === modo || TA.ocupado) return;
+  if (!confirm(modo === 'seguimiento' ? '¿Pasar a “Solo seguimiento”? Desde ahora los envíos nuevos no tocan Caja ni Ventas.' : '¿Pasar a “Completo, con dinero”? Los envíos nuevos podrán cobrarse, cuadrarse y liquidarse. Los envíos de seguimiento que ya existen siguen sin dinero.')) return;
+  TA.ocupado = true; const r = await msRpc('msj_modo_cambiar', { p_modo: modo, p_por: msPor() }); TA.ocupado = false;
+  if (!r.ok) { $a('a-modo-av').innerHTML = `<div class="tl-aviso">${esc(msModoMotivo(r))}</div>`; return; }
+  showToast(modo === 'seguimiento' ? '📍 Listo: Solo seguimiento' : '🧾 Listo: Completo, con dinero');
+  try { if (window.parent !== window) window.parent.location.reload(); else TA.recargar(); } catch (_) { TA.recargar(); }
 };
 
 /* ---------- Portal de comercios (enlace privado por comercio) ---------- */

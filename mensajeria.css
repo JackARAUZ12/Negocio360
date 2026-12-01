@@ -120,3 +120,9 @@ button.ms-ubic{background:none;border:0;padding:0;cursor:pointer;text-align:left
 .ms-chip-rep.va{border-color:#16a34a;background:rgba(22,163,74,.08)}
 .ms-chip-rep.pasa{border-color:var(--danger);opacity:.8}
 .tln-barra .ms-nuevo span{display:inline!important}
+/* Modo de uso */
+.ms-modo{display:grid;gap:8px;margin-top:8px}
+.ms-modo-op{display:flex;flex-direction:column;gap:3px;text-align:left;border:2px solid var(--border);background:var(--bg-surface);color:var(--text-primary);border-radius:12px;padding:12px 14px;font:inherit;cursor:pointer}
+.ms-modo-op span{font-size:13px;color:var(--text-secondary)}.ms-modo-op em{font-style:normal;font-size:12px;font-weight:800;color:var(--accent)}
+.ms-modo-op.on,.ms-modo-op.sug{border-color:var(--accent);background:var(--accent-soft)}
+.ms-modo-op:disabled{cursor:default;opacity:.85}
