@@ -785,31 +785,163 @@ async function vistaAuditoria(v) {
         <td>${r.anulado || !r.k.venta_id ? '' : `<span class="aw-acc">${botonesRecibo(r.k.venta_id, 'null')}</span>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="tln-sub">No hay recibos en este período.</p>'}</div>`;
 }
-function awAudImprimir(i) {
-  const quien = i === undefined ? AW.aud.usuario : (AW.aud.usuariosTabla || [])[i];
-  const filas = audFiltradas(quien); if (!filas.length) { showToast('No hay recibos para imprimir.', 'warning'); return; }
-  const w = window.open('', '_blank'); if (!w) { showToast('Permite ventanas emergentes para imprimir.', 'warning'); return; }
-  const tot = n2(filas.filter(r => !r.anulado).reduce((s, r) => s + Number(r.k.monto), 0));
-  const rango = AW.aud.d === AW.aud.h ? fechaCorta(AW.aud.d) : `${fechaCorta(AW.aud.d)} al ${fechaCorta(AW.aud.h)}`;
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Auditoría de recibos</title><style>
-    body{font-family:Arial,sans-serif;font-size:12px;margin:18px;color:#111}h1{font-size:18px;margin:0}p{margin:2px 0 10px;color:#555}
-    table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:5px 6px;text-align:left}th{background:#f1f5f9}td.n{text-align:right;white-space:nowrap}
-    tr.an td{color:#999;text-decoration:line-through}@media print{button{display:none}}</style></head><body>
-    <button onclick="print()" style="float:right;padding:8px 14px">Imprimir</button>
-    <h1>${esc(nombreNegocio())} — Auditoría de recibos de agua</h1><p>${esc(rango)} · ${esc(quien || 'Todos los usuarios')} · ${filas.filter(r => !r.anulado).length} recibo(s) válidos · Total ${esc(fmt(tot))}</p>
-    <table><thead><tr><th>Recibo</th><th>Fecha y hora</th><th>Código</th><th>Abonado</th><th>Método</th><th>Monto</th><th>Atendió</th><th>Usuario del sistema</th><th>Estado</th></tr></thead><tbody>
-    ${filas.map(r => `<tr class="${r.anulado ? 'an' : ''}"><td>${esc(r.v?.numero_venta || '—')}</td><td>${esc(new Date(r.k.aplicado_en).toLocaleString('es-NI'))}</td><td>${esc(r.a?.codigo || '')}</td><td>${esc(r.a ? nombreAb(r.a) : '')}</td>
-      <td>${esc(r.v?.metodo_pago_nombre || '')}</td><td class="n">${esc(fmt(r.k.monto))}</td><td>${esc(audQuien(r))}</td><td>${esc(audSistema(r))}</td><td>${r.anulado ? 'Anulado' + esc(anulTexto(r) ? ' — ' + anulTexto(r) : '') : 'Válido'}</td></tr>`).join('')}
-    </tbody></table></body></html>`);
-  w.document.close();
+/* ---------- IMPRIMIR / EXPORTAR LA AUDITORÍA ----------
+   Antes de imprimir o exportar se elige el FORMATO (hoja, ticket 80 mm, ticket 58 mm o Excel) y QUÉ se muestra.
+   La elección se recuerda en este navegador. Solo cambia cómo se ve el reporte: no toca ningún dato. */
+const AUD_COLS = [
+  { k: 'recibo', t: 'N.º de recibo', def: true },
+  { k: 'fecha', t: 'Fecha y hora', def: true },
+  { k: 'codigo', t: 'Código del abonado', def: true },
+  { k: 'abonado', t: 'Nombre del abonado', def: true },
+  { k: 'metodo', t: 'Método de pago', def: true },
+  { k: 'monto', t: 'Monto', def: true },
+  { k: 'atendio', t: 'Quién atendió', def: true },
+  { k: 'sistema', t: 'Usuario del sistema', def: false },
+  { k: 'estado', t: 'Estado (válido / anulado)', def: true },
+];
+const AUD_FMT = [
+  { k: 'hoja', ico: '📄', t: 'Hoja (carta)', d: 'Tabla completa' },
+  { k: 't80', ico: '🧾', t: 'Ticket 80 mm', d: 'Impresora térmica' },
+  { k: 't58', ico: '🧾', t: 'Ticket 58 mm', d: 'Impresora pequeña' },
+  { k: 'excel', ico: '📊', t: 'Excel', d: 'Para revisar o enviar' },
+];
+function audOpcLeer() {
+  let o = null; try { o = JSON.parse(localStorage.getItem('n360_agua_aud_imp_' + AW.userId) || 'null'); } catch (_) {}
+  const cols = {}; AUD_COLS.forEach(c => { cols[c.k] = o && o.cols && typeof o.cols[c.k] === 'boolean' ? o.cols[c.k] : c.def; });
+  return { fmt: (o && AUD_FMT.some(f => f.k === o.fmt)) ? o.fmt : 'hoja', cols,
+    anulados: o && typeof o.anulados === 'boolean' ? o.anulados : true,
+    resMetodo: o && typeof o.resMetodo === 'boolean' ? o.resMetodo : true,
+    resAtendio: o && typeof o.resAtendio === 'boolean' ? o.resAtendio : false };
 }
-function awAudExcel() {
-  const filas = audFiltradas(); if (!filas.length) { showToast('No hay recibos para exportar.', 'warning'); return; }
+function audOpcGuardar(o) { try { localStorage.setItem('n360_agua_aud_imp_' + AW.userId, JSON.stringify(o)); } catch (_) {} }
+// i: índice del usuario en la tabla "Por usuario" (o nada = lo filtrado arriba). fmt: formato a preseleccionar.
+function awAudImprimir(i, fmt) {
+  const quien = (i === undefined || i === null) ? AW.aud.usuario : (AW.aud.usuariosTabla || [])[i];
+  const filas = audFiltradas(quien); if (!filas.length) { showToast('No hay recibos para imprimir.', 'warning'); return; }
+  const o = audOpcLeer(); if (fmt) o.fmt = fmt;
+  AW.audImp = { quien };
+  awModal(`${cabModal('🖨️ Imprimir o exportar la auditoría')}<div class="tl-modal-cuerpo">
+    <p class="tln-sub" style="margin:0">${esc(quien || 'Todos los usuarios')} · ${filas.filter(r => !r.anulado).length} recibo(s) válidos${filas.some(r => r.anulado) ? ` · ${filas.filter(r => r.anulado).length} anulado(s)` : ''}</p>
+    <div><b style="font-size:13px">1. Formato</b>
+      <div class="aw-fmts">${AUD_FMT.map(f => `<label class="aw-fmt"><input type="radio" name="awi-fmt" value="${f.k}"${o.fmt === f.k ? ' checked' : ''} onchange="awAudFmtCambio()"><span><b>${f.ico} ${f.t}</b><small>${f.d}</small></span></label>`).join('')}</div></div>
+    <div><b style="font-size:13px">2. ¿Qué aparece en la lista?</b> <button type="button" class="aw-btn" style="margin-left:6px;font-size:11.5px" onclick="awAudColsTicket()" id="awi-sug" title="Deja solo lo que cabe cómodo en un ticket">Sugerido para ticket</button>
+      <div class="aw-cols">${AUD_COLS.map(c => `<label class="aw-chk"><input type="checkbox" class="awi-col" value="${c.k}"${o.cols[c.k] ? ' checked' : ''}> ${c.t}</label>`).join('')}</div></div>
+    <div><b style="font-size:13px">3. Además</b>
+      <div class="aw-cols">
+        <label class="aw-chk"><input type="checkbox" id="awi-anul"${o.anulados ? ' checked' : ''}> Incluir recibos anulados</label>
+        <label class="aw-chk"><input type="checkbox" id="awi-rmet"${o.resMetodo ? ' checked' : ''}> Total por método de pago</label>
+        <label class="aw-chk"><input type="checkbox" id="awi-rat"${o.resAtendio ? ' checked' : ''}> Total por quién atendió</label>
+      </div></div>
+    <div class="ag-err" id="awi-err" style="color:var(--danger,#dc2626);font-size:13px"></div>
+  </div><div class="tl-modal-pie"><button class="btn-secondary" onclick="awCerrarModal()">Cancelar</button><button class="btn-primary" id="awi-ir" onclick="awAudImprimirIr()">🖨️ Imprimir</button></div>`);
+  awAudFmtCambio();
+}
+function awAudFmtCambio() {
+  const f = document.querySelector('input[name=awi-fmt]:checked')?.value || 'hoja';
+  const b = document.getElementById('awi-ir'); if (b) b.textContent = f === 'excel' ? '📊 Descargar Excel' : '🖨️ Imprimir';
+  const s = document.getElementById('awi-sug'); if (s) s.style.display = (f === 't80' || f === 't58') ? '' : 'none';
+}
+function awAudColsTicket() {
+  const t = new Set(['recibo', 'fecha', 'abonado', 'monto', 'estado']);
+  document.querySelectorAll('.awi-col').forEach(c => { c.checked = t.has(c.value); });
+}
+function awAudImprimirIr() {
+  const fmt = document.querySelector('input[name=awi-fmt]:checked')?.value || 'hoja';
+  const cols = {}; document.querySelectorAll('.awi-col').forEach(c => { cols[c.value] = c.checked; });
+  if (!Object.values(cols).some(Boolean)) { document.getElementById('awi-err').textContent = 'Marca al menos un dato para la lista.'; return; }
+  const o = { fmt, cols, anulados: !!document.getElementById('awi-anul')?.checked, resMetodo: !!document.getElementById('awi-rmet')?.checked, resAtendio: !!document.getElementById('awi-rat')?.checked };
+  audOpcGuardar(o);
+  let filas = audFiltradas(AW.audImp?.quien); if (!o.anulados) filas = filas.filter(r => !r.anulado);
+  if (!filas.length) { document.getElementById('awi-err').textContent = 'No hay recibos con esa selección.'; return; }
+  if (fmt === 'excel') { audExcel(filas, o); awCerrarModal(); return; }
+  const w = window.open('', '_blank'); if (!w) { showToast('Permite ventanas emergentes para imprimir.', 'warning'); return; }
+  w.document.write(fmt === 'hoja' ? audHtmlHoja(filas, o) : audHtmlTicket(filas, o, fmt === 't58' ? 58 : 80));
+  w.document.close();
+  awCerrarModal();
+}
+function audValor(r, k, corto) {
+  switch (k) {
+    case 'recibo': return r.v?.numero_venta || '—';
+    case 'fecha': { const d = new Date(r.k.aplicado_en); return corto && AW.aud.d === AW.aud.h ? d.toLocaleTimeString('es-NI', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleString('es-NI', corto ? { dateStyle: 'short', timeStyle: 'short' } : undefined); }
+    case 'codigo': return r.a?.codigo || '';
+    case 'abonado': return r.a ? nombreAb(r.a) : '';
+    case 'metodo': return r.v?.metodo_pago_nombre || '';
+    case 'monto': return fmt(r.k.monto);
+    case 'atendio': return audQuien(r);
+    case 'sistema': return audSistema(r);
+    case 'estado': return r.anulado ? 'Anulado' + (!corto && anulTexto(r) ? ' — ' + anulTexto(r) : '') : 'Válido';
+  }
+  return '';
+}
+function audResumenes(filas, o) {
+  const val = filas.filter(r => !r.anulado), an = filas.filter(r => r.anulado);
+  const total = n2(val.reduce((s, r) => s + Number(r.k.monto), 0));
+  const agrupar = fn => { const m = new Map(); val.forEach(r => { const k = fn(r) || '—'; const x = m.get(k) || { n: 0, t: 0 }; x.n++; x.t = n2(x.t + Number(r.k.monto)); m.set(k, x); }); return [...m.entries()].sort((a, b) => b[1].t - a[1].t); };
+  return { val, an, total, totalAn: n2(an.reduce((s, r) => s + Number(r.k.monto), 0)),
+    met: o.resMetodo ? agrupar(r => r.v?.metodo_pago_nombre) : [], at: o.resAtendio ? agrupar(r => audQuien(r)) : [] };
+}
+function audEncabezado(o) {
+  const rango = AW.aud.d === AW.aud.h ? fechaCorta(AW.aud.d) : `${fechaCorta(AW.aud.d)} al ${fechaCorta(AW.aud.h)}`;
+  return { rango, quien: AW.audImp?.quien || 'Todos los usuarios' };
+}
+function audHtmlHoja(filas, o) {
+  const cols = AUD_COLS.filter(c => o.cols[c.k]); const R = audResumenes(filas, o); const E = audEncabezado(o);
+  const tablaRes = (tit, arr) => arr.length ? `<h3>${tit}</h3><table class="res"><tbody>${arr.map(([k, x]) => `<tr><td>${esc(k)}</td><td class="n">${x.n} recibo(s)</td><td class="n">${esc(fmt(x.t))}</td></tr>`).join('')}</tbody></table>` : '';
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Auditoría de recibos</title><style>
+    body{font-family:Arial,sans-serif;font-size:12px;margin:18px;color:#111}h1{font-size:18px;margin:0}h3{font-size:13px;margin:14px 0 4px}p{margin:2px 0 10px;color:#555}
+    table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:5px 6px;text-align:left}th{background:#f1f5f9}td.n,th.n{text-align:right;white-space:nowrap}
+    table.res{width:auto;min-width:320px}tr.an td{color:#999;text-decoration:line-through}.tot{margin-top:10px;font-size:14px}@media print{button{display:none}}</style></head><body>
+    <button onclick="print()" style="float:right;padding:8px 14px">Imprimir</button>
+    <h1>${esc(nombreNegocio())} — Auditoría de recibos de agua</h1><p>${esc(E.rango)} · ${esc(E.quien)}</p>
+    <table><thead><tr>${cols.map(c => `<th${c.k === 'monto' ? ' class="n"' : ''}>${esc(c.t.replace('N.º de recibo', 'Recibo').replace('Código del abonado', 'Código').replace('Nombre del abonado', 'Abonado').replace('Quién atendió', 'Atendió').replace(' (válido / anulado)', ''))}</th>`).join('')}</tr></thead><tbody>
+    ${filas.map(r => `<tr class="${r.anulado ? 'an' : ''}">${cols.map(c => `<td${c.k === 'monto' ? ' class="n"' : ''}>${esc(audValor(r, c.k, false))}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>
+    <div class="tot"><b>${R.val.length} recibo(s) válidos · Total ${esc(fmt(R.total))}</b>${R.an.length ? ` <span style="color:#777">· ${R.an.length} anulado(s) por ${esc(fmt(R.totalAn))} (no suman)</span>` : ''}</div>
+    ${tablaRes('Total por método de pago', R.met)}${tablaRes('Total por quién atendió', R.at)}
+    </body></html>`;
+}
+function audHtmlTicket(filas, o, mm) {
+  const c = o.cols, R = audResumenes(filas, o), E = audEncabezado(o);
+  const ancho = mm === 58 ? 48 : 72, fs = mm === 58 ? 10.5 : 12;
+  const lin = (izq, der, cls) => `<div class="l${cls ? ' ' + cls : ''}"><span>${izq}</span>${der != null ? `<b>${der}</b>` : ''}</div>`;
+  const bloque = r => {
+    const l1 = [c.recibo && esc(audValor(r, 'recibo', true)), c.fecha && esc(audValor(r, 'fecha', true))].filter(Boolean).join(' · ');
+    const l2 = [c.codigo && esc(audValor(r, 'codigo', true)), c.abonado && esc(audValor(r, 'abonado', true))].filter(Boolean).join(' ');
+    const l3 = [c.metodo && esc(audValor(r, 'metodo', true)), c.atendio && esc(audValor(r, 'atendio', true)), c.sistema && esc(audValor(r, 'sistema', true))].filter(Boolean).join(' · ');
+    const m = c.monto ? esc(audValor(r, 'monto', true)) : null;
+    const partes = [l1, l2, l3].filter(Boolean);
+    if (!partes.length) partes.push('');
+    return `<div class="r${r.anulado ? ' an' : ''}">${partes.map((t, i) => lin(t, i === 0 ? m : null)).join('')}${c.estado && r.anulado ? '<div class="est">** ANULADO **</div>' : ''}</div>`;
+  };
+  const res = (tit, arr) => arr.length ? `<div class="sep"></div><div class="tt">${tit}</div>${arr.map(([k, x]) => lin(`${esc(k)} (${x.n})`, esc(fmt(x.t)))).join('')}` : '';
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Auditoría de recibos</title><style>
+    @page{size:${mm}mm auto;margin:0}*{box-sizing:border-box}
+    body{margin:0;padding:3mm 2mm;width:${mm}mm;font-family:Arial,Helvetica,sans-serif;font-size:${fs}px;color:#000;line-height:1.3}
+    .w{width:${ancho}mm;margin:0 auto}.c{text-align:center}.h1{font-weight:800;font-size:${fs + 2}px}.tt{font-weight:800;margin:3px 0}
+    .l{display:flex;justify-content:space-between;gap:6px}.l span{min-width:0;overflow-wrap:anywhere}.l b{white-space:nowrap}
+    .r{padding:3px 0;border-bottom:1px dashed #000}.r.an .l span,.r.an .l b{text-decoration:line-through}.est{font-weight:800;text-align:center}
+    .sep{border-top:1px dashed #000;margin:4px 0}.tot{font-size:${fs + 1.5}px;font-weight:800}
+    @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ddd}button{display:block;margin:0 auto 8px;padding:6px 14px}}@media print{button{display:none}}</style></head><body>
+    <button onclick="print()">Imprimir</button><div class="w">
+    <div class="c h1">${esc(nombreNegocio())}</div><div class="c">Auditoría de recibos de agua</div>
+    <div class="c">${esc(E.rango)}</div><div class="c">${esc(E.quien)}</div><div class="sep"></div>
+    ${filas.map(bloque).join('')}
+    <div class="sep"></div>${lin('Recibos válidos', R.val.length)}<div class="tot">${lin('TOTAL', esc(fmt(R.total)))}</div>
+    ${R.an.length ? lin(`Anulados (no suman): ${R.an.length}`, esc(fmt(R.totalAn))) : ''}
+    ${res('Por método de pago', R.met)}${res('Por quién atendió', R.at)}
+    <div class="sep"></div><div class="c" style="font-size:${fs - 1}px">Impreso ${esc(new Date().toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' }))}</div>
+    </div></body></html>`;
+}
+function awAudExcel() { awAudImprimir(undefined, 'excel'); }
+function audExcel(filas, o) {
   if (!window.XLSX) { showToast('No se pudo cargar Excel. Revisa tu conexión.', 'error'); return; }
-  const ws = XLSX.utils.json_to_sheet(filas.map(r => ({ 'Recibo': r.v?.numero_venta || '', 'Fecha y hora': new Date(r.k.aplicado_en).toLocaleString('es-NI'),
-    'Código': r.a?.codigo || '', 'Abonado': r.a ? nombreAb(r.a) : '', 'Método': r.v?.metodo_pago_nombre || '', 'Monto': Number(r.k.monto),
-    'Atendió': audQuien(r), 'Usuario del sistema': audSistema(r), 'Estado': r.anulado ? 'Anulado' : 'Válido',
-    'Anulado por': r.anulado ? (r.v?.anulada_por || '') : '', 'Anulado el': r.anulado && r.v?.anulada_en ? new Date(r.v.anulada_en).toLocaleString('es-NI') : '', 'Motivo de anulación': r.anulado ? (r.v?.anulado_motivo || '') : '' })));
+  const cols = AUD_COLS.filter(c => o.cols[c.k]);
+  const ws = XLSX.utils.json_to_sheet(filas.map(r => {
+    const x = {};
+    cols.forEach(c => { x[c.t.replace(' (válido / anulado)', '')] = c.k === 'monto' ? Number(r.k.monto) : audValor(r, c.k, c.k === 'estado'); });
+    if (o.cols.estado && r.anulado) { x['Anulado por'] = r.v?.anulada_por || ''; x['Anulado el'] = r.v?.anulada_en ? new Date(r.v.anulada_en).toLocaleString('es-NI') : ''; x['Motivo de anulación'] = r.v?.anulado_motivo || ''; }
+    return x;
+  }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Recibos');
   XLSX.writeFile(wb, `auditoria_recibos_agua_${AW.aud.d}_${AW.aud.h}.xlsx`);
 }
