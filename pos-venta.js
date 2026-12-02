@@ -69,6 +69,7 @@
 .pos-card .pos-ini { font-size: 26px; font-weight: 800; color: #fff; width: 100%; height: 100%; display: grid; place-items: center; letter-spacing: -.02em; }
 .pos-card .pos-info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pos-card .pos-nom { font-size: 13px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; }
+.pos-card .pos-mar { font-size: 11px; color: var(--text-muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -2px; }
 .pos-card .pos-pre { font-size: 15px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .pos-card .pos-stk { font-size: 11px; color: var(--text-muted); }
 .pos-card .pos-stk.bajo { color: var(--warning, #d97706); font-weight: 700; }
@@ -254,9 +255,14 @@
     ST.cargadoExtra = true;
     // Imagen y categoría (solo lectura)
     try {
-      const leer = () => sb.from('productos').select('id,imagen_url,categoria').eq('auth_user_id', S.userId).eq('activo', true);
-      const { data } = window.N360Leer ? await N360Leer.todo(leer, 'productos') : await leer();
-      (data || []).forEach(r => { ST.extra[r.id] = { img: r.imagen_url || '', categoria: (r.categoria || '').trim() }; });
+      // Con marca/proveedor; si esa columna diera error, se lee como siempre (sin marca) para no perder imágenes ni categorías.
+      const leerCon = () => sb.from('productos').select('id,imagen_url,categoria,proveedor_nombre').eq('auth_user_id', S.userId).eq('activo', true);
+      const leerSin = () => sb.from('productos').select('id,imagen_url,categoria').eq('auth_user_id', S.userId).eq('activo', true);
+      const traer = async (f) => window.N360Leer ? await N360Leer.todo(f, 'productos') : await f();
+      let res = await traer(leerCon);
+      if (res && res.error) res = await traer(leerSin);
+      const data = res && res.data;
+      (data || []).forEach(r => { ST.extra[r.id] = { img: r.imagen_url || '', categoria: (r.categoria || '').trim(), marca: (r.proveedor_nombre || '').trim() }; });
     } catch (e) { console.warn('POS: sin imágenes/categorías', e); }
     // Más vendidos de los últimos 45 días (solo lectura, para ordenar)
     try {
@@ -368,7 +374,7 @@
     else if (ST.cat !== 'todos') l = l.filter(p => categoriaDe(p) === ST.cat);
     if (q) {
       const partes = q.split(/\s+/);
-      l = l.filter(p => { const t = norm(p.nombre) + ' ' + norm(p.sku) + ' ' + norm(p.codigo_barras); return partes.every(x => t.includes(x)); });
+      l = l.filter(p => { const t = norm(p.nombre) + ' ' + norm(p.sku) + ' ' + norm(p.codigo_barras) + ' ' + norm((ST.extra[p.id] || {}).marca); return partes.every(x => t.includes(x)); });
     }
     return l.sort((a, b) => (ST.ranking[b.id] || 0) - (ST.ranking[a.id] || 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
   }
@@ -399,7 +405,7 @@
       return `<button type="button" class="pos-card${agot ? ' agotado' : ''}" role="listitem" data-id="${esc(p.id)}" title="${esc(p.nombre)}">
         <div class="pos-img">${img}</div>
         ${tag ? `<span class="pos-tag">${tag}</span>` : ''}
-        <div class="pos-info"><span class="pos-nom">${esc(p.nombre)}</span><span class="pos-pre">${fmtM(p.precio)}</span>${stk ? `<span class="pos-stk ${clsStk}">${stk}</span>` : ''}</div>
+        <div class="pos-info"><span class="pos-nom">${esc(p.nombre)}</span>${x.marca ? `<span class="pos-mar">${esc(x.marca)}</span>` : ''}<span class="pos-pre">${fmtM(p.precio)}</span>${stk ? `<span class="pos-stk ${clsStk}">${stk}</span>` : ''}</div>
         ${cant[p.id] ? `<span class="pos-cant">${fmtQ(cant[p.id])}</span>` : ''}
       </button>`;
     }).join('') + (l.length > vis.length ? `<div class="pos-mas">Mostrando ${vis.length} de ${l.length.toLocaleString('es-NI')}. Escribe en el buscador para encontrar los demás.</div>` : '');
@@ -413,7 +419,8 @@
     } else {
       t.innerHTML = items.map((it, i) => {
         const frac = it.permiteFraccion === true;
-        const badges = [it.esCombo ? '<small style="color:var(--accent-4,var(--accent))">📦 Combo</small>' : '', it.esPromocion ? '<small style="color:var(--success)">🎁 Promoción</small>' : '',
+        const marcaIt = (ST.extra[it.id] || {}).marca;
+        const badges = [marcaIt ? `<small style="color:var(--text-muted);font-weight:500">${esc(marcaIt)}</small>` : '', it.esCombo ? '<small style="color:var(--accent-4,var(--accent))">📦 Combo</small>' : '', it.esPromocion ? '<small style="color:var(--success)">🎁 Promoción</small>' : '',
           it.escalaNombre ? `<small style="color:var(--accent)">📊 ${esc(it.escalaNombre)}</small>` : '', it.origenStockNombre ? `<small style="color:var(--accent-3,#e08e0b)">📦 Stock de: ${esc(it.origenStockNombre)}</small>` : '',
           it.precioEditado ? '<small style="color:var(--text-muted)">✏️ Precio ajustado</small>' : '', it.sinStock ? '<small style="color:var(--danger)">Vendido sin stock</small>' : ''].join('');
         const editando = ST.editando === it.id;
