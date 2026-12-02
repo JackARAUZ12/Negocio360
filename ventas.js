@@ -325,6 +325,7 @@ async function loadEmpresaConfig(userId) {
       S.venderSinStockActivo = !!data.vender_sin_stock;
       const chkVSS = document.getElementById('chk-vender-sin-stock');
       if (chkVSS) chkVSS.checked = S.venderSinStockActivo;
+      candadoVenderSinStock();
 
       const bizName = data.nombre_comercial || data.nombre_negocio || data.nombre || 'Negocio360';
       const lt = document.getElementById('sidebar-logo-text');
@@ -3000,7 +3001,34 @@ async function confirmarStockCompartido() {
    lo disponible queda marcada (vendido_sin_stock) para poder
    reportarla después.
    ============================================================ */
+// Solo el ADMINISTRADOR cambia "Vender sin stock" (aplica a toda la cuenta). Un usuario con acceso
+// restringido lo ve con candado; el administrador confirma con su código (si el multiusuario está activo).
+function perfilRestringidoVSS() {
+  try { const p = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); return !!(p && p.tipo && p.tipo !== 'admin'); } catch (_) { return false; }
+}
+function candadoVenderSinStock() {
+  const chk = document.getElementById('chk-vender-sin-stock'), wrap = document.getElementById('vender-sin-stock-wrap');
+  if (!chk || !wrap || !perfilRestringidoVSS()) return;
+  chk.disabled = true;
+  wrap.style.cursor = 'not-allowed'; wrap.style.opacity = '.65';
+  wrap.title = 'Solo el administrador puede activar o desactivar esta opción';
+  const t = wrap.querySelector('span'); if (t && !/🔒/.test(t.textContent)) t.textContent = '🔒 ' + t.textContent.replace('🧾 ', '');
+}
 async function toggleVenderSinStock(activo) {
+  const chk = document.getElementById('chk-vender-sin-stock');
+  if (perfilRestringidoVSS()) {
+    if (chk) chk.checked = !activo;
+    showToast('Solo el administrador puede cambiar "Vender sin stock".', 'warning');
+    return;
+  }
+  if (window.PerfilesGuardConfig && typeof window.PerfilesGuardConfig.requerirCodigoAdminSiempre === 'function') {
+    if (chk) chk.checked = !activo;                 // queda como estaba hasta que el administrador confirme
+    window.PerfilesGuardConfig.requerirCodigoAdminSiempre(() => { if (chk) chk.checked = activo; guardarVenderSinStock(activo); });
+    return;
+  }
+  return guardarVenderSinStock(activo);
+}
+async function guardarVenderSinStock(activo) {
   try {
     const { error } = await sb.from('configuracion_empresa')
       .update({ vender_sin_stock: activo }).eq('auth_user_id', S.userId);
