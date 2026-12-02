@@ -4430,6 +4430,15 @@ function abrirMovimiento(id) {
   if (cantEl) cantEl.value = '';
   if (notaEl) notaEl.value = '';
   if (cajaCh) cajaCh.checked = false;
+  // Fecha de la merma: hoy por defecto; se puede poner un día anterior (ej. merma de fin de mes
+  // registrada al día siguiente). Nunca una fecha futura. Solo cambia la FECHA del gasto de merma.
+  const fechaEl = $('movFecha');
+  if (fechaEl) {
+    const hoy = new Date();
+    fechaEl.value = ymdLocal(hoy);
+    fechaEl.max = ymdLocal(hoy);
+    fechaEl.min = ymdLocal(new Date(hoy.getFullYear(), hoy.getMonth() - 2, 1));
+  }
 
   $$('.razon-card').forEach(c => c.classList.remove('selected'));
   $('movRazonSeleccionada').value = '';
@@ -4486,6 +4495,12 @@ async function confirmarMovimiento() {
   const nota    = ($('movNota')?.value || '').trim();
   const desCaja = $('movDescontarCaja')?.checked ?? false;
   const errEl   = $('movError');
+  const hoyMov  = ymdLocal(new Date());
+  const fechaMov = $('movFecha')?.value || hoyMov;
+  const minMov  = $('movFecha')?.min || '';
+  if (fechaMov > hoyMov) { if (errEl) errEl.textContent = 'La fecha de la merma no puede ser futura.'; return; }
+  if (minMov && fechaMov < minMov) { if (errEl) errEl.textContent = 'La fecha de la merma es muy antigua (máximo los 2 meses anteriores).'; return; }
+  const notaFecha = fechaMov !== hoyMov ? `Merma del ${fechaMov.split('-').reverse().join('/')}` : '';
 
   if (!razon) {
     if (errEl) errEl.textContent = 'Selecciona la razón del movimiento.';
@@ -4530,7 +4545,7 @@ async function confirmarMovimiento() {
         cantidad:       -cantidad,
         stock_antes:    stockAntesReal,
         stock_despues:  nuevoStock,
-        nota:           nota || null,
+        nota:           [notaFecha, nota].filter(Boolean).join(' · ') || null,
         descuenta_caja: desCaja,
         costo_unitario: desCaja ? parseFloat(p.costo || 0) : null,
         costo_total:    desCaja ? (parseFloat(p.costo || 0) * cantidad) : null,
@@ -4550,8 +4565,8 @@ async function confirmarMovimiento() {
           monto:        costoTotal,
           categoria:    'Merma de inventario',
           tipo:         'inmediato',
-          observaciones: nota || null,
-          fecha:        ymdLocal(new Date()),
+          observaciones: [notaFecha, nota].filter(Boolean).join(' · ') || null,
+          fecha:        fechaMov,
         }]);
       } catch (_) {
         console.warn('No se pudo registrar en gastos');

@@ -405,7 +405,13 @@
     if (!g) return;
     document.getElementById('edit-gasto-error').textContent = '';
     document.getElementById('edit-gasto-id').value = id;
-    document.getElementById('edit-gasto-categoria').value = g.categoria;
+    // Si la categoría del gasto no está en la lista (ej. "Merma de inventario", que crea Productos), se agrega
+    // para que al guardar NO se pierda (antes quedaba vacía).
+    const selCat = document.getElementById('edit-gasto-categoria');
+    if (g.categoria && selCat && ![...selCat.options].some(o => o.value === g.categoria)) {
+      const o = document.createElement('option'); o.value = g.categoria; o.textContent = g.categoria; selCat.appendChild(o);
+    }
+    selCat.value = g.categoria;
     document.getElementById('edit-gasto-concepto').value = g.concepto || '';
     document.getElementById('edit-gasto-observaciones').value = g.observaciones || '';
     const empleadoWrap = document.getElementById('edit-gasto-empleado-wrap');
@@ -417,7 +423,31 @@
     }
     document.getElementById('edit-gasto-monto-ro').textContent = fmt(g.monto);
     document.getElementById('edit-gasto-fecha-ro').textContent = fmtDate(g.fecha);
+    // Fecha editable SOLO si el gasto no movió dinero (mismo criterio que el servidor, que es el que decide)
+    const sinDinero = gastoSinDinero(g);
+    const fw = document.getElementById('edit-gasto-fecha-wrap'), fi = document.getElementById('edit-gasto-fecha');
+    const fn = document.getElementById('edit-gasto-fecha-nota'), mw = document.getElementById('edit-gasto-fecha-motivo-wrap');
+    if (fw && fi) {
+      fw.style.display = sinDinero ? '' : 'none';
+      if (fn) fn.style.display = sinDinero ? 'none' : '';
+      const hoy = todayISO(), d = new Date();
+      fi.value = g.fecha; fi.max = hoy;
+      fi.min = ymd(new Date(d.getFullYear(), d.getMonth() - 2, 1));
+      fi.dataset.original = g.fecha;
+      document.getElementById('edit-gasto-fecha-motivo').value = '';
+      if (mw) mw.style.display = 'none';
+      fi.onchange = () => { if (mw) mw.style.display = fi.value && fi.value !== fi.dataset.original ? '' : 'none'; };
+    }
     openModal('modal-editar-gasto');
+  }
+
+  function gastoSinDinero(g) {
+    return !!g && g.estado === 'activo' && !g.movimiento_financiero_id && !g.metodo_pago_id && !String(g.metodo_pago_nombre || '').trim()
+      && !g.venta_id && !g.gasto_programado_id;
+  }
+  function nombreQuienEdita() {
+    try { const p = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); if (p && p.nombre) return String(p.nombre).slice(0, 80); } catch (_) {}
+    return null;
   }
 
   async function guardarEdicionGasto() {
@@ -432,6 +462,12 @@
 
     if (!concepto) { errEl.textContent = 'El concepto es obligatorio.'; return; }
     if (empleadoWrap.style.display !== 'none' && !empleado) { errEl.textContent = 'El nombre del empleado es obligatorio.'; return; }
+    const fi = document.getElementById('edit-gasto-fecha');
+    const fwVisible = document.getElementById('edit-gasto-fecha-wrap')?.style.display !== 'none';
+    const nuevaFecha = fwVisible && fi && fi.value && fi.value !== fi.dataset.original ? fi.value : null;
+    const motivoFecha = (document.getElementById('edit-gasto-fecha-motivo')?.value || '').trim();
+    if (nuevaFecha && nuevaFecha > todayISO()) { errEl.textContent = 'La fecha no puede ser futura.'; return; }
+    if (nuevaFecha && motivoFecha.length < 3) { errEl.textContent = 'Escribe por qué cambias la fecha.'; document.getElementById('edit-gasto-fecha-motivo')?.focus(); return; }
 
     setBtnLoading('btn-guardar-edit-gasto', true);
     try {
@@ -439,7 +475,12 @@
         .update({ categoria, concepto, observaciones: observaciones || null, empleado: empleado || null })
         .eq('id', id).eq('auth_user_id', GS.userId);
       if (error) throw error;
-      showToast('Gasto actualizado.');
+      // La fecha va DESPUÉS (el servidor agrega su nota en Observaciones y mueve el asiento contable)
+      if (nuevaFecha) {
+        const { error: eF } = await _sb.rpc('gasto_cambiar_fecha', { p_gasto_id: id, p_fecha: nuevaFecha, p_motivo: motivoFecha, p_usuario: nombreQuienEdita() });
+        if (eF) { errEl.textContent = eF.message || 'No se pudo cambiar la fecha.'; await refrescarTodo(); return; }
+      }
+      showToast(nuevaFecha ? 'Gasto actualizado y fecha corregida.' : 'Gasto actualizado.');
       closeModal('modal-editar-gasto');
       await refrescarTodo();
     } catch (e) {
