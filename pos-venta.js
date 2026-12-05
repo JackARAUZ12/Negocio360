@@ -70,6 +70,8 @@
 .pos-card .pos-info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pos-card .pos-nom { font-size: 13px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; }
 .pos-card .pos-mar { font-size: 11px; color: var(--text-muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -2px; }
+.pos-card .pos-sku { align-self: flex-start; max-width: 100%; font: 600 10.5px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; color: var(--text-secondary); background: var(--bg-hover); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; margin: 1px 0 2px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pos-card .pos-sku b { font-family: inherit; font-weight: 700; color: var(--text-muted); margin-right: 4px; }
 .pos-card .pos-pre { font-size: 15px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .pos-card .pos-stk { font-size: 11px; color: var(--text-muted); }
 .pos-card .pos-stk.bajo { color: var(--warning, #d97706); font-weight: 700; }
@@ -81,6 +83,9 @@
 #pos-grid.lista .pos-ini { font-size: 18px; }
 #pos-grid.lista .pos-info { flex: 1; flex-direction: row; align-items: center; gap: 10px; padding: 8px 12px; }
 #pos-grid.lista .pos-nom { flex: 1; min-height: 0; -webkit-line-clamp: 2; }
+#pos-grid.lista .pos-sku { align-self: center; flex: 0 1 auto; max-width: 170px; margin: 0; display: block; white-space: nowrap; text-overflow: ellipsis; }
+#pos-grid.lista .pos-mar { margin-top: 0; max-width: 160px; }
+.pos-lin .pl-sku { font: 600 10.5px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text-muted); }
 #pos-grid.lista .pos-cant { position: static; margin-right: 10px; }
 #pos-grid.lista .pos-tag { position: static; margin-left: 10px; background: var(--bg-hover); color: var(--text-secondary); }
 .pos-vacio { grid-column: 1 / -1; text-align: center; padding: 40px 16px; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
@@ -241,6 +246,8 @@
   }
 
   /* ---------------- Datos del catálogo ---------------- */
+  // SKU del producto (solo se muestra si tiene; no cambia búsqueda ni venta)
+  function skuDe(p) { const v = p && p.sku != null ? String(p.sku).trim() : ''; return v && v !== '-' ? v : ''; }
   function catalogo() {
     const lista = (typeof S !== 'undefined' && Array.isArray(S.productosCache)) ? S.productosCache : [];
     return lista.filter(p => p && p.activo !== false && !p.es_materia_prima && p.es_sustancia_controlada !== true);
@@ -405,7 +412,7 @@
       return `<button type="button" class="pos-card${agot ? ' agotado' : ''}" role="listitem" data-id="${esc(p.id)}" title="${esc(p.nombre)}">
         <div class="pos-img">${img}</div>
         ${tag ? `<span class="pos-tag">${tag}</span>` : ''}
-        <div class="pos-info"><span class="pos-nom">${esc(p.nombre)}</span>${x.marca ? `<span class="pos-mar">${esc(x.marca)}</span>` : ''}<span class="pos-pre">${fmtM(p.precio)}</span>${stk ? `<span class="pos-stk ${clsStk}">${stk}</span>` : ''}</div>
+        <div class="pos-info"><span class="pos-nom">${esc(p.nombre)}</span>${x.marca ? `<span class="pos-mar">${esc(x.marca)}</span>` : ''}${skuDe(p) ? `<span class="pos-sku" title="SKU: ${esc(skuDe(p))}"><b>SKU</b>${esc(skuDe(p))}</span>` : ''}<span class="pos-pre">${fmtM(p.precio)}</span>${stk ? `<span class="pos-stk ${clsStk}">${stk}</span>` : ''}</div>
         ${cant[p.id] ? `<span class="pos-cant">${fmtQ(cant[p.id])}</span>` : ''}
       </button>`;
     }).join('') + (l.length > vis.length ? `<div class="pos-mas">Mostrando ${vis.length} de ${l.length.toLocaleString('es-NI')}. Escribe en el buscador para encontrar los demás.</div>` : '');
@@ -420,7 +427,8 @@
       t.innerHTML = items.map((it, i) => {
         const frac = it.permiteFraccion === true;
         const marcaIt = (ST.extra[it.id] || {}).marca;
-        const badges = [marcaIt ? `<small style="color:var(--text-muted);font-weight:500">${esc(marcaIt)}</small>` : '', it.esCombo ? '<small style="color:var(--accent-4,var(--accent))">📦 Combo</small>' : '', it.esPromocion ? '<small style="color:var(--success)">🎁 Promoción</small>' : '',
+        const skuIt = skuDe(it) || skuDe(catalogo().find(p => p.id === it.id));
+        const badges = [marcaIt ? `<small style="color:var(--text-muted);font-weight:500">${esc(marcaIt)}</small>` : '', skuIt ? `<small class="pl-sku">SKU ${esc(skuIt)}</small>` : '', it.esCombo ? '<small style="color:var(--accent-4,var(--accent))">📦 Combo</small>' : '', it.esPromocion ? '<small style="color:var(--success)">🎁 Promoción</small>' : '',
           it.escalaNombre ? `<small style="color:var(--accent)">📊 ${esc(it.escalaNombre)}</small>` : '', it.origenStockNombre ? `<small style="color:var(--accent-3,#e08e0b)">📦 Stock de: ${esc(it.origenStockNombre)}</small>` : '',
           it.precioEditado ? '<small style="color:var(--text-muted)">✏️ Precio ajustado</small>' : '', it.sinStock ? '<small style="color:var(--danger)">Vendido sin stock</small>' : ''].join('');
         const editando = ST.editando === it.id;
