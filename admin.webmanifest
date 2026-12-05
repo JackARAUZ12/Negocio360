@@ -1,0 +1,15 @@
+{
+  "name": "Negocio360 Admin",
+  "short_name": "N360 Admin",
+  "description": "Panel de administración de Negocio360 con alertas al celular",
+  "start_url": "admin.html",
+  "scope": "./admin",
+  "display": "standalone",
+  "background_color": "#1a1d2e",
+  "theme_color": "#1a1d2e",
+  "lang": "es",
+  "icons": [
+    { "src": "negocio360-isotipo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "admin-icono-180.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

@@ -200,6 +200,7 @@ function navigate(section) {
   if (section === 'errores-vivo') window.AdminErrores?.cargar();
   if (section === 'actividad-clientes') window.AdminActividad?.cargar();
   if (section === 'agenda-cobros') window.AdminCobros?.cargar();
+  if (section === 'alertas') window.AdminAlertas?.cargar();
 }
 
 // ── AUTENTICACIÓN & VERIFICACIÓN ADMIN ────────────────────
@@ -3912,7 +3913,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-save-code-c360').addEventListener('click', createCodeC360);
 
   // Cargar página inicial
-  navigate('dashboard');
+  // Si se abrió desde una alerta (admin.html#soporte, #agenda-cobros…), va directo a esa sección
+  const secHash = (location.hash || '').slice(1);
+  navigate(secHash && document.getElementById('page-' + secHash) ? secHash : 'dashboard');
+  window.addEventListener('hashchange', () => {
+    const h = (location.hash || '').slice(1);
+    if (h && document.getElementById('page-' + h)) navigate(h);
+  });
 
   // Ocultar loader
   hideLoader();

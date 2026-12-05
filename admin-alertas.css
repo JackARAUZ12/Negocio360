@@ -1,0 +1,56 @@
+/* ============================================================
+   ADMIN-ALERTAS.CSS — Sección "Alertas al celular" + campanita
+   ============================================================ */
+.al-campana { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.al-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--danger); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--header-bg); }
+.al-badge[hidden] { display: none; }
+
+.al-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 1000px) { .al-grid { grid-template-columns: 1fr; } }
+.al-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 16px 18px; margin-bottom: 14px; }
+.al-card-t { font-weight: 700; font-size: 15px; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.al-cuenta { background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 99px; font-size: 12px; padding: 1px 9px; color: var(--text-secondary); }
+
+.al-estado { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 12px; background: var(--bg-tertiary); border: 1px solid var(--border-color); }
+.al-estado.ok { background: var(--success-light); border-color: transparent; }
+.al-estado.info { background: var(--info-light); border-color: transparent; }
+.al-estado.mal { background: var(--danger-light); border-color: transparent; }
+[data-theme="dark"] .al-estado.ok { background: rgba(16,185,129,.14); }
+[data-theme="dark"] .al-estado.info { background: rgba(59,130,246,.14); }
+[data-theme="dark"] .al-estado.mal { background: rgba(239,68,68,.14); }
+.al-ico { font-size: 24px; line-height: 1; }
+.al-estado b { color: var(--text-primary); font-size: 14px; }
+.al-estado p { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); line-height: 1.45; }
+.al-botones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.al-pasos { margin: 12px 0 0; padding-left: 22px; color: var(--text-primary); font-size: 13.5px; line-height: 1.7; }
+.al-k { display: inline-block; border: 1px solid var(--border-color); border-radius: 6px; padding: 0 6px; background: var(--bg-tertiary); }
+
+.al-tipos { display: grid; gap: 4px; }
+.al-tipo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 2px; border-bottom: 1px solid var(--border-color); cursor: pointer; }
+.al-tipo:last-child { border-bottom: 0; }
+.al-tipo.al-nm { margin-top: 6px; border-top: 1px dashed var(--border-color); padding-top: 12px; }
+.al-tipo b { display: block; font-size: 13.5px; color: var(--text-primary); }
+.al-tipo small { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.al-sw { appearance: none; -webkit-appearance: none; width: 42px !important; min-width: 42px; height: 24px; border-radius: 99px; background: var(--border-color); position: relative; cursor: pointer; transition: background .2s; margin: 0; padding: 0; border: 0; flex: 0 0 auto; }
+.al-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.al-sw:checked { background: var(--success); }
+.al-sw:checked::after { transform: translateX(18px); }
+.al-sw:disabled { opacity: .6; }
+
+.al-devs { display: grid; gap: 8px; }
+.al-dev { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 12px; }
+.al-dev-ico { font-size: 22px; }
+.al-dev-info { flex: 1; min-width: 0; }
+.al-dev-info b { color: var(--text-primary); font-size: 13.5px; }
+.al-dev-info small { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+.al-este { background: var(--accent); color: #fff; font-size: 10.5px; padding: 1px 7px; border-radius: 99px; vertical-align: 1px; }
+
+.al-lista { display: grid; gap: 6px; }
+.al-item { text-align: left; width: 100%; font: inherit; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; cursor: pointer; color: var(--text-primary); }
+.al-item:hover { background: var(--bg-tertiary); }
+.al-item.nueva { border-left: 4px solid var(--accent); }
+.al-item-t { font-weight: 600; font-size: 13.5px; }
+.al-item-c { font-size: 12.5px; color: var(--text-secondary); margin-top: 2px; }
+.al-item-p { font-size: 11.5px; color: var(--text-muted); margin-top: 4px; }
+.al-vacio { padding: 18px; text-align: center; color: var(--text-muted); font-size: 13px; }
+.al-pie { font-size: 12px; color: var(--text-muted); }
