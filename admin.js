@@ -198,6 +198,7 @@ function navigate(section) {
   if (section === 'salud-datos') window.AdminSalud?.cargar();
   if (section === 'ingresos') window.AdminIngresos?.cargar();
   if (section === 'errores-vivo') window.AdminErrores?.cargar();
+  if (section === 'actividad-clientes') window.AdminActividad?.cargar();
 }
 
 // ── AUTENTICACIÓN & VERIFICACIÓN ADMIN ────────────────────

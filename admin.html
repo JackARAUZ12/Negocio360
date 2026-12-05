@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="admin-freelancers.css?v=20261021b" />
   <link rel="stylesheet" href="admin-estadisticas.css?v=20261112a" />
   <link rel="stylesheet" href="admin-salud.css?v=20261118c" />
+  <link rel="stylesheet" href="admin-actividad.css?v=20261205a" />
 </head>
 <body>
 
@@ -143,6 +144,13 @@
           <path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6"/><rect x="12" y="8" width="3" height="10"/><rect x="17" y="5" width="3" height="13"/>
         </svg>
         Estadísticas de clientes
+      </button>
+
+      <button class="nav-item" data-section="actividad-clientes">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+        </svg>
+        Actividad de clientes
       </button>
 
       <button class="nav-item" data-section="clientes-periodo">
@@ -523,6 +531,26 @@
         </div>
       </div>
       <div id="est-contenido"></div>
+    </section>
+
+    <!-- ══════════ PÁGINA: ACTIVIDAD DE CLIENTES ══════════ -->
+    <section class="page-content" id="page-actividad-clientes">
+      <div class="ac-cab">
+        <div class="page-header">
+          <h1>Actividad de clientes</h1>
+          <p>Qué tanto trabajó cada negocio en el sistema: ventas, compras, gastos, productos, cobros y cambios en pantallas</p>
+        </div>
+        <div class="ac-controles">
+          <div class="ac-rangos" role="group" aria-label="Período">
+            <button type="button" data-ac-rango="hoy" class="activo">Hoy</button>
+            <button type="button" data-ac-rango="ayer">Ayer</button>
+            <button type="button" data-ac-rango="d7">7 días</button>
+            <button type="button" data-ac-rango="d30">30 días</button>
+          </div>
+          <button type="button" class="btn-icon btn-primary btn-sm" id="ac-actualizar">↻ Actualizar</button>
+        </div>
+      </div>
+      <div id="ac-contenido"></div>
     </section>
 
     <!-- ══════════════════════════════════
@@ -2131,11 +2159,12 @@
     }
   });
 </script>
-<script src="admin.js?v=20261205a"></script>
+<script src="admin.js?v=20261205b"></script>
 <script src="admin-freelancers.js?v=20261021a"></script>
 <script src="admin-estadisticas.js?v=20261112a"></script>
 <script src="admin-salud.js?v=20261118a"></script>
 <script src="admin-ingresos.js?v=20261205a"></script>
+<script src="admin-actividad.js?v=20261205a"></script>
 
 <script src="bienvenida-negocio360.js?v=14"></script>
 </body>
