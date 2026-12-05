@@ -35,7 +35,7 @@
     try {
       const [pRes, uRes] = await Promise.all([
         sb.from('plataforma_pagos').select('id, auth_user_id, ciclo, monto, moneda, created_at').order('created_at', { ascending: false }).limit(10000),
-        sb.from('usuarios').select('auth_user_id, nombre, apellido, nombre_negocio, email, estado_cuenta, plan, created_at, fecha_ultimo_pago, ciclo_facturacion, precio_personalizado'),
+        sb.from('usuarios').select('auth_user_id, nombre, apellido, nombre_negocio, email, estado_cuenta, plan, created_at, fecha_ultimo_pago, ciclo_facturacion, precio_personalizado, dia_pago'),
       ]);
       if (pRes.error) throw pRes.error;
       if (uRes.error) throw uRes.error;

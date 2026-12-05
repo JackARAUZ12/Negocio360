@@ -300,7 +300,7 @@ async function loadDashboardStats() {
   try {
     const { data: usuariosCrudo, error } = await sb
       .from('usuarios')
-      .select('id, auth_user_id, nombre, apellido, email, estado_cuenta, plan, created_at, fecha_ultimo_pago, ultima_conexion');
+      .select('id, auth_user_id, nombre, apellido, email, estado_cuenta, plan, created_at, fecha_ultimo_pago, ultima_conexion, ciclo_facturacion, dia_pago');
 
     if (error) throw error;
 
@@ -409,11 +409,20 @@ function cicloIndexOf(u, date) {
   return u.ciclo_facturacion === 'anual' ? date.getFullYear() : monthIndex(date);
 }
 
+// Base de los vencimientos: el día de registro, o el "Día de pago" que el administrador le haya puesto
+// (usuarios.dia_pago, 1-31). Si el mes no tiene ese día, vence el último día del mes (ej. 31 -> 30 de abril).
+function fechaBasePago(u) {
+  const reg = new Date(u.created_at);
+  const dia = Number(u.dia_pago);
+  if (!(dia >= 1 && dia <= 31)) return reg;
+  return { getDate: () => dia, getMonth: () => reg.getMonth(), getFullYear: () => reg.getFullYear() };
+}
+
 // Fecha de vencimiento del ciclo correspondiente a "today", según el
 // ciclo de facturación del cliente (mensual por defecto, o anual).
 function getCurrentCycleDueDate(u, today) {
   if (!u.created_at) return null;
-  const reg = new Date(u.created_at);
+  const reg = fechaBasePago(u);
   const t = new Date(today);
   if (u.ciclo_facturacion === 'anual') {
     return calcDueDateForYear(reg, t.getFullYear());
@@ -428,7 +437,7 @@ function getCurrentCycleDueDate(u, today) {
 // (pagos adelantados).
 function getNextCycleAfter(u, dueDate) {
   if (!dueDate) return null;
-  const reg = new Date(u.created_at);
+  const reg = fechaBasePago(u);
   if (u.ciclo_facturacion === 'anual') {
     return calcDueDateForYear(reg, dueDate.getFullYear() + 1);
   }
@@ -477,7 +486,7 @@ function getCicloAPagar(u, today) {
     // ciclo de hoy, así que un cliente que no paga desde agosto aparecía
     // con octubre y se saltaba septiembre (y agosto) sin cobrar.
     const pago = new Date(u.fecha_ultimo_pago + 'T00:00:00');
-    const reg = new Date(u.created_at);
+    const reg = fechaBasePago(u);
     const cicloPagado = u.ciclo_facturacion === 'anual'
       ? calcDueDateForYear(reg, pago.getFullYear())
       : calcDueDateForMonth(reg, pago.getFullYear(), pago.getMonth());
@@ -874,7 +883,7 @@ async function loadUsers() {
   try {
     const { data, error } = await sb
       .from('usuarios')
-      .select('id, auth_user_id, nombre, apellido, nombre_negocio, email, telefono, estado_cuenta, plan, fecha_vencimiento, fecha_ultimo_pago, onboarding_completado, created_at, ultima_conexion, ciclo_facturacion, precio_personalizado, limite_perfiles, limite_negocios')
+      .select('id, auth_user_id, nombre, apellido, nombre_negocio, email, telefono, estado_cuenta, plan, fecha_vencimiento, fecha_ultimo_pago, onboarding_completado, created_at, ultima_conexion, ciclo_facturacion, precio_personalizado, limite_perfiles, limite_negocios, dia_pago')
       .order('created_at', { ascending: false });
 
     if (error) throw error;
@@ -1207,6 +1216,8 @@ function viewUser(id) {
   document.getElementById('detail-registro').textContent   = formatDate(u.created_at);
   document.getElementById('detail-conexion').innerHTML     = conexionBadge(u.ultima_conexion);
   document.getElementById('detail-ultimo-pago').textContent = u.fecha_ultimo_pago ? formatDate(u.fecha_ultimo_pago) : 'Sin registro';
+  const dDia = document.getElementById('detail-dia-pago');
+  if (dDia) dDia.textContent = u.ciclo_facturacion === 'unico' ? 'Pago único' : (u.dia_pago ? `Día ${u.dia_pago} de cada ${u.ciclo_facturacion === 'anual' ? 'año (mes de registro)' : 'mes'}` : (u.created_at ? `Día ${new Date(u.created_at).getDate()} (día de registro)` : '—'));
   document.getElementById('detail-onboarding').innerHTML   = u.onboarding_completado
     ? '<span class="badge badge-success">Completado</span>'
     : '<span class="badge badge-warning">Pendiente</span>';
@@ -1222,11 +1233,14 @@ function actualizarPreviewBilling() {
   const u = window._editingBillingUser;
   if (!u) return;
   const cicloSel = document.getElementById('eb-ciclo').value;
-  const uPreview = { ...u, ciclo_facturacion: cicloSel };
+  const diaSel = document.getElementById('eb-dia')?.value || '';
+  const pagadoSel = document.getElementById('eb-pagado')?.value || '';
+  const uPreview = { ...u, ciclo_facturacion: cicloSel, dia_pago: diaSel ? Number(diaSel) : null, fecha_ultimo_pago: pagadoSel || null };
+  const dw = document.getElementById('eb-dia-wrap'); if (dw) dw.style.display = cicloSel === 'unico' ? 'none' : '';
   const previewEl = document.getElementById('eb-preview');
 
   if (cicloSel === 'unico') {
-    if (u.fecha_ultimo_pago) {
+    if (uPreview.fecha_ultimo_pago) {
       previewEl.textContent = 'Ya se pagó — no habrá más pagos para este cliente';
     } else {
       previewEl.textContent = `Pendiente desde ${formatDate(u.created_at)} (pago único)`;
@@ -1250,6 +1264,16 @@ function openEditBilling(userId) {
   document.getElementById('eb-precio').value = (u.precio_personalizado !== null && u.precio_personalizado !== undefined)
     ? Number(u.precio_personalizado) : '';
   document.getElementById('eb-precio').placeholder = `Precio por defecto ($${PRECIO_PREMIUM_USD.toFixed(2)})`;
+  // Día de pago y "Pagado hasta"
+  const selDia = document.getElementById('eb-dia');
+  if (selDia) {
+    const diaReg = u.created_at ? new Date(u.created_at).getDate() : null;
+    selDia.innerHTML = `<option value="">El día de registro${diaReg ? ' (' + diaReg + ')' : ''}</option>` +
+      Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">Día ${i + 1}${i + 1 > 28 ? ' (o el último día del mes)' : ''}</option>`).join('');
+    selDia.value = u.dia_pago ? String(u.dia_pago) : '';
+  }
+  const inPag = document.getElementById('eb-pagado');
+  if (inPag) inPag.value = u.fecha_ultimo_pago || '';
 
   actualizarPreviewBilling();
   openModal('modal-edit-billing');
@@ -1260,6 +1284,12 @@ async function guardarEditBilling() {
   if (!u) return;
 
   const ciclo = document.getElementById('eb-ciclo').value;
+  const diaRaw = document.getElementById('eb-dia')?.value || '';
+  const diaPago = diaRaw ? Number(diaRaw) : null;
+  const pagado = document.getElementById('eb-pagado')?.value || null;
+  const cambiaDia = (diaPago || null) !== (u.dia_pago || null);
+  const cambiaPagado = (pagado || null) !== (u.fecha_ultimo_pago || null);
+  if (cambiaPagado && !pagado && !confirm('¿Dejar a este cliente "Sin registro" de pago? Volverá a aparecer como pendiente.')) return;
   const precioRaw = document.getElementById('eb-precio').value.trim();
   const precio = precioRaw === '' ? null : Number(precioRaw);
 
@@ -1279,12 +1309,21 @@ async function guardarEditBilling() {
       .update({ ciclo_facturacion: ciclo, precio_personalizado: precio })
       .eq('id', u.id);
     if (error) throw error;
+    // Día de pago / "Pagado hasta": corrección del administrador (no registra un ingreso nuevo)
+    if (cambiaDia || cambiaPagado) {
+      const { error: eP } = await sb.rpc('admin_corregir_pago', {
+        p_usuario_id: u.id, p_fecha_ultimo_pago: pagado, p_dia_pago: diaPago, p_cambiar_fecha: cambiaPagado,
+      });
+      if (eP) throw eP;
+    }
 
     // Actualizar copia local sin recargar toda la tabla
     const idx = allUsers.findIndex(x => x.id === u.id);
     if (idx !== -1) {
       allUsers[idx].ciclo_facturacion = ciclo;
       allUsers[idx].precio_personalizado = precio;
+      allUsers[idx].dia_pago = diaPago;
+      if (cambiaPagado) allUsers[idx].fecha_ultimo_pago = pagado;
     }
 
     closeModal('modal-edit-billing');
