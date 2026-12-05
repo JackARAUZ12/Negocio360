@@ -75,12 +75,16 @@
       b.push(ESC, 0x45, 1);                 // negrita
       renglones(opts.nombre, cols).forEach(r => { b.push(...bytesDe(r), 0x0A); });
       b.push(ESC, 0x45, 0);
-      b.push(GS, 0x48, 2);                  // número debajo del código
-      b.push(GS, 0x66, 0);                  // letra normal para el número
+      b.push(GS, 0x48, 0);                  // sin el número chico de la impresora…
       b.push(GS, 0x77, ancho);              // ancho de barra
       b.push(GS, 0x68, alto);               // alto de barra
       b.push(GS, 0x6B, 73, datos.length, ...datos);
-      b.push(0x0A, ESC, 0x64, 3);           // avanzar 3 renglones (espacio para cortar)
+      b.push(0x0A);
+      // …el código (SKU) va debajo en NEGRITA y DOBLE ALTO (mismo ancho: cabe igual que antes)
+      b.push(ESC, 0x45, 1, GS, 0x21, 0x01);
+      (textoPlano(String(opts.codigo || '')).match(new RegExp('.{1,' + cols + '}', 'g')) || []).forEach(r => { b.push(...bytesDe(r), 0x0A); });
+      b.push(GS, 0x21, 0x00, ESC, 0x45, 0);
+      b.push(ESC, 0x64, 3);                 // avanzar 3 renglones (espacio para cortar)
     }
     b.push(ESC, 0x61, 0);
     return new Uint8Array(b);

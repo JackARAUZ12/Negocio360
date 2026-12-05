@@ -480,25 +480,44 @@ function dibujarEtiqueta(doc, tamano, c, dataUrlBarcode, dimensionesImg) {
   const margenLat = tamano.margenLatMM || Math.max(1.5, W * 0.05); // margen lateral proporcional (o el del rollo 58 mm)
   const anchoUtil = W - margenLat * 2;
 
-  // Nombre del producto arriba — se ajusta al ancho útil, máximo 2 líneas
-  doc.setFontSize(Math.min(6.5, W / 6)); doc.setFont(undefined, 'bold'); doc.setTextColor(20,20,30);
-  const nombreLineas = doc.splitTextToSize(c.nombre || '', anchoUtil);
-  let y = H * 0.14 + 1;
-  const lineHeight = Math.max(2.2, H * 0.11);
-  nombreLineas.slice(0, 2).forEach(ln => { doc.text(ln, W/2, y, { align: 'center' }); y += lineHeight; });
-
-  // Espacio reservado abajo para el texto del código (nunca se solapa
-  // ni se recorta, aunque el código sea largo).
-  doc.setFontSize(Math.min(6, W / 7));
+  // Texto del código (SKU) debajo de las barras: MÁS GRANDE y en negrita, según el tamaño de la etiqueta
+  // (40×30 ≈ 9 pt, 60×40 y rollo 58×40 ≈ 12 pt). Si el código es largo, la letra baja hasta que quepa
+  // en el ancho útil. Se le reserva su propio espacio abajo: las barras se acomodan arriba y nunca se tocan.
   const codigoTexto = String(c.codigo || '');
-  const alturaTextoCodigo = 3.2;
+  doc.setFont(undefined, 'bold');
+  let fs = Math.max(5.5, Math.min(12, H * 0.30, W * 0.22));
+  doc.setFontSize(fs);
+  while (doc.getTextWidth(codigoTexto) > anchoUtil && fs > 4) {
+    fs -= 0.25;
+    doc.setFontSize(fs);
+  }
+  const altoLetraMM = fs * 0.3528;                       // 1 pt = 0.3528 mm
+  const alturaTextoCodigo = Math.max(3.2, altoLetraMM + 1.6);
+
+  // Nombre del producto arriba — ancho útil, máximo 2 líneas. En etiquetas chicas, si con 2 líneas
+  // no quedaría espacio para las barras, se deja en 1 línea (con "…") para que nada se encime.
+  const fsNombre = Math.min(6.5, W / 6);
+  doc.setFontSize(fsNombre); doc.setFont(undefined, 'bold'); doc.setTextColor(20,20,30);
+  let nombreLineas = doc.splitTextToSize(c.nombre || '', anchoUtil);
+  const yNombre = H * 0.14 + 1;
+  const lineHeight = Math.max(2.2, H * 0.11);
+  const MIN_BARRAS = Math.min(8, H * 0.35);
+  let nLin = Math.min(2, nombreLineas.length);
+  if (nLin === 2 && (H - (yNombre + 2 * lineHeight) - alturaTextoCodigo - 2) < MIN_BARRAS) nLin = 1;
+  if (nombreLineas.length > nLin) {
+    let ln = nombreLineas[nLin - 1];
+    while (ln.length > 1 && doc.getTextWidth(ln + '…') > anchoUtil) ln = ln.slice(0, -1);
+    nombreLineas = nombreLineas.slice(0, nLin - 1).concat([ln.trimEnd() + '…']);
+  }
+  let y = yNombre;
+  nombreLineas.slice(0, nLin).forEach(ln => { doc.text(ln, W/2, y, { align: 'center' }); y += lineHeight; });
 
   // Imagen del código: se calcula su proporción REAL (ancho/alto de la
   // imagen generada) y se ajusta ("contain") dentro del espacio
   // disponible, sin forzarla nunca a un tamaño fijo — así nunca queda
   // ni estirada ni cortada, sin importar cuántos dígitos tenga el código
   // ni el tamaño de etiqueta elegido.
-  const espacioDisponibleAlto = Math.max(6, H - y - alturaTextoCodigo - 2);
+  const espacioDisponibleAlto = Math.max(3, H - y - alturaTextoCodigo - 2);
   const espacioDisponibleAncho = anchoUtil;
   let imgAnchoMM = espacioDisponibleAncho;
   let imgAltoMM = espacioDisponibleAlto;
@@ -520,16 +539,11 @@ function dibujarEtiqueta(doc, tamano, c, dataUrlBarcode, dimensionesImg) {
   const imgY = y + (espacioDisponibleAlto - imgAltoMM) / 2;
   doc.addImage(dataUrlBarcode, 'PNG', imgX, imgY, imgAnchoMM, imgAltoMM);
 
-  // Código en texto, siempre dentro del ancho útil — si es largo, se
-  // reduce el tamaño de letra automáticamente en vez de recortarlo.
-  doc.setFont(undefined, 'normal');
-  let fs = Math.min(6, W / 7);
+  // Código en texto (ya medido arriba), centrado en su espacio propio al pie de la etiqueta.
+  doc.setFont(undefined, 'bold');
   doc.setFontSize(fs);
-  while (doc.getTextWidth(codigoTexto) > anchoUtil && fs > 3) {
-    fs -= 0.3;
-    doc.setFontSize(fs);
-  }
-  doc.text(codigoTexto, W/2, H - 1.8, { align: 'center', maxWidth: anchoUtil });
+  doc.setTextColor(10, 10, 15);
+  doc.text(codigoTexto, W/2, H - 1.3, { align: 'center', maxWidth: anchoUtil });
 }
 
 /* =====================================================
