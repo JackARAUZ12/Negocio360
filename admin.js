@@ -199,6 +199,7 @@ function navigate(section) {
   if (section === 'ingresos') window.AdminIngresos?.cargar();
   if (section === 'errores-vivo') window.AdminErrores?.cargar();
   if (section === 'actividad-clientes') window.AdminActividad?.cargar();
+  if (section === 'agenda-cobros') window.AdminCobros?.cargar();
 }
 
 // ── AUTENTICACIÓN & VERIFICACIÓN ADMIN ────────────────────
@@ -1741,6 +1742,7 @@ async function executeMarkAsPaid(userId, cicloAPagar) {
 
     filterAndSearch();
     loadDashboardStats();
+    try { window.AdminCobros?.refrescar(); } catch (_) {}
 
   } catch (e) {
     toast('Error al procesar el pago', e.message, 'error');
