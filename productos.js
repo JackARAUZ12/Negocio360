@@ -5392,7 +5392,19 @@ function _fotoLiviana(canvas, blob, calidad, cb) {
     canvas.toBlob(j2 => cb(j2 && j2.size < j.size ? j2 : j), 'image/jpeg', 0.6);
   }, 'image/jpeg', Math.min(calidad, 0.8));
 }
-function comprimirImagenInventario(archivo, anchoMax = 800, calidad = 0.8) {
+// Abre la foto; si el teléfono la guardó en HEIC (Samsung/iPhone) y el navegador no la entiende,
+// la convierte a JPG primero (heic-convertir.js). `avisar(texto)` muestra "Convirtiendo…".
+async function comprimirImagenInventario(archivo, anchoMax = 800, calidad = 0.8, avisar = null) {
+  try {
+    return await _comprimirImagenBase(archivo, anchoMax, calidad);
+  } catch (e) {
+    if (!window.N360Heic || !(await window.N360Heic.esHeic(archivo))) throw e;
+    if (avisar) avisar('⏳ Convirtiendo la foto del teléfono (HEIC)…');
+    const jpg = await window.N360Heic.aJpeg(archivo);
+    return _comprimirImagenBase(jpg, anchoMax, calidad);
+  }
+}
+function _comprimirImagenBase(archivo, anchoMax = 800, calidad = 0.8) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(archivo);
@@ -5436,7 +5448,9 @@ function onSeleccionarFotoProducto(event) {
   const errEl = $('errFotoProducto');
   if (errEl) errEl.textContent = '';
 
-  comprimirImagenInventario(archivo).then(blob => {
+  const avisar = t => { if (errEl) { errEl.style.color = 'var(--text-secondary, #6b7280)'; errEl.textContent = t; } };
+  comprimirImagenInventario(archivo, 800, 0.8, avisar).then(blob => {
+    if (errEl) { errEl.textContent = ''; errEl.style.color = ''; }
     STATE.fotoProductoBlob = blob;
     STATE.fotoProductoEliminar = false;
     const preview = $('fotoProductoPreviewWrap');
@@ -5444,7 +5458,7 @@ function onSeleccionarFotoProducto(event) {
     $('btnQuitarFotoProducto').style.display = '';
   }).catch(e => {
     console.error('onSeleccionarFotoProducto:', e);
-    if (errEl) errEl.textContent = 'No se pudo procesar esa imagen. Intenta con otra.';
+    if (errEl) { errEl.style.color = ''; errEl.textContent = /HEIC/i.test(e && e.message || '') ? e.message : 'No se pudo procesar esa imagen. Intenta con otra.'; }
   });
 }
 
@@ -5468,14 +5482,16 @@ function onSeleccionarFotoCombo(event) {
   if (!archivo) return;
   const errEl = $('errFotoCombo');
   if (errEl) errEl.textContent = '';
-  comprimirImagenInventario(archivo).then(blob => {
+  const avisar = t => { if (errEl) { errEl.style.color = 'var(--text-secondary, #6b7280)'; errEl.textContent = t; } };
+  comprimirImagenInventario(archivo, 800, 0.8, avisar).then(blob => {
+    if (errEl) { errEl.textContent = ''; errEl.style.color = ''; }
     STATE.fotoComboBlob = blob;
     STATE.fotoComboEliminar = false;
     $('fotoComboPreviewWrap').innerHTML = `<img src="${URL.createObjectURL(blob)}" style="width:100%;height:100%;object-fit:cover">`;
     $('btnQuitarFotoCombo').style.display = '';
   }).catch(e => {
     console.error('onSeleccionarFotoCombo:', e);
-    if (errEl) errEl.textContent = 'No se pudo procesar esa imagen. Intenta con otra.';
+    if (errEl) { errEl.style.color = ''; errEl.textContent = /HEIC/i.test(e && e.message || '') ? e.message : 'No se pudo procesar esa imagen. Intenta con otra.'; }
   });
 }
 function quitarFotoCombo() {
@@ -5495,14 +5511,16 @@ function onSeleccionarFotoPromo(event) {
   if (!archivo) return;
   const errEl = $('errFotoPromo');
   if (errEl) errEl.textContent = '';
-  comprimirImagenInventario(archivo).then(blob => {
+  const avisar = t => { if (errEl) { errEl.style.color = 'var(--text-secondary, #6b7280)'; errEl.textContent = t; } };
+  comprimirImagenInventario(archivo, 800, 0.8, avisar).then(blob => {
+    if (errEl) { errEl.textContent = ''; errEl.style.color = ''; }
     STATE.fotoPromoBlob = blob;
     STATE.fotoPromoEliminar = false;
     $('fotoPromoPreviewWrap').innerHTML = `<img src="${URL.createObjectURL(blob)}" style="width:100%;height:100%;object-fit:cover">`;
     $('btnQuitarFotoPromo').style.display = '';
   }).catch(e => {
     console.error('onSeleccionarFotoPromo:', e);
-    if (errEl) errEl.textContent = 'No se pudo procesar esa imagen. Intenta con otra.';
+    if (errEl) { errEl.style.color = ''; errEl.textContent = /HEIC/i.test(e && e.message || '') ? e.message : 'No se pudo procesar esa imagen. Intenta con otra.'; }
   });
 }
 function quitarFotoPromo() {
