@@ -617,6 +617,27 @@ function agregarSalidaDespiece(productoId, nombre) {
   renderListaSalidasDespiece();
 }
 
+// Buscador de productos para fórmulas: busca por NOMBRE y por SKU, sin importar tildes,
+// y ordena lo más parecido primero (igual > empieza igual > palabra que empieza > contiene).
+// Antes solo buscaba por nombre y mostraba los 6 primeros en orden alfabético: con "litro"
+// salían "Aceite de Pino Litro", "Acido muriatico Litro"… y el producto "Litro" nunca aparecía.
+function _normBusq(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); }
+function buscarProductosFormula(lista, q, max = 12) {
+  const nq = _normBusq(q); if (!nq) return [];
+  const puntos = p => {
+    const n = _normBusq(p.nombre), k = _normBusq(p.sku);
+    if (n === nq || (k && k === nq)) return 0;
+    if (n.startsWith(nq) || (k && k.startsWith(nq))) return 1;
+    if ((' ' + n).includes(' ' + nq) || (k && k.includes(nq))) return 2;
+    if (n.includes(nq)) return 3;
+    return -1;
+  };
+  return lista.map(p => [puntos(p), p]).filter(x => x[0] >= 0)
+    .sort((a, b) => a[0] - b[0] || String(a[1].nombre).length - String(b[1].nombre).length || String(a[1].nombre).localeCompare(String(b[1].nombre), 'es'))
+    .slice(0, max).map(x => x[1]);
+}
+const _skuChip = p => p.sku ? ` <span style="font-size:11px;color:var(--text-muted);border:1px solid var(--border, #e5e7eb);border-radius:6px;padding:0 5px">${esc(p.sku)}</span>` : '';
+
 function initBusquedaSalidaDespiece() {
   const input = document.getElementById('rd-buscar-salida');
   if (!input) return;
@@ -625,10 +646,10 @@ function initBusquedaSalidaDespiece() {
     const cont = document.getElementById('rd-buscar-resultados');
     if (!q) { cont.innerHTML = ''; return; }
     const yaAgregados = new Set(STATE.salidasDespieceActual.map(s => s.producto_id));
-    const resultados = STATE.productos.filter(p => !yaAgregados.has(p.id) && p.nombre.toLowerCase().includes(q)).slice(0, 6);
+    const resultados = buscarProductosFormula(STATE.productos.filter(p => !yaAgregados.has(p.id)), q);
     cont.innerHTML = resultados.map(p => `
       <div style="padding:6px 10px;background:var(--bg-app);border-radius:8px;margin-bottom:4px;cursor:pointer;font-size:12.5px"
-           onclick="agregarSalidaDespiece('${p.id}','${esc(p.nombre)}')">${esc(p.nombre)}</div>
+           onclick="agregarSalidaDespiece('${p.id}','${esc(p.nombre)}')">${esc(p.nombre)}${_skuChip(p)}</div>
     `).join('') || '<p style="font-size:12px;color:var(--text-muted)">Sin resultados</p>';
   });
 }
@@ -689,13 +710,11 @@ function initBusquedaComponenteReceta() {
     if (!q) { cont.innerHTML = ''; return; }
     const yaAgregados = new Set(STATE.componentesRecetaActual.map(c => c.producto_id));
     const productoTerminadoId = document.getElementById('rc-producto-terminado')?.value;
-    const resultados = STATE.productos
-      .filter(p => !yaAgregados.has(p.id) && p.id !== productoTerminadoId && p.nombre.toLowerCase().includes(q))
-      .slice(0, 6);
+    const resultados = buscarProductosFormula(STATE.productos.filter(p => !yaAgregados.has(p.id) && p.id !== productoTerminadoId), q);
     cont.innerHTML = resultados.map(p => `
       <div style="padding:6px 10px;background:var(--bg-app);border-radius:8px;margin-bottom:4px;cursor:pointer;font-size:12.5px"
            onclick="agregarComponenteReceta('${p.id}','${esc(p.nombre)}')">
-        ${esc(p.nombre)} <span style="color:var(--text-muted)">— hay ${fmtNum(p.stock_actual)} ${esc(textoUnidadInventario(p))}</span>
+        ${esc(p.nombre)}${_skuChip(p)} <span style="color:var(--text-muted)">— hay ${fmtNum(p.stock_actual)} ${esc(textoUnidadInventario(p))}</span>
       </div>
     `).join('') || '<p style="font-size:12px;color:var(--text-muted)">Sin resultados</p>';
   });
