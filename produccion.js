@@ -621,15 +621,24 @@ function agregarSalidaDespiece(productoId, nombre) {
 // y ordena lo más parecido primero (igual > empieza igual > palabra que empieza > contiene).
 // Antes solo buscaba por nombre y mostraba los 6 primeros en orden alfabético: con "litro"
 // salían "Aceite de Pino Litro", "Acido muriatico Litro"… y el producto "Litro" nunca aparecía.
-function _normBusq(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); }
-function buscarProductosFormula(lista, q, max = 12) {
+function _normBusq(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); }
+// SKU "compacto": sin espacios ni guiones y sin ceros a la izquierda → "CMR-0419", "cmr 419", "CMR0419" son lo mismo
+function _skuCompacto(t) { return _normBusq(t).replace(/[^a-z0-9]/g, '').replace(/(^|[^0-9])0+(?=[0-9])/g, '$1'); }
+function buscarProductosFormula(lista, q, max = 15) {
   const nq = _normBusq(q); if (!nq) return [];
+  const palabras = nq.split(' ').filter(Boolean);
+  const cq = _skuCompacto(q);
+  const numq = /^[0-9]+$/.test(nq) ? Number(nq) : null;          // "0419" o "419" = número del SKU
   const puntos = p => {
-    const n = _normBusq(p.nombre), k = _normBusq(p.sku);
-    if (n === nq || (k && k === nq)) return 0;
-    if (n.startsWith(nq) || (k && k.startsWith(nq))) return 1;
+    const n = _normBusq(p.nombre), k = _normBusq(p.sku), ck = _skuCompacto(p.sku);
+    const numSku = (k.match(/([0-9]+)\s*$/) || [])[1];
+    if (n === nq || (k && k === nq) || (cq && ck && ck === cq) || (numq != null && numSku != null && Number(numSku) === numq)) return 0;
+    if (n.startsWith(nq) || (k && k.startsWith(nq)) || (cq.length >= 3 && ck && ck.startsWith(cq))) return 1;
     if ((' ' + n).includes(' ' + nq) || (k && k.includes(nq))) return 2;
-    if (n.includes(nq)) return 3;
+    if (n.includes(nq) || (cq.length >= 3 && ck && ck.includes(cq))) return 3;
+    // Palabras sueltas en cualquier orden: "mata moscas etiqueta", "etiqueta litro mata"
+    const todo = n + ' ' + k;
+    if (palabras.length > 1 && palabras.every(w => todo.includes(w))) return 4;
     return -1;
   };
   return lista.map(p => [puntos(p), p]).filter(x => x[0] >= 0)
