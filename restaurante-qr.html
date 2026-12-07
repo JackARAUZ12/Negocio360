@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="only light">
+  <title>Pedidos por QR — Negocio360</title>
+  <script src="ver-como.js?v=20261123a"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="reloj-sesion.js?v=20261118a"></script>
+  <script src="descargas-app.js?v=20261112a"></script>
+  <script src="cr-modo.js?v=20261101d"></script>
+  <script src="demo-salir.js?v=20261116a"></script>
+  <script src="modulos-registro.js?v=20261207a"></script>
+  <script src="auditoria-guard.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg:#f5f5f7; --sup:#fff; --txt:#0d0d14; --sub:#60607a; --bor:#e8e8ef; --ac:#5a5af4; --ac-s:#eff0ff; --ok:#16a34a; --ok-s:#f0fdf4; --mal:#ef4444; --mal-s:#fef2f2; --av:#f97316; --av-s:#fff7ed; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:'Plus Jakarta Sans',system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+    header { background:var(--sup); border-bottom:1px solid var(--bor); padding:12px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; position:sticky; top:0; z-index:5; }
+    header h1 { font-size:18px; margin:0; flex:1 1 200px; }
+    header a { font-size:13px; font-weight:600; color:var(--ac); text-decoration:none; padding:6px 10px; border-radius:8px; background:var(--ac-s); }
+    main { max-width:980px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+    .card { background:var(--sup); border:1px solid var(--bor); border-radius:14px; padding:16px; }
+    .card h2 { font-size:16px; margin:0 0 4px; }
+    .card p.ayuda { margin:0 0 12px; color:var(--sub); font-size:13px; line-height:1.45; }
+    label { display:block; font-size:13px; font-weight:600; margin:10px 0 4px; }
+    input[type=text], input[type=number], input[type=search], textarea { width:100%; padding:9px 11px; border:1px solid var(--bor); border-radius:9px; font:inherit; font-size:14px; background:#fff; color:var(--txt); }
+    .fila { display:flex; gap:12px; flex-wrap:wrap; }
+    .fila > div { flex:1 1 180px; }
+    button { font:inherit; cursor:pointer; border:1px solid var(--bor); background:#fff; border-radius:9px; padding:8px 14px; font-weight:600; font-size:13px; color:var(--txt); }
+    button.pri { background:var(--ac); color:#fff; border-color:var(--ac); }
+    button.ok { background:var(--ok); color:#fff; border-color:var(--ok); }
+    button.mal { color:var(--mal); border-color:#fecaca; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .interruptor { display:flex; align-items:center; gap:12px; padding:12px; border-radius:12px; border:1px solid var(--bor); }
+    .interruptor.on { background:var(--ok-s); border-color:#bbf7d0; }
+    .interruptor.off { background:var(--av-s); border-color:#fed7aa; }
+    .interruptor strong { display:block; font-size:14px; }
+    .interruptor span { font-size:12.5px; color:var(--sub); }
+    .interruptor button { margin-left:auto; }
+    .lista-prod { max-height:420px; overflow:auto; border:1px solid var(--bor); border-radius:10px; margin-top:10px; }
+    .cat { background:#fafafa; padding:6px 12px; font-size:12px; font-weight:700; color:var(--sub); position:sticky; top:0; border-bottom:1px solid var(--bor); display:flex; gap:10px; align-items:center; }
+    .cat button { padding:2px 8px; font-size:11px; }
+    .prod { display:flex; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid #f1f1f5; font-size:14px; }
+    .prod input { width:18px; height:18px; }
+    .prod .nom { flex:1; }
+    .prod .pre { color:var(--sub); font-size:13px; }
+    .qrs { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:12px; margin-top:12px; }
+    .qr { border:1px solid var(--bor); border-radius:12px; padding:12px; text-align:center; }
+    .qr canvas, .qr img, .qr svg { width:150px; height:150px; }
+    .qr .mesa { font-weight:800; font-size:16px; margin-top:6px; }
+    .qr .zona { font-size:12px; color:var(--sub); }
+    .qr .acc { display:flex; gap:6px; justify-content:center; margin-top:8px; flex-wrap:wrap; }
+    .qr .acc button { padding:5px 9px; font-size:12px; }
+    .aviso { background:var(--av-s); border:1px solid #fed7aa; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.45; }
+    #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#111; color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; display:none; z-index:50; max-width:90vw; }
+    #toast.err { background:var(--mal); }
+    .vacio { color:var(--sub); font-size:14px; padding:14px; text-align:center; }
+    @media print { header, .no-print, .card.no-print-card { display:none !important; } body { background:#fff; } main { padding:0; } .qrs { grid-template-columns:repeat(2,1fr); } .qr { break-inside:avoid; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>📱 Pedidos por QR</h1>
+  <a href="restaurante-mesas.html">Mesas</a>
+  <a href="restaurante-comandas.html">Comandas</a>
+  <a href="restaurante-cocina.html">Cocina</a>
+</header>
+<main id="app">
+  <div class="card no-print-card" id="c-estado">
+    <h2>1. Encender o apagar</h2>
+    <p class="ayuda">Mientras esté apagado, los QR no dejan pedir. Apágalo cuando cierres el local.</p>
+    <div class="interruptor off" id="sw"><div><strong id="sw-t">Apagado</strong><span id="sw-s">Los clientes no pueden pedir por QR.</span></div><button class="pri" id="sw-b">Encender</button></div>
+    <div class="fila">
+      <div><label for="cfg-msg">Mensaje para el cliente (opcional)</label><input type="text" id="cfg-msg" maxlength="200" placeholder="Ej.: Tu pedido llega a la mesa en unos minutos" /></div>
+      <div><label for="cfg-max">Máximo de platillos por pedido</label><input type="number" id="cfg-max" min="1" max="200" value="40" /></div>
+      <div><label for="cfg-vence">Un pedido sin atender se cancela a los (min)</label><input type="number" id="cfg-vence" min="5" max="180" value="20" /></div>
+    </div>
+    <p style="margin:12px 0 0"><button class="pri" id="cfg-guardar">Guardar ajustes</button></p>
+    <div class="aviso" style="margin-top:12px"><b>Cómo te protege:</b> ningún pedido llega solo a cocina. Cada uno aparece como <b>«por confirmar»</b> en Mesas y Comandas y un mesero lo aprueba (o lo rechaza). Si alguien pide por broma desde afuera, nada se prepara ni se cobra.</div>
+  </div>
+
+  <div class="card no-print-card" id="c-menu">
+    <h2>2. Menú que verá el cliente</h2>
+    <p class="ayuda">Marca solo lo que quieres ofrecer por QR. Se usan los precios actuales de tu catálogo; el cliente no puede cambiarlos. No se muestran insumos ni productos sin precio.</p>
+    <div class="fila">
+      <div><input type="search" id="buscar" placeholder="Buscar platillo…" /></div>
+      <div style="flex:0 0 auto;display:flex;gap:8px;align-items:center"><button id="sel-todo">Marcar todo</button><button id="sel-nada">Quitar todo</button><span id="contador" style="font-size:13px;color:var(--sub)"></span></div>
+    </div>
+    <div class="lista-prod" id="lista"></div>
+    <p style="margin:12px 0 0"><button class="pri" id="menu-guardar">Guardar menú</button></p>
+  </div>
+
+  <div class="card" id="c-qr">
+    <h2>3. QR de cada mesa</h2>
+    <p class="ayuda no-print">Imprime cada QR y pégalo en su mesa. Si un QR se filtra o lo fotografían, usa «Cambiar» y el anterior deja de funcionar.</p>
+    <p class="no-print" style="margin:0"><button class="pri" id="imprimir">🖨️ Imprimir todos</button></p>
+    <div class="qrs" id="qrs"></div>
+  </div>
+</main>
+<div id="toast"></div>
+<script src="qrcode-lib.js"></script>
+<script src="restaurante-qr.js?v=20261207a"></script>
+<script src="moneda-visualizacion.js?v=1"></script>
+<script src="perfiles-guard.js?v=20261130k"></script>
+<script src="modulos-guard.js?v=20261130l"></script>
+</body>
+</html>

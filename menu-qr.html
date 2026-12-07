@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Menú — pide desde tu mesa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --bg:#f6f7fb; --sup:#fff; --txt:#0f172a; --sub:#64748b; --bor:#e5e7eb; --ac:#e11d48; --ac-s:#ffe4e6; --ok:#16a34a; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    body { margin:0; font-family:'Plus Jakarta Sans',system-ui,sans-serif; background:var(--bg); color:var(--txt); padding-bottom:90px; }
+    button { font:inherit; cursor:pointer; }
+    .oculto { display:none !important; }
+    header { background:#0f172a; color:#fff; padding:16px; display:flex; gap:12px; align-items:center; }
+    header img { width:42px; height:42px; border-radius:10px; object-fit:cover; background:#fff; }
+    header h1 { font-size:18px; margin:0; } header p { margin:2px 0 0; font-size:13px; opacity:.8; }
+    .msg { margin:12px 16px 0; background:var(--ac-s); color:#881337; padding:10px 12px; border-radius:12px; font-size:13.5px; }
+    .cat { padding:16px 16px 6px; font-size:15px; font-weight:800; }
+    .prod { display:flex; gap:12px; align-items:center; background:var(--sup); margin:0 12px 8px; padding:12px; border-radius:14px; border:1px solid var(--bor); }
+    .prod img { width:62px; height:62px; border-radius:10px; object-fit:cover; flex:none; }
+    .prod .inf { flex:1; min-width:0; } .prod .n { font-weight:700; font-size:15px; } .prod .d { font-size:12.5px; color:var(--sub); margin-top:2px; } .prod .p { font-weight:800; margin-top:4px; }
+    .cant { display:flex; align-items:center; gap:8px; }
+    .cant button { width:34px; height:34px; border-radius:50%; border:1px solid var(--bor); background:#fff; font-size:20px; line-height:1; font-weight:700; }
+    .cant button.mas { background:var(--ac); color:#fff; border-color:var(--ac); }
+    .cant span { min-width:18px; text-align:center; font-weight:800; }
+    .barra { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:#fff; border-top:1px solid var(--bor); }
+    .barra button, .btn { width:100%; border:0; background:var(--ac); color:#fff; padding:14px; border-radius:14px; font-weight:800; font-size:16px; }
+    .btn:disabled, .barra button:disabled { opacity:.5; }
+    .btn.sec { background:#fff; color:var(--txt); border:1px solid var(--bor); margin-top:8px; }
+    .centro { min-height:70vh; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; gap:10px; }
+    .centro .ico { font-size:54px; } .centro h2 { margin:0; } .centro p { margin:0; color:var(--sub); max-width:320px; line-height:1.45; }
+    .hoja { position:fixed; inset:0; background:rgba(15,23,42,.55); display:flex; align-items:flex-end; z-index:20; }
+    .hoja > div { background:#fff; width:100%; max-height:88vh; overflow:auto; border-radius:20px 20px 0 0; padding:18px 16px calc(18px + env(safe-area-inset-bottom)); }
+    .hoja h3 { margin:0 0 10px; }
+    .lin { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid #f1f5f9; font-size:14px; }
+    input, textarea { width:100%; padding:11px 12px; border:1px solid var(--bor); border-radius:10px; font:inherit; margin-top:6px; }
+    .tot { display:flex; justify-content:space-between; font-weight:800; font-size:17px; padding:12px 0; }
+    .err { color:#b91c1c; font-size:13.5px; margin:8px 0 0; }
+    .paso { display:flex; flex-direction:column; gap:6px; margin:18px 0; text-align:left; }
+    .paso div { padding:10px 12px; border-radius:10px; background:#f1f5f9; color:var(--sub); font-size:14px; }
+    .paso div.on { background:var(--ac-s); color:#881337; font-weight:700; }
+    .paso div.hecho { background:#dcfce7; color:#166534; font-weight:700; }
+  </style>
+</head>
+<body>
+<div id="v-carga" class="centro"><div class="ico">⏳</div><p>Cargando el menú…</p></div>
+<div id="v-error" class="centro oculto"><div class="ico" id="e-ico">⚠️</div><h2 id="e-t"></h2><p id="e-p"></p></div>
+
+<div id="v-menu" class="oculto">
+  <header><img id="logo" alt="" class="oculto" /><div><h1 id="neg"></h1><p id="mesa"></p></div></header>
+  <div id="aviso-msg" class="msg oculto"></div>
+  <div id="lista"></div>
+  <div class="barra"><button id="ver-pedido" disabled>Elige tus platillos</button></div>
+</div>
+
+<div id="v-seg" class="centro oculto">
+  <div class="ico" id="s-ico">🕒</div><h2 id="s-t"></h2><p id="s-p"></p>
+  <div class="paso" id="s-pasos"></div>
+  <button class="btn sec" id="s-otro" style="max-width:320px">Pedir algo más</button>
+</div>
+
+<div id="hoja" class="hoja oculto"><div>
+  <h3>Tu pedido</h3><div id="h-lineas"></div>
+  <div class="tot"><span>Total</span><span id="h-total"></span></div>
+  <label for="h-nom" style="font-size:13px;font-weight:600">Tu nombre (opcional)</label><input id="h-nom" maxlength="60" placeholder="Para identificarte" />
+  <label for="h-nota" style="font-size:13px;font-weight:600;display:block;margin-top:10px">Algo que debamos saber (opcional)</label><input id="h-nota" maxlength="200" placeholder="Ej.: sin cebolla" />
+  <p style="font-size:12.5px;color:#64748b;margin:10px 0 0">Un mesero confirmará tu pedido antes de prepararlo. El pago se hace al final, con el mesero.</p>
+  <p class="err oculto" id="h-err"></p>
+  <button class="btn" id="h-enviar" style="margin-top:12px">Enviar pedido</button>
+  <button class="btn sec" id="h-volver">Seguir eligiendo</button>
+</div></div>
+<script src="menu-qr.js?v=20261207a"></script>
+</body>
+</html>

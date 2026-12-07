@@ -118,6 +118,9 @@
     'restaurante-pedidos.html':  { key: 'restaurante_pedidos',  label: 'Restaurante · Pedidos de clientes', icon: '📲', obligatorio: false, flagPropio: 'usa_modulo_restaurante', etiquetaHeladeria: 'Heladería · Pedidos de clientes',
                                desc: 'Pantalla de autoservicio: los clientes piden solos desde un dispositivo del local autorizado por el administrador, y el pedido llega directo a cocina (o a la barra).' },
 
+    'restaurante-qr.html':       { key: 'restaurante_qr',       label: 'Restaurante · Pedidos por QR', icon: '📱', obligatorio: false, flagPropio: 'usa_modulo_restaurante', etiquetaHeladeria: 'Heladería · Pedidos por QR',
+                               desc: 'Un QR en cada mesa: el cliente ve tu menú en su celular y pide. Cada pedido llega "por confirmar" y el mesero lo aprueba antes de que pase a cocina.' },
+
     // ---- Mis Negocios (secundario -- mismo criterio, aunque no es un
     // rubro de negocio sino una funcion de cuenta) ----
     'negocios-vinculados.html': { key: 'negocios_vinculados', label: 'Mis Negocios',      icon: '🏢', obligatorio: false, flagPropio: 'usa_negocios_vinculados',
