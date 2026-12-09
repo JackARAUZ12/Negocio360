@@ -16,6 +16,17 @@
    ============================================================ */
 'use strict';
 
+// Colores de Personalización muy claros (ej. blanco): asegura que la letra blanca de
+// botones y pestañas se pueda leer. Solo cambia cómo se ve (ver contraste-acento.js).
+(function () {
+  try {
+    if (!document.querySelector('script[src*="contraste-acento.js"]')) {
+      const s = document.createElement('script'); s.src = 'contraste-acento.js?v=20261209a';
+      (document.head || document.documentElement).appendChild(s);
+    }
+  } catch (_) {}
+})();
+
 (function () {
 
   /* ---- Permiso "Ver costos y ganancias" por perfil (13-nov-2026) ----

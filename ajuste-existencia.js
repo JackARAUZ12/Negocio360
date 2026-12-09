@@ -55,21 +55,21 @@
       fondo.setAttribute('aria-modal', 'true');
       fondo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
       var tarjetas = lista.map(function (x) {
-        return '<button type="button" data-razon="' + x.razon + '" class="aex-op" style="text-align:left;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1.5px solid var(--border,#e5e7eb);border-radius:10px;background:var(--bg-surface,#fff);color:var(--text-primary,#111);cursor:pointer;font:inherit">' +
+        return '<button type="button" data-razon="' + x.razon + '" class="aex-op" style="text-align:left;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1.5px solid var(--border,#e5e7eb);border-radius:10px;background:var(--bg-surface, var(--bg-card, #fff));color:var(--text-primary,#111);cursor:pointer;font:inherit">' +
           '<span style="font-size:18px;line-height:1">' + x.icono + '</span>' +
           '<span><b style="display:block;font-size:13.5px">' + esc(x.etiqueta) + '</b><small style="color:var(--text-secondary,#666);font-size:12px">' + esc(x.ayuda) + '</small></span></button>';
       }).join('');
       fondo.innerHTML =
-        '<div style="background:var(--bg-surface,#fff);color:var(--text-primary,#111);border-radius:14px;width:100%;max-width:460px;max-height:90vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.25)">' +
+        '<div style="background:var(--bg-surface, var(--bg-card, #fff));color:var(--text-primary,#111);border-radius:14px;width:100%;max-width:460px;max-height:90vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.25)">' +
           '<div style="padding:16px 18px;border-bottom:1px solid var(--border,#e5e7eb)">' +
             '<div style="font-weight:700;font-size:15px">' + (sube ? '📈' : '📉') + ' ¿Por qué cambia la existencia?</div>' +
             '<div style="font-size:12.5px;color:var(--text-secondary,#666);margin-top:4px"><b>' + esc(o.nombre || 'Producto') + '</b>: de ' + num(antes) + ' a ' + num(despues) + ' (' + (dif > 0 ? '+' : '') + num(dif) + ')</div>' +
           '</div>' +
           '<div style="padding:14px 18px">' +
-            (sube ? '<div style="font-size:12.5px;background:var(--warning-soft,#fff7e6);color:var(--text-primary,#111);border-radius:8px;padding:9px 11px;margin-bottom:12px">💡 Si es mercadería que <b>compraste</b>, regístrala en <b>Compras</b>: así queda el pago, el proveedor y el costo. Cancela aquí y ve a Compras.</div>' : '') +
+            (sube ? '<div style="font-size:12.5px;background:var(--warning-soft, rgba(245,158,11,.14));color:var(--text-primary,#111);border-radius:8px;padding:9px 11px;margin-bottom:12px">💡 Si es mercadería que <b>compraste</b>, regístrala en <b>Compras</b>: así queda el pago, el proveedor y el costo. Cancela aquí y ve a Compras.</div>' : '') +
             '<div style="display:grid;gap:8px">' + tarjetas + '</div>' +
             '<label style="display:block;font-size:12.5px;font-weight:600;margin:12px 0 5px">Nota <span id="aex-nota-req" style="font-weight:400;color:var(--text-secondary,#666)">(opcional)</span></label>' +
-            '<input id="aex-nota" type="text" maxlength="200" placeholder="Ej: conteo del 14 de octubre" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border,#e5e7eb);border-radius:8px;background:var(--bg-surface-2,#fafafa);color:var(--text-primary,#111);font-size:13.5px"/>' +
+            '<input id="aex-nota" type="text" maxlength="200" placeholder="Ej: conteo del 14 de octubre" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border,#e5e7eb);border-radius:8px;background:var(--bg-surface-2, var(--bg-input, var(--bg-app, #fafafa)));color:var(--text-primary,#111);font-size:13.5px"/>' +
             '<p id="aex-error" style="color:#ef4444;font-size:12.5px;margin:8px 0 0;min-height:1em"></p>' +
           '</div>' +
           '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--border,#e5e7eb)">' +
@@ -92,9 +92,9 @@
         b.addEventListener('click', function () {
           elegido = lista.filter(function (x) { return x.razon === b.getAttribute('data-razon'); })[0];
           Array.prototype.forEach.call(fondo.querySelectorAll('.aex-op'), function (o2) {
-            o2.style.borderColor = 'var(--border,#e5e7eb)'; o2.style.background = 'var(--bg-surface,#fff)';
+            o2.style.borderColor = 'var(--border,#e5e7eb)'; o2.style.background = 'var(--bg-surface, var(--bg-card, #fff))';
           });
-          b.style.borderColor = 'var(--accent,#6C63FF)'; b.style.background = 'var(--accent-soft,#eef)';
+          b.style.borderColor = 'var(--accent,#6C63FF)'; b.style.background = 'var(--accent-soft, rgba(108,99,255,.14))';
           q('aex-nota-req').textContent = elegido.razon === 'otro' ? '(obligatoria)' : '(opcional)';
           q('aex-error').textContent = '';
         });
