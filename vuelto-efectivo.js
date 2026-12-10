@@ -30,7 +30,9 @@
 
   // Estado por pantalla: 'nv' (Nueva Venta) y 'vr' (Venta rápida)
   const EST = { nv: nuevo(), vr: nuevo() };
-  function nuevo() { return { moneda: null, centavos: 0, entrega: 'local', abierto: false }; }
+  function nuevo() { return { moneda: null, centavos: 0, entrega: 'local', abierto: false, guardado: { NIO: 0, USD: 0 } }; }
+  // Pago mezclado (parte en dólares y parte en córdobas): lo recibido en la moneda que NO está en pantalla se guarda aquí.
+  function hayRecibido(e) { return (e.centavos > 0) || (e.guardado && (e.guardado.NIO > 0 || e.guardado.USD > 0)); }
   // Venta rápida: el negocio elige si el panel sale abierto, cerrado (un toque para abrirlo) o apagado.
   // Nueva Venta: siempre abierto, como antes.
   function modoPanel(modo) {
@@ -86,14 +88,18 @@
     const aLocal = (cent, mon) => mon === 'NIO' ? cent : usdALocal(cent, k.tasa);   // USD -> C$ (centavos, exacto)
     const baseEsLocal = k.base !== 'USD';
     const r = { k, ctx, monedaPago, hayDolar, totalBaseC, recibidoC: e.centavos, estado: 'vacio' };
-    if (!(e.centavos > 0)) return r;
+    const otraMon = monedaPago === 'USD' ? 'NIO' : 'USD';
+    const otroC = hayDolar ? ((e.guardado && e.guardado[otraMon]) || 0) : 0;     // ya recibido en la OTRA moneda (pago mezclado)
+    r.mixto = otroC > 0;
+    if (r.mixto) { r.recNioC = monedaPago === 'NIO' ? e.centavos : otroC; r.recUsdC = monedaPago === 'USD' ? e.centavos : otroC; r.otraMon = otraMon; r.otroC = otroC; }
+    if (!(e.centavos > 0) && !r.mixto) return r;
     if (!baseEsLocal && !hayDolar) {
       // Cuenta en dólares sin tasa: todo en dólares
       const v = e.centavos - totalBaseC;
       r.estado = v < 0 ? 'falta' : 'ok'; r.faltaC = Math.max(0, -v); r.vueltoBaseC = Math.max(0, v); r.soloBase = true;
       return r;
     }
-    if (!baseEsLocal && r.monedaPago === 'USD') {
+    if (!baseEsLocal && r.monedaPago === 'USD' && !r.mixto) {
       // Cuenta en dólares y paga en dólares: dólares menos dólares, sin pasar por córdobas (cero redondeos).
       const v = e.centavos - totalBaseC;
       r.usdDirecto = true;
@@ -103,7 +109,7 @@
       return r;
     }
     const totalLocalC = baseEsLocal ? totalBaseC : usdALocal(totalBaseC, k.tasa);
-    const recibidoLocalC = aLocal(e.centavos, r.monedaPago);
+    const recibidoLocalC = r.mixto ? r.recNioC + usdALocal(r.recUsdC, k.tasa) : aLocal(e.centavos, r.monedaPago);
     const vLocal = recibidoLocalC - totalLocalC;
     r.totalLocalC = totalLocalC; r.recibidoLocalC = recibidoLocalC;
     if (vLocal < 0) {
@@ -143,6 +149,7 @@
   }
   function textoRecibido(r) {
     const k = r.k;
+    if (r.mixto) return `$ ${fmt(d(r.recUsdC))} + ${k.simLocal} ${fmt(d(r.recNioC))} (tasa ${k.simLocal} ${fmtTasa(k.tasa)} = ${k.simLocal} ${fmt(d(r.recibidoLocalC))})`;
     const base = `${sim(r.monedaPago, k)} ${fmt(d(r.recibidoC))}`;
     if (r.soloBase) return base;
     const baseMon = k.base === 'USD' ? 'USD' : 'NIO';
@@ -217,8 +224,8 @@
     if (!ctx.visible) { p.style.display = 'none'; return; }
     const e = EST[modo], k = cfg();
     const mp = modoPanel(modo);
-    if (mp === 'apagado') { e.centavos = 0; p.innerHTML = ''; p.style.display = 'none'; return; }
-    if (mp === 'cerrado' && !e.abierto && !(modo === 'vr' && recordadoAbierto()) && !(e.centavos > 0)) {
+    if (mp === 'apagado') { e.centavos = 0; e.guardado = { NIO: 0, USD: 0 }; p.innerHTML = ''; p.style.display = 'none'; return; }
+    if (mp === 'cerrado' && !e.abierto && !(modo === 'vr' && recordadoAbierto()) && !hayRecibido(e)) {
       p.innerHTML = `<button type="button" data-abrir="1" class="n360-vu-abrir">💵 Calcular vuelto <small>(¿con cuánto paga?)</small></button>`;
       p.classList.add('n360-vu-min'); p.style.display = '';
       return;
@@ -266,6 +273,7 @@
       ${k.tasa > 0 ? `<div class="n360-vu-mon" role="group" aria-label="Moneda con que paga">
         <button type="button" data-mon="NIO" class="${mon === 'NIO' ? 'on' : ''}">${k.nombreLocal.charAt(0).toUpperCase() + k.nombreLocal.slice(1)}</button>
         <button type="button" data-mon="USD" class="${mon === 'USD' ? 'on' : ''}">Dólares</button></div>` : ''}
+      ${r.mixto ? `<div class="n360-vu-sub" style="margin:-2px 0 8px"><b>Ya recibido en ${r.otraMon === 'USD' ? 'dólares' : esc(k.nombreLocal)}: ${sim(r.otraMon, k)} ${fmt(d(r.otroC))}</b> (= ${k.simLocal} ${fmt(d(r.otraMon === 'USD' ? usdALocal(r.otroC, k.tasa) : r.otroC))}). Escribe abajo lo que falta en ${mon === 'USD' ? 'dólares' : esc(k.nombreLocal)}.</div>` : ''}
       <div class="n360-vu-bil">
         ${exacto ? `<button type="button" class="ex" data-exacto="1">Exacto</button>` : ''}
         ${(mon === 'USD' ? BILLETES_USD : k.billetesLocal).map(b => `<button type="button" data-bil="${b}">${s}${b.toLocaleString('es-NI')}</button>`).join('')}
@@ -295,15 +303,26 @@
     const entregaInicial = k.base === 'USD' ? 'usd' : 'local';   // cuenta en dólares: vuelto en dólares por defecto
     if (b.dataset.irTasa) { irATasa(modo); return; }
     if (b.dataset.abrir) { e.abierto = true; if (modo === 'vr') recordarAbierto(true); pintar(modo); return; }
-    if (b.dataset.cerrar) { e.abierto = false; if (modo === 'vr') recordarAbierto(false); e.centavos = 0; e.entrega = k.base === 'USD' ? 'usd' : 'local'; pintar(modo); volverAlEscaner(modo); return; }
-    if (b.dataset.mon) { if (e.moneda !== b.dataset.mon) { e.moneda = b.dataset.mon; e.centavos = 0; e.entrega = entregaInicial; } }
+    if (b.dataset.cerrar) { e.abierto = false; if (modo === 'vr') recordarAbierto(false); e.centavos = 0; e.guardado = { NIO: 0, USD: 0 }; e.entrega = k.base === 'USD' ? 'usd' : 'local'; pintar(modo); volverAlEscaner(modo); return; }
+    if (b.dataset.mon) {
+      if (e.moneda !== b.dataset.mon) {   // lo escrito NO se borra: queda guardado y se suma (pago mezclado dólares + córdobas)
+        e.guardado = e.guardado || { NIO: 0, USD: 0 };
+        if (e.moneda) e.guardado[e.moneda] = e.centavos;
+        e.moneda = b.dataset.mon; e.centavos = e.guardado[b.dataset.mon] || 0; e.guardado[b.dataset.mon] = 0; e.entrega = entregaInicial;
+      }
+    }
     else if (b.dataset.bil) { e.centavos += Number(b.dataset.bil) * 100; }
     else if (b.dataset.exacto) {
       const ctx = contexto(modo), tb = c(ctx.totalBase), base = k.base === 'USD' ? 'USD' : 'NIO';
       const mon = e.moneda || base;
-      e.centavos = mon === base ? tb : (mon === 'USD' ? localAUsdArriba(tb, k.tasa) : usdALocal(tb, k.tasa));
+      const g = e.guardado || { NIO: 0, USD: 0 }, otra = mon === 'USD' ? 'NIO' : 'USD', ya = g[otra] || 0;
+      if (ya > 0 && k.tasa > 0) {   // pago mezclado: "Exacto" = lo que falta después de lo ya recibido en la otra moneda
+        const totL = base === 'NIO' ? tb : usdALocal(tb, k.tasa);
+        const faltaL = Math.max(0, totL - (otra === 'USD' ? usdALocal(ya, k.tasa) : ya));
+        e.centavos = mon === 'NIO' ? faltaL : localAUsdArriba(faltaL, k.tasa);
+      } else e.centavos = mon === base ? tb : (mon === 'USD' ? localAUsdArriba(tb, k.tasa) : usdALocal(tb, k.tasa));
     }
-    else if (b.dataset.borrar) { e.centavos = 0; e.entrega = entregaInicial; }
+    else if (b.dataset.borrar) { e.centavos = 0; e.guardado = { NIO: 0, USD: 0 }; e.entrega = entregaInicial; }
     else if (b.dataset.entrega) { e.entrega = b.dataset.entrega === 'usd' ? 'usd' : 'local'; }
     pintar(modo);
     volverAlEscaner(modo);
@@ -375,7 +394,7 @@
   function error(modo) {
     try {
       const ctx = contexto(modo);
-      if (!ctx.visible || !(EST[modo].centavos > 0)) return null;
+      if (!ctx.visible || !hayRecibido(EST[modo])) return null;
       const r = calcular(modo);
       if (r.estado !== 'falta') return null;
       const falt = (r.soloBase || r.usdDirecto) ? `$ ${fmt(d(r.faltaC))}` : `${r.k.simLocal} ${fmt(d(r.faltaLocalC))}`;
@@ -386,7 +405,7 @@
   function nota(modo) {
     try {
       const ctx = contexto(modo);
-      if (!ctx.visible || !(EST[modo].centavos > 0)) return '';
+      if (!ctx.visible || !hayRecibido(EST[modo])) return '';
       const r = calcular(modo);
       if (r.estado === 'falta' || r.estado === 'vacio') return '';
       const v = r.estado === 'exacto' ? 'sin vuelto' : `vuelto ${textoVuelto(r, EST[modo].entrega)}`;
@@ -398,7 +417,7 @@
     try {
       if (!numeroVenta) return;
       const ctx = contexto(modo);
-      if (!ctx.visible || !(EST[modo].centavos > 0)) { delete TICKET[numeroVenta]; return; }
+      if (!ctx.visible || !hayRecibido(EST[modo])) { delete TICKET[numeroVenta]; return; }
       const r = calcular(modo);
       if (r.estado === 'falta' || r.estado === 'vacio') { delete TICKET[numeroVenta]; return; }
       TICKET[numeroVenta] = { recibido: textoRecibido(r), vuelto: r.estado === 'exacto' ? 'Sin vuelto' : textoVuelto(r, EST[modo].entrega) };
