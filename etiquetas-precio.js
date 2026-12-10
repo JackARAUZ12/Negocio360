@@ -44,7 +44,7 @@
   const ST = {
     productos: [], lineas: [], formato: 'hoja',
     prefs: { formato: 'hoja', papel: 'carta', tamHoja: '40x30', tamRollo: '40x30', tamTicket: '58x40', ivaDefecto: 'incluido', estilo: 'super', color: null,
-      negocio: true, codigo: false, sku: false, fecha: false, corte: true },
+      negocio: true, codigo: false, sku: false, fecha: false, corte: true, nombre: true, skug: false },
   };
   try { Object.assign(ST.prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')); } catch (_) {}
   const guardarPrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(ST.prefs)); } catch (_) {} };
@@ -158,7 +158,8 @@
     $('ep-w-inicio').style.display = hoja ? '' : 'none';
     $('ep-w-corte').style.display = hoja ? '' : 'none';
     $('ep-papel').value = ST.prefs.papel;
-    ['negocio', 'codigo', 'sku', 'fecha', 'corte'].forEach(c => { $('ep-f-' + c).checked = !!ST.prefs[c]; });
+    ['negocio', 'codigo', 'sku', 'fecha', 'corte', 'skug'].forEach(c => { $('ep-f-' + c).checked = !!ST.prefs[c]; });
+    $('ep-f-nombre').checked = ST.prefs.nombre !== false;
     refrescar(true);
   }
   // Distribución en hoja: columnas, filas y posición de cada etiqueta.
@@ -271,7 +272,9 @@
     if (actual) lineas.push(actual);
     return lineas;
   }
+  let SIN_NOMBRE = false;      // opción "Nombre del producto" apagada: la etiqueta queda con precio y código grandes
   function bloqueNombre(P, texto, x, y, w, maxH, o0, align) {
+    if (SIN_NOMBRE) return 0;
     const o = { ...o0 };
     let lineas;
     for (;;) {
@@ -317,7 +320,8 @@
   // Pie: código de barras y/o SKU · fecha. Devuelve el alto usado desde abajo.
   function dibujarPie(P, l, x, fondo, w, h, opt, color) {        // h = alto de referencia para tamaños
     let usado = 0;
-    const pie = [opt.sku && l.sku ? 'SKU ' + l.sku : '', opt.fecha ? opt.fechaTxt : ''].filter(Boolean).join('   ·   ');
+    const grande = !!(opt.skuGrande && l.sku && String(l.sku).trim());
+    const pie = [opt.sku && l.sku && !grande ? 'SKU ' + l.sku : '', opt.fecha ? opt.fechaTxt : ''].filter(Boolean).join('   ·   ');
     if (pie) {
       const o = ajustar(P, pie, w, { size: Math.max(4.5, Math.min(6.5, h * 0.065 / PT)), color: color || GRIS });
       P.text(pie, x + w / 2, fondo - o.size * PT, { ...o, align: 'center' });
@@ -328,6 +332,11 @@
       const bh = Math.min(h * 0.17, 9), bw = Math.min(w * 0.92, bh * bc.r * 1.5);
       P.image(bc.url, x + (w - bw) / 2, fondo - usado - bh, bw, bh);
       usado += bh + h * 0.025;
+    }
+    if (grande) {            // código (SKU) en letra grande, para leerlo de lejos
+      const og = ajustar(P, String(l.sku).trim(), w, { size: Math.min(28, h * (SIN_NOMBRE ? 0.25 : 0.19) / PT), bold: true, color: color || NEGRO }, 6);
+      P.text(String(l.sku).trim(), x + w / 2, fondo - usado - og.size * PT, { ...og, align: 'center' });
+      usado += og.size * PT + h * 0.025;
     }
     return usado;
   }
@@ -343,6 +352,7 @@
     clasico: { t: 'Clásico', d: 'Blanco y negro, ahorra tinta' },
   };
   function dibujarEtiqueta(P, l, x, y, w, h, opt) {
+    SIN_NOMBRE = opt.nombre === false;
     const C = opt.color, base = Math.min(w, h), pad = Math.max(1.2, base * 0.06);
     const estilo = ESTILOS[opt.estilo] ? opt.estilo : 'super';
     const iva = textoIva(l), unidad = l.unidad || '';
@@ -458,7 +468,7 @@
     return out;
   }
   function opciones() {
-    return { negocio: ST.prefs.negocio, codigo: ST.prefs.codigo, sku: ST.prefs.sku, fecha: ST.prefs.fecha, estilo: ST.prefs.estilo,
+    return { negocio: ST.prefs.negocio, codigo: ST.prefs.codigo, sku: ST.prefs.sku, fecha: ST.prefs.fecha, estilo: ST.prefs.estilo, skuGrande: !!ST.prefs.skug, nombre: ST.prefs.nombre !== false,
       color: ST.prefs.estilo === 'clasico' ? NEGRO : colorActual(),
       negocioTxt: TX.empresaConfig?.nombre_comercial || '', fechaTxt: new Date().toLocaleDateString('es-NI') };
   }
@@ -593,7 +603,7 @@
     });
     $('ep-papel').addEventListener('change', e => { ST.prefs.papel = e.target.value; guardarPrefs(); refrescar(true); });
     $('ep-inicio').addEventListener('input', () => refrescar(true));
-    ['negocio', 'codigo', 'sku', 'fecha', 'corte'].forEach(c => $('ep-f-' + c).addEventListener('change', e => { ST.prefs[c] = e.target.checked; guardarPrefs(); refrescar(true); }));
+    ['negocio', 'codigo', 'sku', 'fecha', 'corte', 'skug', 'nombre'].forEach(c => $('ep-f-' + c).addEventListener('change', e => { ST.prefs[c] = e.target.checked; guardarPrefs(); refrescar(true); }));
     // Edición de líneas (sin redibujar la lista para no perder el foco)
     $('ep-lineas').addEventListener('input', e => {
       const el = e.target, key = Number(el.dataset.epKey), campo = el.dataset.epCampo;
