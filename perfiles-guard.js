@@ -604,7 +604,63 @@
     pinEl.addEventListener('keydown', e => { if (e.key === 'Enter') autorizar(); });
   }
 
-  function onLoginExitoso(perfil) {
+
+  // ------------------------------------------------------------
+  // DISPOSITIVOS AUTORIZADOS (opcional; solo actúa si la cuenta lo activó)
+  // Un perfil con equipos asignados solo entra desde esos equipos. Los
+  // administradores nunca se limitan. Sin internet se usa lo último
+  // conocido (nunca se bloquea a nadie por falta de conexión).
+  // ------------------------------------------------------------
+  function dispKeyTok() { return 'n360_disp_' + (PG.authUserId || ''); }
+  function dispKeyCache() { return 'n360_dispc_' + (PG.authUserId || ''); }
+  function dispToken() { try { return localStorage.getItem(dispKeyTok()) || null; } catch (_) { return null; } }
+  async function dispRefrescar() {
+    try {
+      const { data, error } = await PG.client.rpc('dispositivos_estado', { p_token: dispToken() });
+      if (error || !data || typeof data !== 'object') throw error || new Error('sin datos');
+      PG.disp = data;
+      try { localStorage.setItem(dispKeyCache(), JSON.stringify(data)); } catch (_) {}
+    } catch (_) {
+      if (!PG.disp) {
+        try { PG.disp = JSON.parse(localStorage.getItem(dispKeyCache()) || 'null'); } catch (_) {}
+      }
+    }
+    return PG.disp || { habilitado: false };
+  }
+  function dispPerfilBloqueado(perfil) {
+    const d = PG.disp;
+    if (!d || !d.habilitado || !perfil || perfil.tipo === 'admin') return false;
+    const lista = d.restringidos && d.restringidos[perfil.id];
+    if (!Array.isArray(lista)) return false; // sin equipos asignados = sin límite
+    return !(d.dispositivo_id && lista.includes(d.dispositivo_id));
+  }
+  function dispMostrarBloqueo(perfil) {
+    showOverlay();
+    const c = card();
+    c.innerHTML = `
+      <div class="pg-title">Equipo no autorizado</div>
+      <div class="pg-subtitle">"${esc(perfil.nombre)}" solo puede usarse en los equipos que el administrador le asignó. Si este es un equipo nuevo, pídele que lo autorice.</div>
+      <div class="pg-btn-row"><button class="pg-btn pg-btn-primary" id="pg-disp-volver">Elegir otro usuario</button></div>`;
+    document.getElementById('pg-disp-volver').addEventListener('click', () => renderSelector());
+  }
+  function dispVigilar() {
+    setInterval(async () => {
+      const antes = JSON.stringify(PG.disp || null);
+      await dispRefrescar();
+      if (JSON.stringify(PG.disp || null) === antes) return;
+      const ses = getSesion();
+      const perfil = ses && (PG.perfiles || []).find(p => p.id === ses.id);
+      if (perfil && dispPerfilBloqueado(perfil)) { limpiarSesion(); location.reload(); }
+    }, 20000);
+  }
+
+  async function onLoginExitoso(perfil) {
+    if (PG.disp === undefined || (PG.disp && PG.disp.habilitado)) await dispRefrescar();
+    if (dispPerfilBloqueado(perfil)) { dispMostrarBloqueo(perfil); return; }
+    onLoginExitosoOk(perfil);
+  }
+
+  function onLoginExitosoOk(perfil) {
     setSesion(perfil);
     hideOverlay();
     aplicarRestricciones(perfil);
@@ -614,6 +670,81 @@
   // ------------------------------------------------------------
   // Vista: Gestión de usuarios (crear / editar / eliminar)
   // ------------------------------------------------------------
+
+  // Pantalla "Equipos autorizados" (solo si la cuenta lo tiene activado)
+  async function renderDispositivos(msg, esError) {
+    const c = card();
+    c.innerHTML = '<div class="pg-title">Equipos autorizados</div><div class="pg-subtitle">Cargando…</div>';
+    await dispRefrescar();
+    let lista = [];
+    try { const { data } = await PG.client.rpc('dispositivos_listar'); lista = Array.isArray(data) ? data : []; } catch (_) {}
+    const activos = lista.filter(d => d.activo);
+    const miId = PG.disp && PG.disp.dispositivo_id;
+    const restringidos = PG.perfiles.filter(p => p.tipo === 'restringido');
+    const filasEq = activos.map(d => `
+      <div class="pg-user-row" data-id="${d.id}">
+        <div class="pg-avatar" style="background:#1A1D2E">💻</div>
+        <div class="pg-user-row-info">
+          <div class="pg-user-row-name">${esc(d.nombre)}${d.id === miId ? ' (este equipo)' : ''}</div>
+          <div class="pg-user-row-mods">Autorizado por ${esc(d.autorizado_por || '—')}</div>
+        </div>
+        <button class="pg-icon-btn pg-icon-danger pg-disp-rev" title="Quitar equipo">🗑️</button>
+      </div>`).join('') || '<p style="text-align:center;color:var(--text-muted,#9CA3AF);font-size:12.5px;margin:10px 0">Aún no hay equipos autorizados.</p>';
+    const filasPer = restringidos.map(p => {
+      const asign = lista.filter(d => (d.perfiles || []).includes(p.id));
+      const limitado = asign.length > 0;
+      const checks = activos.map(d => `<label style="display:block;font-size:12.5px;margin:3px 0"><input type="checkbox" class="pg-dp-chk" value="${d.id}" ${asign.some(a => a.id === d.id) ? 'checked' : ''}/> ${esc(d.nombre)}</label>`).join('');
+      return `<div class="pg-dp-perfil" data-id="${p.id}" style="border:1px solid rgba(128,128,128,.25);border-radius:10px;padding:10px;margin-bottom:8px">
+        <div style="font-weight:600;font-size:13px">${esc(p.nombre)} <span style="font-weight:400;opacity:.7">— ${limitado ? 'solo en equipos marcados' : 'cualquier equipo'}</span></div>
+        <div style="margin-top:6px">${checks || '<span style="font-size:12px;opacity:.7">Autoriza un equipo primero.</span>'}</div>
+        ${activos.length ? '<button class="pg-btn pg-btn-ghost pg-dp-guardar" style="width:100%;margin-top:6px">Guardar (sin marcar = cualquier equipo)</button>' : ''}
+      </div>`;
+    }).join('') || '<p style="font-size:12.5px;opacity:.7">No hay usuarios restringidos.</p>';
+    c.innerHTML = `
+      <div class="pg-back-arrow" id="pg-back">← Volver</div>
+      <div class="pg-title">Equipos autorizados</div>
+      <div class="pg-subtitle">Limita un usuario a los equipos que tú elijas. Los administradores nunca se limitan.</div>
+      ${msg ? `<div style="background:${esError ? 'rgba(239,68,68,.15);color:#dc2626' : 'rgba(34,197,94,.15);color:#16a34a'};font-size:12.5px;font-weight:600;text-align:center;border-radius:8px;padding:8px;margin-bottom:10px">${esc(msg)}</div>` : ''}
+      <div class="pg-section-title">Equipos</div>
+      ${filasEq}
+      <div class="pg-field" style="margin-top:8px"><label>Autorizar ESTE equipo (nombre y código de administrador)</label>
+        <input type="text" id="pg-dp-nombre" placeholder="Ej: Caja principal" maxlength="60" />
+        <input type="password" inputmode="numeric" id="pg-dp-pin" placeholder="Código de administrador" maxlength="32" style="margin-top:6px" />
+      </div>
+      <button class="pg-btn pg-btn-primary" id="pg-dp-autorizar" style="width:100%">Autorizar este equipo</button>
+      <div class="pg-section-title" style="margin-top:16px">Dónde puede entrar cada usuario</div>
+      ${filasPer}`;
+    document.getElementById('pg-back').addEventListener('click', () => renderGestionUsuarios());
+    document.getElementById('pg-dp-autorizar').addEventListener('click', async () => {
+      const adm = PG.perfiles.find(p => p.tipo === 'admin' && PG.adminActual && p.id === PG.adminActual.id) || PG.perfiles.find(p => p.tipo === 'admin');
+      const nombre = document.getElementById('pg-dp-nombre').value.trim();
+      const pin = document.getElementById('pg-dp-pin').value.trim();
+      if (!nombre) { renderDispositivosMsg('Escribe un nombre para este equipo', true); return; }
+      if (pin.length < 4) { renderDispositivosMsg('Escribe el código de administrador', true); return; }
+      const { data, error } = await PG.client.rpc('dispositivos_autorizar', { p_perfil_id: adm && adm.id, p_pin: pin, p_nombre: nombre });
+      if (error || !data || !data.ok) {
+        renderDispositivosMsg(data && data.motivo === 'bloqueado' ? 'Demasiados intentos. Espera unos minutos.' : 'Código de administrador incorrecto', true);
+        return;
+      }
+      try { localStorage.setItem(dispKeyTok(), data.token); } catch (_) {}
+      renderDispositivos('Este equipo quedó autorizado');
+    });
+    c.querySelectorAll('.pg-disp-rev').forEach(b => b.addEventListener('click', async () => {
+      const id = b.closest('.pg-user-row').dataset.id;
+      if (!confirm('¿Quitar este equipo? Los usuarios ligados solo a él no podrán entrar hasta que les asignes otro.')) return;
+      await PG.client.rpc('dispositivos_revocar', { p_id: id });
+      renderDispositivos('Equipo quitado');
+    }));
+    c.querySelectorAll('.pg-dp-guardar').forEach(b => b.addEventListener('click', async () => {
+      const box = b.closest('.pg-dp-perfil');
+      const ids = Array.from(box.querySelectorAll('.pg-dp-chk:checked')).map(i => i.value);
+      const { data, error } = await PG.client.rpc('dispositivos_asignar', { p_perfil_id: box.dataset.id, p_dispositivos: ids });
+      if (error || !data || !data.ok) { renderDispositivos('No se pudo guardar', true); return; }
+      renderDispositivos('Guardado');
+    }));
+  }
+  function renderDispositivosMsg(m, e) { renderDispositivos(m, e); }
+
   function renderGestionUsuarios(mensajeExito) {
     const c = card();
     const restringidos = PG.perfiles.filter(p => p.tipo === 'restringido');
@@ -637,11 +768,14 @@
       <div class="pg-section-title">Usuarios con acceso restringido</div>
       ${filas}
       <button class="pg-btn pg-btn-primary" id="pg-nuevo-usuario" style="width:100%;margin-top:6px">+ Nuevo usuario</button>
+      ${PG.disp && PG.disp.habilitado ? '<button class="pg-btn pg-btn-ghost" id="pg-equipos" style="width:100%;margin-top:6px">💻 Equipos autorizados</button>' : ''}
       ${bloqueAdministradores()}
     `;
     enlazarBloqueAdministradores(c);
 
     document.getElementById('pg-back').addEventListener('click', renderSelector);
+    const btnEq = document.getElementById('pg-equipos');
+    if (btnEq) btnEq.addEventListener('click', () => renderDispositivos());
     document.getElementById('pg-nuevo-usuario').addEventListener('click', () => {
       if (PG.perfiles.length >= PG.limitePerfiles) { renderPaywallUsuarios(); return; }
       renderFormUsuario(null);
@@ -1895,8 +2029,14 @@
     if (window.N360VerComo && window.N360VerComo.activo) return;
 
     PG.perfiles = await cargarPerfiles();
+    await dispRefrescar();
+    if (PG.disp && PG.disp.habilitado) dispVigilar();
 
     let sesionActiva = getSesion();
+    if (sesionActiva && dispPerfilBloqueado(PG.perfiles.find(p => p.id === sesionActiva.id))) {
+      limpiarSesion();
+      sesionActiva = null;
+    }
     // En una sucursal/bodega nueva, un perfil que no tiene acceso (no aparece en la lista
     // que manda el servidor) no puede seguir adentro: se le pide elegir usuario.
     if (sesionActiva && (await esUnaSucursal()) && PG.sucursalRestringida && !PG.perfiles.some(p => p.id === sesionActiva.id)) {
