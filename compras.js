@@ -1507,7 +1507,7 @@ function renderCarrito() {
 
   tbody.innerHTML = STATE.carrito.map((linea, idx) => `
     <tr>
-      <td style="font-weight:500">${escHtml(linea.producto.nombre)}${linea.esRegalia ? `<div style="font-size:11px;color:#d6336c;font-weight:600">🎀 Regalía del proveedor</div>` : ''}
+      <td style="font-weight:500">${escHtml(linea.producto.nombre)}${linea.producto.sku && String(linea.producto.sku).trim() && String(linea.producto.sku).trim() !== '-' ? `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:400">Código: ${escHtml(linea.producto.sku)}</div>` : ''}${linea.esRegalia ? `<div style="font-size:11px;color:#d6336c;font-weight:600">🎀 Regalía del proveedor</div>` : ''}
         ${productoTieneUnidadCompra(linea.producto) ? `
           <div style="margin-top:4px;font-size:11.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="color:var(--text-muted)">Comprando en:</span>
@@ -2732,7 +2732,7 @@ async function exportarPDFOrdenCompra(ordenId) {
     y += 10;
 
     const filas = (items||[]).map(it => [
-      it.producto_nombre || 'Ítem',
+      (it.producto_nombre || 'Ítem') + (it.producto_sku && String(it.producto_sku).trim() && String(it.producto_sku).trim() !== '-' ? `\nCódigo: ${it.producto_sku}` : ''),
       Number(it.cantidad).toLocaleString('es-NI', { maximumFractionDigits: 2 }),
       fmt(it.costo_unitario),
       Number(it.descuento) > 0 ? fmt(it.descuento) : '—',
