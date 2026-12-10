@@ -813,8 +813,8 @@ async function eliminarFiado(id) {
 async function verDetalle(id) {
   const f = FD.fiados.find(x => x.id === id); if (!f || !f.venta_id) return;
   const cont = document.querySelector(`[data-fd-detalle="${id}"]`); if (!cont) return;
-  const { data } = await sb.from('venta_detalles').select('producto_nombre,cantidad,precio,subtotal').eq('venta_id', f.venta_id);
-  cont.innerHTML = (data || []).map(d => `<div class="fd-det-fila"><span>${esc(cantTxt(d.cantidad))} × ${esc(d.producto_nombre)}</span><span>${esc(fmt(d.subtotal))}</span></div>`).join('') || '<small>Sin detalle</small>';
+  const { data } = await sb.from('venta_detalles').select('producto_nombre,producto_sku,cantidad,precio,subtotal').eq('venta_id', f.venta_id);
+  cont.innerHTML = (data || []).map(d => `<div class="fd-det-fila"><span>${esc(cantTxt(d.cantidad))} × ${esc(d.producto_nombre)}${d.producto_sku && String(d.producto_sku).trim() && String(d.producto_sku).trim() !== '-' ? ` <small style="color:var(--text-muted)">[${esc(d.producto_sku)}]</small>` : ''}</span><span>${esc(fmt(d.subtotal))}</span></div>`).join('') || '<small>Sin detalle</small>';
 }
 
 function enviarWhatsApp(clave, tel) {

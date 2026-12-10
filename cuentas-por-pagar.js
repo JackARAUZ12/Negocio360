@@ -438,7 +438,7 @@ function renderCarritoCxP() {
   }
   tbody.innerHTML = STATE.carrito.map((l, idx) => `
     <tr>
-      <td style="font-weight:500">${esc(l.producto.nombre)}</td>
+      <td style="font-weight:500">${esc(l.producto.nombre)}${l.producto.sku && String(l.producto.sku).trim() && String(l.producto.sku).trim() !== '-' ? `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:400">Código: ${esc(l.producto.sku)}</div>` : ''}</td>
       <td><input type="number" class="carrito-input" value="${l.cantidad}" min="0.01" step="0.01" onchange="actualizarLineaCarritoCxP(${idx},'cantidad',this.value)" style="width:70px"/></td>
       <td>${selectorEscalaCostoCxP(l, idx)}<input type="number" class="carrito-input" value="${l.precioUnitario}" min="0" step="0.01" onchange="actualizarLineaCarritoCxP(${idx},'precioUnitario',this.value)" style="width:90px"/></td>
       <td><input type="number" class="carrito-input" value="${l.descuento}" min="0" step="0.01" onchange="actualizarLineaCarritoCxP(${idx},'descuento',this.value)" style="width:80px"/></td>

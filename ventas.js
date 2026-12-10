@@ -1018,7 +1018,7 @@ async function abrirDetalle(ventaId) {
             <tbody>
               ${(items||[]).map(it => `
               <tr>
-                <td style="font-weight:500">${esc(it.producto_nombre)}${it.cabys && window.N360CR && window.N360CR.activo && window.N360CR.activo() ? `<div style="font-size:11px;color:var(--text-muted);font-weight:400">CAByS: ${esc(it.cabys)}</div>` : ''}${it.escala_nombre ? `<div style="font-size:11px;color:var(--accent);font-weight:600">📊 ${esc(it.escala_nombre)}</div>` : ''}</td>
+                <td style="font-weight:500">${esc(it.producto_nombre)}${it.producto_sku && String(it.producto_sku).trim() && String(it.producto_sku).trim() !== '-' ? `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:400">Código: ${esc(it.producto_sku)}</div>` : ''}${it.cabys && window.N360CR && window.N360CR.activo && window.N360CR.activo() ? `<div style="font-size:11px;color:var(--text-muted);font-weight:400">CAByS: ${esc(it.cabys)}</div>` : ''}${it.escala_nombre ? `<div style="font-size:11px;color:var(--accent);font-weight:600">📊 ${esc(it.escala_nombre)}</div>` : ''}</td>
                 <td><span class="tipo-item-badge ${it.tipo_item==='producto'?'badge-prod':'badge-serv'}">${it.tipo_item}</span></td>
                 <td>${Number(it.cantidad).toLocaleString('es-NI',{maximumFractionDigits:3})}</td>
                 <td>${fmt(it.precio)}</td>
@@ -5259,7 +5259,7 @@ function calcularResumen() {
         <thead><tr><th>Ítem</th><th>Tipo</th><th>Qty</th><th>Precio</th><th>Subtotal</th></tr></thead>
         <tbody>${S.carrito.map(i => `
           <tr>
-            <td style="font-weight:500">${esc(i.nombre)}</td>
+            <td style="font-weight:500">${esc(i.nombre)}${i.sku && String(i.sku).trim() && String(i.sku).trim() !== '-' ? `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:400">Código: ${esc(i.sku)}</div>` : ''}</td>
             <td><span class="tipo-item-badge ${i.tipo==='producto'?'badge-prod':'badge-serv'}">${i.tipo}</span></td>
             <td>${cantTicket(i)}</td>
             <td>${fmt(precioTicket(i))}</td>

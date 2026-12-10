@@ -1466,7 +1466,7 @@
     if (!CS.ncItems.length) { tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Sin ítems agregados</td></tr>'; return; }
     tbody.innerHTML = CS.ncItems.map((it, idx) => `
       <tr>
-        <td>${esc(it.nombre)}${it.origen_stock_nombre ? `<div style="font-size:11px;color:var(--accent-3,#e08e0b);font-weight:600">📦 Stock de: ${esc(it.origen_stock_nombre)}</div>` : ''}${it.esCombo ? `<div style="font-size:11px;color:var(--accent-4,var(--accent));font-weight:600">📦 Combo</div>` : ''}${it.escala_nombre ? `<div style="font-size:11px;color:var(--accent);font-weight:600">📊 ${esc(it.escala_nombre)}</div>` : ''}${it.esRegalia ? `<div style="font-size:11px;color:#d6336c;font-weight:600">🎀 Regalía</div>` : ''}${it.precio_editado ? `<div style="font-size:10px;color:var(--text-muted)">✏️ Precio ajustado</div>` : ''}${it.sinStock ? `<div style="font-size:10px;color:#e08e0b;font-weight:600" title="No hay existencias registradas ahora mismo, pero se puede vender igual">⚠️ Sin stock (se puede vender)</div>` : ''}</td>
+        <td>${esc(it.nombre)}${it.sku && String(it.sku).trim() && String(it.sku).trim() !== '-' ? `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:400">Código: ${esc(it.sku)}</div>` : ''}${it.origen_stock_nombre ? `<div style="font-size:11px;color:var(--accent-3,#e08e0b);font-weight:600">📦 Stock de: ${esc(it.origen_stock_nombre)}</div>` : ''}${it.esCombo ? `<div style="font-size:11px;color:var(--accent-4,var(--accent));font-weight:600">📦 Combo</div>` : ''}${it.escala_nombre ? `<div style="font-size:11px;color:var(--accent);font-weight:600">📊 ${esc(it.escala_nombre)}</div>` : ''}${it.esRegalia ? `<div style="font-size:11px;color:#d6336c;font-weight:600">🎀 Regalía</div>` : ''}${it.precio_editado ? `<div style="font-size:10px;color:var(--text-muted)">✏️ Precio ajustado</div>` : ''}${it.sinStock ? `<div style="font-size:10px;color:#e08e0b;font-weight:600" title="No hay existencias registradas ahora mismo, pero se puede vender igual">⚠️ Sin stock (se puede vender)</div>` : ''}</td>
         <td><input type="number" value="${it.cantidad}" min="${permiteFraccionItemCredito(it) === false ? 1 : 0.001}" step="${permiteFraccionItemCredito(it) === false ? 1 : 'any'}"
               style="width:64px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--text-primary)"
               onchange="actualizarCantidadItemCredito(${idx}, this.value)"/>${controlesCantidadCreditoHTML(it, idx)}</td>
@@ -1624,7 +1624,7 @@
 
     EDITANDO_PRODUCTOS_CREDITO_ID = creditoId;
     CS.ncItems = (detalles||[]).map(d => ({
-      producto_id: d.combo_id || d.producto_id, nombre: d.producto_nombre, tipo_item: d.tipo_item,
+      producto_id: d.combo_id || d.producto_id, nombre: d.producto_nombre, sku: d.producto_sku || null, tipo_item: d.tipo_item,
       precio: Number(d.precio)||0, costo: Number(d.costo)||0, cantidad: Number(d.cantidad)||1,
       escala_id: d.escala_id || null, escala_nombre: d.escala_nombre || null,
       esCombo: !!d.combo_id, origen_stock_id: null, origen_stock_nombre: null,
@@ -3398,7 +3398,7 @@
             <thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th></tr></thead>
             <tbody>
               ${productosFinanciados.map(d => `<tr>
-                <td>${esc(d.producto_nombre || '—')}</td>
+                <td>${esc(d.producto_nombre || '—')}${d.producto_sku && String(d.producto_sku).trim() && String(d.producto_sku).trim() !== '-' ? `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:400">Código: ${esc(d.producto_sku)}</div>` : ''}</td>
                 <td>${Number(d.cantidad||0).toLocaleString('es-NI',{maximumFractionDigits:2})}</td>
                 <td>${fmt(d.precio)}</td>
                 <td>${fmt(d.subtotal)}</td>
