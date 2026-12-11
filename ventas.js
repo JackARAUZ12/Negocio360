@@ -2106,19 +2106,15 @@ function liberarNumeroVentaNormal() {
   } catch (_) {}
 }
 
+// Numeración en orden (10-dic-2026): el número de factura YA NO se aparta al abrir la venta.
+// Se pide al servidor en el momento de guardar (confirmarVenta → "PASO B"), así las facturas
+// quedan consecutivas y en el mismo orden en que se hicieron (antes, una venta abierta y no
+// terminada apartaba un número que luego salía en otra venta, desordenando el historial).
 async function generarNumeroVenta() {
-  try {
-    // Llamar función PL/pgSQL para número único por usuario
-    const { data, error } = await sb.rpc('generar_numero_venta', { p_user_id: S.userId });
-    if (error) throw error;
-    S.numeroVenta = data || `V-${Date.now()}`;
-    S._numeroLiberado = '';
-    document.getElementById('mv-num').textContent = S.numeroVenta;
-  } catch(e) {
-    // Fallback local (no definitivo, se asigna al guardar)
-    S.numeroVenta = `V-TMP-${Date.now()}`;
-    document.getElementById('mv-num').textContent = S.numeroVenta;
-  }
+  S.numeroVenta = '';
+  S._numeroLiberado = '';
+  const el = document.getElementById('mv-num');
+  if (el) el.textContent = 'N.º de factura: se asigna al guardar';
 }
 
 /* ============================================================
@@ -5711,7 +5707,7 @@ function renderResumenFinal() {
       <div><strong>Cliente:</strong> ${esc(S.clienteNombre)}</div>
       <div><strong>Método:</strong> ${esc(S.metodoPagoNombre)}</div>
       <div><strong>Ítems:</strong> ${S.carrito.length}</div>
-      <div><strong>Número:</strong> ${esc(S.numeroVenta)}</div>
+      <div><strong>Número:</strong> ${esc(S.numeroVenta && !S.numeroVenta.startsWith('V-TMP') ? S.numeroVenta : 'Se asigna al guardar')}</div>
     </div>
     <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
       <div style="display:flex;justify-content:space-between;margin-bottom:4px">
@@ -7653,16 +7649,11 @@ function abrirPantallaVentaRapida() {
   setTimeout(enfocarScannerVR, 150);
 }
 
+// Igual que en Nueva Venta: el número se asigna al guardar (confirmarVentaRapida), no al abrir.
 async function generarNumeroVentaRapida() {
-  try {
-    const { data, error } = await sb.rpc('generar_numero_venta', { p_user_id: S.userId });
-    if (error) throw error;
-    VR.numeroVenta = data || `V-${Date.now()}`;
-  } catch(e) {
-    VR.numeroVenta = `V-TMP-${Date.now()}`;
-  }
+  VR.numeroVenta = '';
   const el = document.getElementById('vr-num');
-  if (el) el.textContent = VR.numeroVenta;
+  if (el) el.textContent = 'N.º de factura: se asigna al guardar';
 }
 
 function enfocarScannerVR() {
