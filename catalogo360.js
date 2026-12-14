@@ -565,6 +565,12 @@ function abrirEliminarCatalogo() {
   openModal('modal-eliminar-catalogo');
 }
 
+// Solo los archivos subidos al bucket catalogo360 se borran desde aquí.
+// Las fotos traídas del inventario ("inventario:...") pertenecen al inventario y no se tocan.
+function esFotoPropiaCatalogo(ruta) {
+  return !!ruta && typeof ruta === 'string' && !ruta.startsWith('inventario:');
+}
+
 function rutaDesdeUrlStorage(url) {
   if (!url) return null;
   const marcador = '/catalogo360/';
@@ -583,7 +589,7 @@ async function confirmarEliminarCatalogo() {
     let rutas = [];
     if (idsProductos.length) {
       const { data: fotos } = await sb.from('catalogo_producto_fotos').select('storage_path').in('catalogo_producto_id', idsProductos);
-      rutas = (fotos || []).map(f => f.storage_path).filter(Boolean);
+      rutas = (fotos || []).map(f => f.storage_path).filter(esFotoPropiaCatalogo);
     }
     const rutaLogo = rutaDesdeUrlStorage(c.logo_url);
     const rutaBanner = rutaDesdeUrlStorage(c.banner_url);
@@ -1285,7 +1291,7 @@ async function eliminarFotoProducto(idFoto) {
     const { data: foto } = await sb.from('catalogo_producto_fotos').select('storage_path').eq('id', idFoto).maybeSingle();
     const { error } = await sb.from('catalogo_producto_fotos').delete().eq('id', idFoto).eq('auth_user_id', STATE.userId);
     if (error) throw error;
-    if (foto?.storage_path) await sb.storage.from('catalogo360').remove([foto.storage_path]);
+    if (esFotoPropiaCatalogo(foto?.storage_path)) await sb.storage.from('catalogo360').remove([foto.storage_path]);
     const idProducto = document.getElementById('cp-id').value;
     const { data: fotosAhora } = await sb.from('catalogo_producto_fotos').select('*').eq('catalogo_producto_id', idProducto).order('orden');
     renderFotosEnModal(fotosAhora || []);
@@ -1303,7 +1309,7 @@ async function abrirImportarDeNegocio360() {
   openModal('modal-importar-productos');
 
   try {
-    const { data } = await sb.from('productos').select('id, nombre, precio, categoria, descripcion')
+    const { data } = await sb.from('productos').select('id, nombre, precio, categoria, descripcion, imagen_url')
       .eq('auth_user_id', STATE.userId).eq('activo', true).eq('tipo', 'producto').eq('es_materia_prima', false).order('nombre');
     const yaAgregados = new Set(STATE.productosActual.filter(p => p.producto_id).map(p => p.producto_id));
     STATE.productosNegocio360 = (data || []).filter(p => !yaAgregados.has(p.id));
@@ -1343,10 +1349,30 @@ async function confirmarImportarProductos() {
       catalogo_id: STATE.catalogoActual.id, auth_user_id: STATE.userId, producto_id: p.id,
       nombre: p.nombre, precio: p.precio, categoria: p.categoria, descripcion: p.descripcion,
     }));
-    const { error } = await sb.from('catalogo_productos').insert(filas);
+    const { data: insertados, error } = await sb.from('catalogo_productos').insert(filas).select('id, producto_id');
     if (error) throw error;
+    // La foto del inventario pasa al catálogo (se reutiliza el mismo archivo, no se copia).
+    // storage_path lleva el prefijo "inventario:" para que borrar la foto en el catálogo
+    // NUNCA borre el archivo del inventario (ver esFotoPropiaCatalogo).
+    let sinFotoCopiada = 0;
+    try {
+      const fotos = (insertados || []).map(ins => {
+        const orig = seleccionados.find(p => p.id === ins.producto_id);
+        const url = orig && orig.imagen_url;
+        const marca = '/inventario_fotos/';
+        if (!url || !/^https?:\/\//.test(url) || url.indexOf(marca) === -1) return null;
+        const ruta = url.slice(url.indexOf(marca) + marca.length).split('?')[0];
+        return { catalogo_producto_id: ins.id, auth_user_id: STATE.userId, storage_path: 'inventario:' + ruta, url, orden: 0, es_principal: true };
+      }).filter(Boolean);
+      if (fotos.length) {
+        const { error: errFotos } = await sb.from('catalogo_producto_fotos').insert(fotos);
+        if (errFotos) { sinFotoCopiada = fotos.length; console.warn('No se pudieron pasar las fotos del inventario:', errFotos); }
+      }
+    } catch (eFotos) { console.warn('No se pudieron pasar las fotos del inventario:', eFotos); }
     closeModal('modal-importar-productos');
-    showToast(`✅ ${seleccionados.length} producto(s) agregado(s)`);
+    showToast(sinFotoCopiada
+      ? `✅ ${seleccionados.length} producto(s) agregado(s) — algunas fotos no se pudieron traer, súbelas con "Editar"`
+      : `✅ ${seleccionados.length} producto(s) agregado(s)`);
     await cargarTabProductos();
   } catch (e) {
     showToast('No se pudieron agregar todos — revisa el límite de tu plan', 'error');
