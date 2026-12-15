@@ -439,7 +439,7 @@
           <div class="pl-ctl">
             ${fijo ? `<span style="font-size:12.5px;color:var(--text-muted)">${fmtQ(it.cantidad)} × ${fmtM(it.precio)}</span>` : `
             <div class="pos-step"><button type="button" data-acc="menos" aria-label="Quitar uno">−</button><input type="number" inputmode="${frac ? 'decimal' : 'numeric'}" step="${frac ? 'any' : 1}" min="${frac ? 0.001 : 1}" value="${it.cantidad}" data-acc="cant" aria-label="Cantidad"><button type="button" data-acc="mas" aria-label="Agregar uno">+</button></div>
-            ${editando ? `<input class="pl-pre-in" type="number" inputmode="decimal" step="0.01" min="0" value="${it.precio}" data-acc="precio" aria-label="Precio de esta venta">`
+            ${editando ? `<input class="pl-pre-in" type="number" inputmode="decimal" step="0.01" min="0" value="${typeof montoAVista === 'function' ? montoAVista(it.precio) : it.precio}" data-acc="precio" aria-label="Precio de esta venta">`
                        : `<button type="button" class="pl-pre" data-acc="editar" title="Cambiar el precio solo para esta venta">× ${fmtM(it.precio)}</button>`}`}
             <button type="button" class="pl-del" data-acc="quitar" aria-label="Quitar del ticket" title="Quitar">🗑</button>
           </div></div>`;

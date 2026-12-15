@@ -151,6 +151,32 @@ function sym() { return monedaParaMostrar(S.moneda); }
 // siempre exacto a los centavos, ni más ni menos.
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 
+// Montos que el usuario ESCRIBE en el carrito (precio, costo, descuento):
+// si tiene activa la moneda de visualización (ej. cuenta en USD vista en C$),
+// el campo muestra y recibe esa moneda, y aquí se pasa a la moneda oficial
+// antes de guardarse. Sin vista activa, todo queda exactamente igual que antes.
+function _monVisActiva() {
+  try {
+    const vis = monedaVisualizacionActiva(), tasa = tasaVisualizacionActiva(), of = S.moneda || 'NIO';
+    if (!vis || !tasa || vis === of) return null;
+    if (!((of === 'USD' && vis === 'NIO') || (of === 'NIO' && vis === 'USD'))) return null;
+    return { vis, of, tasa };
+  } catch (_) { return null; }
+}
+function montoAVista(n) {                 // oficial -> lo que se muestra en el campo
+  const m = _monVisActiva(); if (!m) return n;
+  return round2(convertirParaMostrar(Number(n) || 0, S.moneda));
+}
+function montoDesdeVista(n) {             // lo que escribió el usuario -> oficial
+  const m = _monVisActiva(); const v = Number(n) || 0; if (!m) return v;
+  return round2(m.of === 'USD' ? v / m.tasa : v * m.tasa);
+}
+function avisoMontoOficial(n) {           // pista pequeña: cuánto se guarda en la moneda oficial
+  const m = _monVisActiva(); if (!m) return '';
+  const s = m.of === 'USD' ? '$' : 'C$';
+  return `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px" title="Tu moneda oficial es ${m.of}; escribes en ${m.vis} y se convierte con tu tasa ${m.tasa}">Se guarda: ${s}${(Number(n)||0).toLocaleString('es-NI',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>`;
+}
+
 function fmt(n) {
   const v = convertirParaMostrar(parseFloat(n || 0), S.moneda);
   return `${sym()} ${v.toLocaleString('es-NI', { minimumFractionDigits:2, maximumFractionDigits:2 })}`;
@@ -4602,7 +4628,7 @@ function cambiarDescuento(productoId, val) {
   const item = S.carrito.find(c => c.id===productoId);
   if (!item) return;
   item.descuentoModo = 'monto'; // escribir el monto directo siempre vuelve a modo monto
-  item.descuento = parseFloat(val) || 0;
+  item.descuento = montoDesdeVista(parseFloat(val) || 0);
   recalcItem(item);
   renderCarrito(item.tipo);
 }
@@ -4644,7 +4670,7 @@ function cambiarPrecioManual(productoId, val) {
   if (!item) return;
   const n = parseFloat(val);
   if (isNaN(n) || n < 0) { renderCarrito(item.tipo); return; }
-  item.precio = round2(n);
+  item.precio = round2(montoDesdeVista(n));
   item.precioEditado = true; // se usa solo para mostrar el aviso visual en el carrito
   recalcItem(item);
   renderCarrito(item.tipo);
@@ -4655,7 +4681,7 @@ function cambiarCostoManual(productoId, val) {
   if (!item) return;
   const n = parseFloat(val);
   if (isNaN(n) || n < 0) { renderCarrito(item.tipo); return; }
-  item.costo = round2(n);
+  item.costo = round2(montoDesdeVista(n));
   recalcItem(item);
   renderCarrito(item.tipo);
 }
@@ -4759,17 +4785,18 @@ function renderCarrito(tipo) {
       </td>
       <td>
         <div style="display:flex;align-items:center;gap:4px">
-          <input type="number" class="cart-desc-input" value="${item.precio}"
-            min="0" step="0.01" title="Ajustar el precio solo para esta venta — no cambia el precio guardado en Productos/Servicios"
+          <input type="number" class="cart-desc-input" value="${montoAVista(item.precio)}"
+            min="0" step="0.01" title="Ajustar el precio solo para esta venta (en ${sym()}) — no cambia el precio guardado en Productos/Servicios"
             onchange="cambiarPrecioManual('${item.id}',this.value)"
-            style="font-family:var(--font-mono);font-weight:600;width:90px"/>
+            style="font-family:var(--font-mono);font-weight:600;width:${_monVisActiva() ? 104 : 90}px"/>
           <button type="button" onclick="alternarRegalia('${item.id}')"
             title="${item.esRegalia ? 'Quitar regalía (restaura el precio anterior)' : 'Marcar como regalía (precio C$0, se sigue descontando del inventario)'}"
             style="flex-shrink:0;width:26px;height:26px;border-radius:6px;border:1px solid ${item.esRegalia ? '#d6336c' : 'var(--border)'};background:${item.esRegalia ? '#d6336c22' : 'var(--bg-hover,#f0f0f5)'};cursor:pointer;font-size:13px">🎀</button>
         </div>
+        ${avisoMontoOficial(item.precio)}
       </td>
       <td class="col-costo-venta" style="display:none">
-        <input type="number" class="cart-desc-input" value="${item.costo||0}"
+        <input type="number" class="cart-desc-input" value="${montoAVista(item.costo||0)}"
           min="0" step="0.01" title="Ajustar el costo solo para esta venta — no cambia el costo guardado en Productos/Servicios"
           onchange="cambiarCostoManual('${item.id}',this.value)"
           style="font-family:var(--font-mono);font-weight:600;width:90px"/>
@@ -4784,7 +4811,7 @@ function renderCarrito(tipo) {
               min="0" max="100" step="0.1" placeholder="0%" title="Porcentaje de descuento sobre esta línea"
               onchange="cambiarDescuentoPorcentaje('${item.id}',this.value)" style="width:70px"/>
           ` : `
-            <input type="number" class="cart-desc-input" value="${item.descuento}"
+            <input type="number" class="cart-desc-input" value="${montoAVista(item.descuento)}"
               min="0" step="0.01" placeholder="0.00" title="Monto de descuento sobre esta línea"
               onchange="cambiarDescuento('${item.id}',this.value)" style="width:70px"/>
           `}
@@ -7961,7 +7988,7 @@ function cambiarPrecioVR(id, val) {
   if (!item) return;
   const n = parseFloat(val);
   if (isNaN(n) || n < 0) { renderCarritoVentaRapida(); return; }
-  item.precio = round2(n);
+  item.precio = round2(montoDesdeVista(n));
   item.precioEditado = true;
   renderCarritoVentaRapida();
 }
@@ -8020,10 +8047,11 @@ function renderCarritoVentaRapida() {
             ${pedidaDe(item) ? `<div style="font-size:10.5px;color:var(--accent);margin-top:3px">✔ ${fmtCant(pedidaDe(item).p)} ${esc(abrevUnidad(pedidaDe(item).u))} = ${window.N360Cant ? window.N360Cant.bonito(item.cantidad) : item.cantidad}</div>` : ''}` : ''}
         </td>
         <td>
-          <input type="number" min="0" step="0.01" value="${item.precio}"
-            title="Ajustar el precio solo para esta venta"
+          <input type="number" min="0" step="0.01" value="${montoAVista(item.precio)}"
+            title="Ajustar el precio solo para esta venta (en ${sym()})"
             style="width:78px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--text-primary);font-family:var(--font-mono)"
             onchange="cambiarPrecioVR('${item.id}', this.value)"/>
+          ${avisoMontoOficial(item.precio)}
         </td>
         <td style="font-weight:700">${fmt(round2(item.cantidad*item.precio))}</td>
         <td>
