@@ -2074,14 +2074,36 @@ async function fetchCreditosReporte() {
    muestra en pantalla y se usa para exportar (individual y en el
    Reporte General).
    ------------------------------------------------------------ */
+
+// Detalle por factura del estado de cuenta: cantidad, producto, fecha de entrega, total por factura y gran total.
+function filasDetalleFacturas(numeros) {
+  const prods = R.cache.creditosProductos || new Map();
+  const fact = R.cache.creditosFactura || new Map();
+  const fechaC = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.slice(8, 10) + '/' + iso.slice(5, 10).slice(0, 2) + '/' + iso.slice(0, 4) : '';
+  const filas = [], totales = new Set(); let gran = 0, hay = false;
+  numeros.filter(nc => prods.has(nc)).sort().forEach(nc => {
+    const f = fact.get(nc) || {}, lin = prods.get(nc); hay = true;
+    let suma = 0;
+    lin.forEach(d => {
+      const sub = Number(d.subtotal != null ? d.subtotal : Number(d.cantidad || 0) * Number(d.precio || 0));
+      suma += sub;
+      filas.push([nc, fechaC(f.fecha), Number(d.cantidad || 0), d.producto_nombre || '—', Number(d.precio || 0), sub]);
+    });
+    const tot = f.total > 0 ? f.total : suma; gran += tot;
+    filas.push([nc, '', '', 'Total ' + nc, '', tot]); totales.add(filas.length - 1);
+  });
+  if (hay) { filas.push(['', '', '', 'GRAN TOTAL', '', gran]); totales.add(filas.length - 1); }
+  return { filas, totales, gran, hay };
+}
+
 async function fetchCreditosHistorialPagos() {
-  const creditos = await leerTodo(() => sb.from('creditos').select('id,numero_credito,tipo,cliente_id,num_cuotas,venta_id')
+  const creditos = await leerTodo(() => sb.from('creditos').select('id,numero_credito,tipo,cliente_id,num_cuotas,venta_id,fecha_inicio,total_financiado')
     .eq('auth_user_id', R.userId)
     .gte('fecha_inicio', getDateRange().from)
     .lte('fecha_inicio', getDateRange().to).order('id'), 'créditos');
 
   const lista = creditos || [];
-  if (!lista.length) { R.cache.creditosProductos = new Map(); return []; }
+  if (!lista.length) { R.cache.creditosProductos = new Map(); R.cache.creditosFactura = new Map(); return []; }
 
   const creditoMap = new Map(lista.map(c => [c.id, c]));
   const ids = lista.map(c => c.id);
@@ -2094,7 +2116,7 @@ async function fetchCreditosHistorialPagos() {
   const ventaIds = lista.map(c => c.venta_id).filter(Boolean);
   const productosPorCredito = new Map();
   if (ventaIds.length) {
-    const detalles = await leerPorIds(ventaIds, ch => sb.from('venta_detalles').select('id,venta_id,producto_nombre,cantidad').in('venta_id', ch).order('id'), 'productos de créditos');
+    const detalles = await leerPorIds(ventaIds, ch => sb.from('venta_detalles').select('id,venta_id,producto_nombre,cantidad,precio,subtotal').in('venta_id', ch).order('id'), 'productos de créditos');
     const porVenta = new Map();
     (detalles||[]).forEach(d => {
       if (!porVenta.has(d.venta_id)) porVenta.set(d.venta_id, []);
@@ -2105,6 +2127,8 @@ async function fetchCreditosHistorialPagos() {
     });
   }
   R.cache.creditosProductos = productosPorCredito;
+  // Fecha de entrega (fecha del crédito) y total de cada factura, para el detalle por producto del estado de cuenta.
+  R.cache.creditosFactura = new Map(lista.map(c => [c.numero_credito, { fecha: String(c.fecha_inicio || '').slice(0, 10), total: Number(c.total_financiado || 0) }]));
 
   const cuotas = await leerPorIds(ids, ch => sb.from('creditos_cuotas')
     .select('id,credito_id,numero,fecha_vencimiento,monto_total,monto_pagado,saldo,estado,updated_at')
@@ -3810,16 +3834,16 @@ async function exportarPDF(tipo, clienteId, clienteNombre) {
     // Productos financiados por cada crédito incluido en este reporte
     // — antes solo se veía el monto, nunca qué se compró al crédito.
     const numerosCreditoEnReporte = [...new Set(filasCliente.map(f => f.numero_credito))];
-    const filasProductos = numerosCreditoEnReporte
-      .filter(nc => (R.cache.creditosProductos||new Map()).has(nc))
-      .map(nc => [nc, R.cache.creditosProductos.get(nc).map(d => `${d.producto_nombre} x${Number(d.cantidad)}`).join(', ')]);
-    if (filasProductos.length) {
+    const det = filasDetalleFacturas(numerosCreditoEnReporte);
+    if (det.hay) {
       doc.setFontSize(10); doc.setTextColor(60,60,60); doc.setFont(undefined,'bold');
-      doc.text('Productos financiados', 10, startY);
+      doc.text('Detalle de productos por factura', 10, startY);
       startY += 5;
-      doc.autoTable({ startY, head:[['Crédito','Productos']], body:filasProductos, theme:'grid',
+      const bodyDet = det.filas.map(r => r.map((v, i) => (i === 4 || i === 5) && v !== '' ? fmt(v) : (i === 2 && v !== '' ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : v)));
+      doc.autoTable({ startY, head:[['Crédito','Fecha de entrega','Cantidad','Producto','Precio','Subtotal']], body:bodyDet, theme:'grid',
         headStyles:{fillColor:[108,99,255]}, margin:{left:10,right:10}, styles:{fontSize:7.5, cellWidth:'wrap'},
-        columnStyles:{0:{cellWidth:25}} });
+        columnStyles:{0:{cellWidth:22}, 1:{cellWidth:26}, 2:{cellWidth:18, halign:'right'}, 4:{halign:'right'}, 5:{halign:'right'}},
+        didParseCell: (d) => { if (d.section === 'body' && det.totales.has(d.row.index)) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [238, 238, 250]; } } });
       startY = doc.lastAutoTable.finalY + 8;
     }
 
@@ -4190,11 +4214,9 @@ function hojaCreditosXLSX(wb, clienteId, clienteNombre) {
   // Hoja aparte con los productos financiados de cada crédito incluido
   // — antes solo se veía el monto, nunca qué se compró al crédito.
   const numerosCreditoEnReporte = [...new Set(filasCliente.map(f => f.numero_credito))];
-  const filasProductos = numerosCreditoEnReporte
-    .filter(nc => (R.cache.creditosProductos||new Map()).has(nc))
-    .map(nc => [nc, R.cache.creditosProductos.get(nc).map(d => `${d.producto_nombre} x${Number(d.cantidad)}`).join(', ')]);
-  if (filasProductos.length) {
-    appendSheetXLSX(wb, 'Productos financiados', ['Crédito','Productos'], filasProductos, [null, null]);
+  const detX = filasDetalleFacturas(numerosCreditoEnReporte);
+  if (detX.hay) {
+    appendSheetXLSX(wb, 'Productos financiados', ['Crédito','Fecha de entrega','Cantidad','Producto','Precio','Subtotal'], detX.filas, [null, null, '#,##0.##', null, '#,##0.00', '#,##0.00']);
   }
 }
 

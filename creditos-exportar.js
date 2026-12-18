@@ -44,7 +44,7 @@
     var out = [];
     for (var d = 0; d < 10000000; d += PAGINA) {
       var r = await sb().from('creditos')
-        .select('id,numero_credito,cliente_id,tipo,estado,modalidad_pago,fecha_inicio,created_at,total_financiado,saldo_pendiente')
+        .select('id,numero_credito,cliente_id,tipo,estado,modalidad_pago,fecha_inicio,created_at,total_financiado,saldo_pendiente,venta_id')
         .eq('auth_user_id', uid()).gt('saldo_pendiente', 0.01).neq('estado', 'cancelado')
         .order('created_at', { ascending: false }).order('id').range(d, d + PAGINA - 1);
       if (r.error) throw r.error;
@@ -89,6 +89,26 @@
     } catch (e) { console.warn('exportar cartera: proformas', e); }
     return m;
   }
+  async function leerLineas(creditos) {
+    // Productos de cada factura (se leen de la venta que originó el crédito). Si falla, el resto de la cartera sale igual.
+    var m = {};
+    try {
+      var porVenta = {};
+      var ids = creditos.map(function (c) { return c.venta_id; }).filter(Boolean);
+      for (var ch of lotes(ids, LOTE)) {
+        var r = await sb().from('venta_detalles').select('id,venta_id,producto_nombre,cantidad,precio,subtotal').in('venta_id', ch).order('id');
+        if (r.error) throw r.error;
+        (r.data || []).forEach(function (d) { (porVenta[d.venta_id] = porVenta[d.venta_id] || []).push(d); });
+      }
+      creditos.forEach(function (c) {
+        if (c.venta_id && porVenta[c.venta_id]) m[c.id] = porVenta[c.venta_id].map(function (d) {
+          var cant = num(d.cantidad), pr = r2(cv(d.precio));
+          return { cantidad: cant, producto: d.producto_nombre || '—', precio: pr, subtotal: d.subtotal != null ? r2(cv(d.subtotal)) : r2(cant * pr) };
+        });
+      });
+    } catch (e) { console.warn('exportar cartera: productos', e); }
+    return m;
+  }
   function nombreCliente(c) { return c ? ((c.nombre || '') + ' ' + (c.apellido || '')).trim() || 'Sin nombre' : 'Sin cliente'; }
 
   /* ---------------- armado de la cartera ---------------- */
@@ -123,7 +143,7 @@
         proximo: fechas[0] || '', ultimo: fechas[fechas.length - 1] || '',
         cuotasPend: cuotas.length, cuotas: cuotas, vencidoMonto: vencidoMonto, atraso: atraso,
         vencido: vencido, estado: vencido ? 'Vencido' : (c.estado === 'en_proceso' ? 'En proceso' : 'Al día'),
-        sinCuotas: sinCuotas,
+        sinCuotas: sinCuotas, lineas: (ST.lineas && ST.lineas[c.id]) || [],
       });
     });
     // filtros por estado / tipo / cliente
@@ -230,7 +250,7 @@
         columnas.forEach(function (c, i) {
           var v = f[c.k]; var cel = row.getCell(i + 1);
           cel.value = c.fecha ? fechaExcel(v) : (v === '' || v === undefined ? null : v);
-          cel.font = { name: 'Arial', size: 10, color: { argb: (c.rojo && f[c.rojo]) ? 'FFC0392B' : 'FF1A1A2E' }, bold: !!(c.rojo && f[c.rojo]) };
+          cel.font = { name: 'Arial', size: 10, color: { argb: (c.rojo && f[c.rojo]) ? 'FFC0392B' : 'FF1A1A2E' }, bold: !!(c.rojo && f[c.rojo]) || !!f.tot };
           cel.border = bordes;
           if (c.num) { cel.numFmt = c.din ? FMT_DIN : (c.dec ? '#,##0.00' : '#,##0'); cel.alignment = { horizontal: 'right' }; }
           else if (c.fecha) { cel.numFmt = FMT_FEC; cel.alignment = { horizontal: 'right' }; }
@@ -298,6 +318,27 @@
       { k: 'monto', t: 'Monto de la cuota', w: 18, num: true, din: true }, { k: 'pagado', t: 'Abonado', w: 18, num: true, din: true }, { k: 'saldo', t: 'Saldo de la cuota', w: 18, num: true, din: true },
       { k: 'atraso', t: 'Días de atraso', w: 10, num: true }, { k: 'estado', t: 'Estado', w: 20, rojo: 'esVencido' },
     ], cu, ['monto', 'pagado', 'saldo']);
+    // Hoja 4: productos por factura (cantidad, producto, fecha de entrega, total por factura y gran total)
+    var pf = [], hayPF = false;
+    cart.clientes.forEach(function (g) {
+      var conLineas = g.creditos.filter(function (c) { return c.lineas && c.lineas.length; });
+      conLineas.forEach(function (c) {
+        hayPF = true;
+        c.lineas.forEach(function (l) { pf.push({ cliente: g.nombre, numero: c.numero, fecha: c.fecha, cantidad: l.cantidad, producto: l.producto, precio: l.precio, subtotal: l.subtotal, tot: false }); });
+        pf.push({ cliente: g.nombre, numero: c.numero, fecha: '', cantidad: '', producto: 'Total ' + c.numero, precio: '', subtotal: c.total, tot: true });
+      });
+      if (conLineas.length) pf.push({ cliente: g.nombre, numero: '', fecha: '', cantidad: '', producto: 'GRAN TOTAL ' + g.nombre, precio: '', subtotal: g.total, tot: true });
+    });
+    if (hayPF) {
+      var ws4 = wb.addWorksheet('Productos por factura');
+      encabezadoHoja(ws4, 'Detalle de productos por factura', 7);
+      tabla(ws4, 5, [
+        { k: 'cliente', t: 'Cliente', w: 30 }, { k: 'numero', t: 'N° crédito', w: 16 }, { k: 'fecha', t: 'Fecha de entrega', w: 14, fecha: true },
+        { k: 'cantidad', t: 'Cantidad', w: 11, num: true, dec: true }, { k: 'producto', t: 'Producto', w: 38 },
+        { k: 'precio', t: 'Precio', w: 15, num: true, din: true }, { k: 'subtotal', t: 'Subtotal / Total', w: 17, num: true, din: true },
+      ], pf, []);
+      try { ws4.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }; } catch (e) {}
+    }
     var nota = ws3.getRow(cu.length + 8);
     nota.getCell(1).value = 'Nota: el saldo de cada crédito es el que muestra la pantalla de Créditos. En créditos antiguos sin cuotas registradas se muestra el saldo completo del crédito.';
     nota.getCell(1).font = { name: 'Arial', size: 8.5, italic: true, color: { argb: 'FF777788' } };
@@ -414,6 +455,34 @@
           didParseCell: function (h) {
             if (h.section === 'head' && (h.column.index === 3 || h.column.index === 4)) h.cell.styles.halign = 'right';
             if (h.section === 'body' && h.column.index === 5 && /^Vencida/.test(String(h.cell.raw))) { h.cell.styles.textColor = [192, 57, 43]; h.cell.styles.fontStyle = 'bold'; }
+          },
+        });
+        y = doc.lastAutoTable.finalY;
+      }
+      // detalle de productos por factura: cantidad, producto, fecha de entrega, total por factura y gran total
+      var detP = [], negritas = {};
+      g.creditos.forEach(function (c) {
+        if (!c.lineas || !c.lineas.length) return;
+        c.lineas.forEach(function (l) { detP.push([c.numero, fechaCorta(c.fecha), miles(l.cantidad).replace(/\.00$/, ''), l.producto, din(l.precio), din(l.subtotal)]); });
+        detP.push(['', '', '', 'Total ' + c.numero, '', din(c.total)]); negritas[detP.length - 1] = true;
+      });
+      if (detP.length) {
+        detP.push(['', '', '', 'GRAN TOTAL', '', din(g.total)]); negritas[detP.length - 1] = true;
+        y += 3;
+        doc.setFont(undefined, 'bold'); doc.setFontSize(8.5); doc.setTextColor(60, 60, 80);
+        if (y > H - 40) { doc.addPage(); y = 16; }
+        doc.text('Detalle de productos por factura', M, y + 3);
+        doc.autoTable({
+          startY: y + 5, margin: { left: M, right: M, bottom: 16 },
+          head: [['Crédito', 'Fecha de entrega', 'Cantidad', 'Producto', 'Precio', 'Subtotal']], body: detP,
+          showHead: 'everyPage', theme: 'grid',
+          headStyles: { fillColor: [240, 240, 246], textColor: [60, 60, 80], fontSize: 8, lineColor: [225, 225, 232] },
+          styles: { fontSize: 8, cellPadding: 1.5, lineColor: [225, 225, 232] },
+          columnStyles: { 2: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+          didParseCell: function (h) {
+            if (h.section === 'head' && h.column.index >= 4) h.cell.styles.halign = 'right';
+            if (h.section === 'head' && h.column.index === 2) h.cell.styles.halign = 'right';
+            if (h.section === 'body' && negritas[h.row.index]) { h.cell.styles.fontStyle = 'bold'; h.cell.styles.fillColor = [247, 247, 251]; }
           },
         });
         y = doc.lastAutoTable.finalY;
@@ -549,6 +618,7 @@
       });
       var cuotas = await leerCuotas(cand.map(function (c) { return c.id; }));
       var prof = await leerProformas(cand);
+      ST.lineas = await leerLineas(cand);
       var cart = armarCartera(cand, cuotas, prof, op);
       if (!cart.clientes.length) { mostrarError(m, 'No hay créditos que cumplan esos filtros.'); return; }
       if (formato === 'excel') descargar(await construirExcel(cart, op), nombreArchivo('xlsx'));
