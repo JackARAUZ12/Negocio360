@@ -465,6 +465,8 @@ async function refreshAll() {
   Object.keys(R.cache).forEach(k => {
     R.cache[k] = Array.isArray(R.cache[k]) ? [] : {};
   });
+  R.fallaLectura = false;
+  _quitarAvisoReintentar();
   actualizarPeriodoInfo();
   await loadTab(R.tabActivo);
 }
@@ -629,9 +631,46 @@ const PAG_FILAS = 1000;   // filas por página (tope de la base de datos)
 const LOTE_IDS  = 80;     // identificadores por consulta (.in) para no pasarse del largo permitido
 let _avisoLecturaMs = 0;
 
+// Esperas entre reintentos de UNA página (en ms). Antes eran 0.7 s y 1.4 s:
+// un corte breve de internet o una sesión por renovar alcanzaba a romper el
+// reporte. Ahora se insiste ~30 s en esa misma página (sin empezar de cero).
+const ESPERAS_REINTENTO = [0, 1000, 2000, 3000, 5000, 8000, 12000];
+
+function _textoError(e) {
+  try {
+    if (!e) return 'sin detalle';
+    const partes = [e.status, e.code, e.message || e.msg, e.details, e.hint].filter(Boolean);
+    return partes.length ? partes.join(' | ') : JSON.stringify(e).slice(0, 400);
+  } catch (_) { return String(e); }
+}
+
+function _pareceSesion(e) {
+  const t = _textoError(e).toLowerCase();
+  return /jwt|token|401|403|unauthor|not authenticated|permission denied|pgrst301|pgrst303/.test(t);
+}
+
+async function _esperarInternet(maxMs) {
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) return;
+  await new Promise(res => {
+    const fin = () => { window.removeEventListener('online', fin); clearTimeout(t); res(); };
+    const t = setTimeout(fin, maxMs);
+    window.addEventListener('online', fin);
+  });
+}
+
 function avisarLecturaIncompleta(etiqueta, e) {
   R.fallaLectura = true;
   console.error('Reportes — lectura incompleta:', etiqueta, e);
+  // Se guarda el motivo técnico para soporte (antes solo quedaba el mensaje).
+  try {
+    sb.rpc('reportar_error_cliente', {
+      p_pagina: 'reportes.html', p_tipo: 'lectura',
+      p_mensaje: 'Lectura incompleta (' + etiqueta + ')',
+      p_detalle: (_textoError(e) + ' | enLinea=' + (navigator.onLine !== false)).slice(0, 2000),
+      p_ua: (navigator.userAgent || '').slice(0, 300), p_version: '20261218b',
+    }).then(() => {}, () => {});
+  } catch (_) {}
+  mostrarAvisoReintentar(etiqueta);
   const ahora = Date.now();
   if (ahora - _avisoLecturaMs > 4000) {
     _avisoLecturaMs = ahora;
@@ -639,13 +678,52 @@ function avisarLecturaIncompleta(etiqueta, e) {
   }
 }
 
+// Franja fija con botón "Reintentar": no deja pasar por completo un reporte a medias.
+function mostrarAvisoReintentar(etiqueta) {
+  try {
+    let el = document.getElementById('aviso-lectura-incompleta');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'aviso-lectura-incompleta';
+      el.setAttribute('role', 'alert');
+      el.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;max-width:min(560px,calc(100vw - 32px));' +
+        'background:var(--bg-card,#fff);color:var(--text-primary,#111);border:1px solid #ef4444;border-left:5px solid #ef4444;border-radius:12px;' +
+        'box-shadow:0 10px 30px rgba(0,0,0,.18);padding:12px 14px;display:flex;gap:12px;align-items:center;font-size:13px';
+      el.innerHTML = '<div style="flex:1;line-height:1.4"><b>Este reporte puede estar incompleto.</b><br>' +
+        '<span id="aviso-lectura-texto" style="color:var(--text-secondary,#555)"></span></div>' +
+        '<button type="button" id="aviso-lectura-btn" style="flex-shrink:0;background:#ef4444;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer">Reintentar</button>';
+      document.body.appendChild(el);
+      el.querySelector('#aviso-lectura-btn').addEventListener('click', async () => {
+        const btn = el.querySelector('#aviso-lectura-btn');
+        btn.disabled = true; btn.textContent = 'Cargando…';
+        el.remove();
+        R.fallaLectura = false;
+        try { await refreshAll(); } catch (err) { console.error(err); }
+      });
+    }
+    const t = el.querySelector('#aviso-lectura-texto');
+    if (t) t.textContent = 'No se pudo descargar todo (' + etiqueta + '). Toca "Reintentar" para cargarlo completo.';
+  } catch (_) {}
+}
+
+function _quitarAvisoReintentar() {
+  try { const el = document.getElementById('aviso-lectura-incompleta'); if (el) el.remove(); } catch (_) {}
+}
+
 // construir: función que devuelve una consulta NUEVA cada vez (debe terminar con un orden estable que incluya 'id').
 async function leerTodo(construir, etiqueta) {
   const todo = [];
   for (let desde = 0; desde < 5000000; desde += PAG_FILAS) {
     let filas = null, ultimo = null;
-    for (let intento = 0; intento < 3; intento++) {
-      if (intento) await new Promise(r => setTimeout(r, intento * 700));
+    for (let intento = 0; intento < ESPERAS_REINTENTO.length; intento++) {
+      if (intento) {
+        await _esperarInternet(15000);
+        await new Promise(r => setTimeout(r, ESPERAS_REINTENTO[intento]));
+        // Si la sesión venció a media descarga, se renueva antes de volver a pedir.
+        if (_pareceSesion(ultimo) || intento >= 2) {
+          try { if (sb.auth && sb.auth.refreshSession) await sb.auth.refreshSession(); } catch (_) {}
+        }
+      }
       try {
         const x = await construir().range(desde, desde + PAG_FILAS - 1);
         if (!x.error) { filas = x.data || []; ultimo = null; break; }
