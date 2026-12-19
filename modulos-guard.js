@@ -710,7 +710,7 @@
   // Solo esconde enlaces del menú (no bloquea ninguna página ni toca datos); se apaga desde el mismo panel.
   const AGUA_REEMPLAZA = new Set(['ventas.html', 'productos.html', 'clientes.html', 'creditos.html', 'proformas.html', 'cotizaciones.html',
     'catalogo360.html', 'codigos-barras.html', 'consulta-inventario.html', 'delivery.html', 'rutas.html',
-    'calculadora-precio.html', 'etiquetas-precio.html', 'produccion.html']);
+    'calculadora-precio.html', 'etiquetas-precio.html', 'produccion.html', 'kardex.html']);
   function menuSoloAgua() {
     const nav = document.querySelector('.sidebar-nav'); if (!nav) return;
     nav.querySelectorAll('[onclick*="navigate("], a[href$=".html"], a[href*=".html?"]').forEach(el => {
@@ -782,6 +782,7 @@
     inyectarModulosSecundariosEnSidebar(cfg);
     try { inyectarCalculadoraEnSidebar(cfg); } catch (e) { console.warn('modulos-guard calculadora:', e); }
     try { inyectarCalculadoraEnSidebar(cfg, 'etiquetas-precio.html', 'calculadora-precio.html'); } catch (e) { console.warn('modulos-guard etiquetas:', e); }
+    try { inyectarCalculadoraEnSidebar(cfg, 'kardex.html', 'productos.html'); } catch (e) { console.warn('modulos-guard kardex:', e); }
     asegurarChatEnSidebar();
     try { asegurarTutorialesEnSidebar(); } catch (e) { console.warn("modulos-guard tutoriales:", e); }
     try { if (cfg._aguaMenuExclusivo) menuSoloAgua(); } catch (e) { console.warn('modulos-guard menu agua:', e); }

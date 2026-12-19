@@ -73,6 +73,10 @@
                                desc: 'Crear, administrar e imprimir códigos de barras (Code 128), de forma independiente.' },
     'sucursales.html':       { key: 'sucursales',        label: 'Sucursales',          icon: '🏬', obligatorio: false,
                                desc: 'Entrar a las sucursales permitidas. Crear, configurar y eliminar sigue siendo exclusivo de la Central.' },
+    // Kardex (19-dic-2026): activo para TODA cuenta (se puede apagar en "Editar módulos"), con permiso propio por usuario.
+    // Solo consulta: no cambia existencias ni ningún dato. En el menú va justo debajo de Productos (modulos-guard.js).
+    'kardex.html':             { key: 'kardex',             label: 'Kardex',              icon: '📒', obligatorio: false,
+                               desc: 'Historial de entradas y salidas de cada producto (ventas, compras, devoluciones, traslados, producción y ajustes) con el saldo después de cada movimiento. Solo consulta.' },
     'consulta-inventario.html': { key: 'consulta_inventario', label: 'Consulta/Inventario', icon: '🔎', obligatorio: false,
                                desc: 'Busca cualquier producto o servicio (por nombre/SKU o escaneando su código) y ve cómo está repartido entre todas tus sucursales y bodegas.' },
     'rutas.html':              { key: 'rutas',              label: 'Rutas',               icon: '🗺️', obligatorio: false,

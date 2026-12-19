@@ -105,3 +105,34 @@ El saldo reconstruido se compara con `productos.stock_actual`. Si no cuadra
 - (Opcional, solo si es seguro) que en adelante cada venta y compra también
   deje su movimiento en `movimientos_inventario`; requiere no duplicar en el
   Kardex. Documentar y decidir con pruebas.
+
+## Reglas de fuentes y deduplicación (verificadas el 2026-12-19, Fase 1)
+Implementadas en `kardex_fuentes(p_uid, p_producto)` (supabase/migraciones/20261219_kardex_fase1.sql).
+Todo se lee de la MISMA cuenta (`auth_user_id`) del producto.
+
+| Fuente | Qué se toma | Cuándo (orden) | Regla anti-doble conteo |
+|---|---|---|---|
+| Ventas | `venta_detalles` con `tipo_item='producto'` × `presentacion_factor` (si > 0) | `ventas.created_at` | Solo líneas de la misma cuenta: en Stock Compartido la línea de la cuenta que vende apunta al producto de la OTRA cuenta, así que nunca se cuenta en la que vende; en la dueña cuenta su movimiento `venta_stock_compartido`. |
+| Combos | `combo_items.cantidad × cantidad vendida` (líneas con `combo_id` y sin `producto_id`) | igual | — |
+| Promociones | `componentes_promo` de la línea | igual | Si la línea tiene `venta_receta_consumos`, se usan esos (no los dos). |
+| Preparados al vender (recetas) | `venta_receta_consumos` (ingredientes) | igual | La línea del plato NO descuenta (el sistema no le baja existencia). |
+| Vendido sin existencia | `venta_stock_faltante` → entrada compensatoria | igual | Es la parte que el sistema no pudo descontar (deja en 0). Ventas sin ese registro (antes del 03-dic-2026 u otras vías) que llevan el saldo bajo 0 se compensan solas con "Se vendió más de lo que había" (así se comporta el sistema). |
+| Venta anulada | Reverso de lo anterior − faltante + consumos devueltos | `anulada_en` (o `updated_at`) | Si existe un movimiento `anulacion_venta` que nombra esa venta (V-xxxx, depuraciones manuales), se usa el movimiento y NO el reverso calculado. |
+| Compras | `detalle_compras.cantidad` (ya en unidad de venta) | `detalle_compras.created_at` | Punto de control: `stock_antes`. |
+| Compra anulada | −suma de sus líneas | `anulada_en` | Si existe movimiento `anulacion_compra` (C-xxxx) se usa el movimiento. |
+| Producción | `orden_produccion_consumos` (salida, con `stock_antes`) y `ordenes_produccion` completadas (entrada del terminado; despiece: `orden_despiece_resultados` sin merma) | `created_at` / `fecha_completada` | — (producción no escribe en `movimientos_inventario`). |
+| Todo lo demás | `movimientos_inventario`: ajustes, conteos, mermas, traslados (ambos lados), lotes, devoluciones, stock compartido, inventario inicial… Cantidad = `stock_despues − stock_antes` | `created_at` | Se EXCLUYE `razon='venta'` (son reactivaciones manuales de ventas que ya cuentan por `venta_detalles`). `nuevo_lote`/`ingreso_lote` vienen de Productos (no de Compras), no se repiten. Las devoluciones de venta solo dejan su movimiento `devolucion`. |
+
+Reservas de proformas (`producto_reservas`) NO mueven existencia: no entran.
+
+### Saldo y puntos de control (honestidad)
+- **Existencia inicial**: se calcula hacia atrás desde el primer punto de control (o desde la existencia actual si no hay ninguno). Si ≠ 0, línea "Existencia inicial" (sin documento).
+- **Punto de control** (`stock_antes` de movimientos, compras y consumos de producción): si el saldo reconstruido no coincide, se muestra "Diferencia sin documento" por la diferencia, justo antes.
+- Al final (si el período llega a hoy) se compara con `productos.stock_actual`: lo que falte, otra "Diferencia sin documento". Por eso el saldo final del Kardex SIEMPRE es la existencia real.
+- Mismo instante: se ordena por fecha, tipo de fuente y cadena de `stock_antes` (entradas ascendente, salidas descendente).
+
+### Cuadre real de solo lectura (2026-12-19)
+- 1,500 productos reales con movimiento: **1,436 (95.7%) sin ninguna diferencia**; **98.8% cuadran exacto con la existencia actual** sin la línea final de diferencia.
+- Las diferencias restantes son de datos antiguos: compras de ago–oct 2026 que guardaban la existencia "antes" tomada de la pantalla (podía estar desactualizada), ediciones de producto antiguas con el mismo problema y depuraciones manuales del 17-oct. Desde nov-2026 los puntos de control de compras casi no fallan (1 en dic).
+- Consistencia (300 productos, 4 períodos cada uno): saldo final = existencia real 100%; saldo inicial del mes = saldo final del mes anterior 100%; inicial + entradas − salidas = final 100%.
+- Rendimiento: producto más vendido del sistema (818 líneas de venta, 1,220 filas) todo el historial 0.2–0.7 s, un mes ~0.13 s; promedio 16 ms por producto; buscador 13 ms en la cuenta con más productos.
