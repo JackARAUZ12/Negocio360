@@ -136,3 +136,24 @@ Reservas de proformas (`producto_reservas`) NO mueven existencia: no entran.
 - Las diferencias restantes son de datos antiguos: compras de ago–oct 2026 que guardaban la existencia "antes" tomada de la pantalla (podía estar desactualizada), ediciones de producto antiguas con el mismo problema y depuraciones manuales del 17-oct. Desde nov-2026 los puntos de control de compras casi no fallan (1 en dic).
 - Consistencia (300 productos, 4 períodos cada uno): saldo final = existencia real 100%; saldo inicial del mes = saldo final del mes anterior 100%; inicial + entradas − salidas = final 100%.
 - Rendimiento: producto más vendido del sistema (818 líneas de venta, 1,220 filas) todo el historial 0.2–0.7 s, un mes ~0.13 s; promedio 16 ms por producto; buscador 13 ms en la cuenta con más productos.
+
+## Valuación — Fase 2 (verificada el 2026-12-19)
+Implementada en `kardex_calcular` (interna) y usada por `kardex_producto` y `kardex_general`
+(supabase/migraciones/20261219b_kardex_fase2.sql). Costo promedio ponderado (NIC 2), movimiento por movimiento:
+- **Entradas con costo propio**: compras al costo NETO por unidad (`subtotal ÷ cantidad`, con descuento y sin IVA;
+  regalía = 0) y producción al costo unitario de la orden. Nuevo promedio = (valor + cantidad × costo) ÷ existencia.
+- **Existencia inicial**: al costo de la primera compra/producción; si no hay, al costo del producto.
+- **Demás entradas** (devoluciones, traslados recibidos, ajustes, anulación de venta, diferencias): al costo promedio vigente.
+- **Salidas** (ventas, traslados, mermas, ajustes): al costo promedio. **Anulación de compra**: sale al costo de esa compra.
+- Valor final = valor inicial + valor de entradas − valor de salidas, exacto al centavo (al llegar a 0 el residuo de
+  redondeo sale con el movimiento).
+- El costo escrito en Productos NO se usa ni se cambia (solo como respaldo si no hay ningún costo); el Kardex muestra
+  "En Productos: C$ x" cuando difieren.
+
+**Prueba revertida (400 productos reales)**: valor fila a fila exacto 100%, ecuación del período 100%, períodos
+encadenados (valor inicial del mes = valor final del mes anterior) 100%, saldo final = existencia real 100%. El costo
+promedio calculado queda a menos de 2% del costo del sistema en el 84% de los productos.
+**Cuenta con más valor (535 productos)**: unidades idénticas a la existencia (126,625); valor −8.6% frente a
+"existencia × costo del sistema", casi todo por UN producto con compras a C$730 y a C$60.50 por unidad (error de unidad
+al registrar compras): el Kardex refleja los documentos tal cual.
+**Kardex general**: por páginas de 50 productos (≤ 1.4 s cada una); 965 productos en ~13 s con barra de avance.

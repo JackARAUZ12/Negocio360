@@ -27,10 +27,15 @@ function kardexSimulado(args) {
     if (i % 11 === 0) { saldo -= 2; filas.push({ f, t: 'mov:transferencia_sucursal', dt: 'movimiento', di: 'bbbbbbbb-0000-4000-8000-' + String(i).padStart(12, '0'), doc: 'TR-' + String(i).padStart(4, '0'), det: 'Traslado TR hacia Bodega', e: 0, s: 2, sal: saldo }); continue; }
     saldo -= 1.5; filas.push({ f, t: 'venta', dt: 'venta', di: 'cccccccc-0000-4000-8000-' + String(i).padStart(12, '0'), doc: 'V-' + String(i).padStart(6, '0'), det: i === 3 ? 'Cliente <b>negrita</b>' : 'Cliente ' + i, u: 'Luis', e: 0, s: 1.5, sal: saldo });
   }
+  let val = 50 * 80, cp = 80;
+  filas.forEach(f => { if (f.e) { const c = f.t === 'compra' ? 90 : cp; f.cu = c; f.ve = Math.round(f.e * c * 100) / 100; val += f.ve; cp = val / f.sal; } else { f.cu = cp; f.vs = Math.round(f.s * cp * 100) / 100; val -= f.vs; } f.cp = Math.round(cp * 10000) / 10000; f.val = Math.round(val * 100) / 100; });
   const ent = filas.reduce((a, f) => a + f.e, 0), sal = filas.reduce((a, f) => a + f.s, 0);
+  const vent = filas.reduce((a, f) => a + (f.ve || 0), 0), vsal = filas.reduce((a, f) => a + (f.vs || 0), 0);
   window.__LLAMADAS = (window.__LLAMADAS || []).concat([args]);
   return { producto: { id: args.p_producto, nombre: 'Aceite 1L ' + XSS, sku: 'ACE-1', codigo_barras: '7441000000017', categoria: 'Abarrotes', unidad: 'und', stock_actual: saldo, stock_minimo: 10, stock_maximo: 500, costo: 85.5, precio: 110, activo: true },
-    desde: args.p_desde, hasta: args.p_hasta, saldo_inicial: 50, saldo_final: saldo, entradas: ent, salidas: sal, por_tipo: {}, total_filas: filas.length, truncado: false, filas };
+    desde: args.p_desde, hasta: args.p_hasta, saldo_inicial: 50, saldo_final: saldo, entradas: ent, salidas: sal,
+    costo_inicial: 80, costo_final: cp, valor_inicial: 4000, valor_entradas: vent, valor_salidas: vsal, valor_final: Math.round(val * 100) / 100, diferencias: 1,
+    por_tipo: { venta: { c: -400, v: -32000 }, compra: { c: 684, v: 61560 }, 'mov:transferencia_sucursal': { c: -60, v: -5000 }, diferencia: { c: 3, v: 250 } }, total_filas: filas.length, truncado: false, filas };
 }
 const semilla = () => ({
   configuracion_empresa: [{ id: 'c', auth_user_id: UID, nombre_comercial: 'Pulpería La Prueba', moneda: 'NIO', pais: 'NI', onboarding_completado: true }],
@@ -45,6 +50,12 @@ const rpcInit = (suc) => {
         { id: '22222222-2222-4222-8222-222222222222', nombre: 'Arroz 1 lb', sku: 'ARR-1', codigo_barras: '7441000000024', categoria: 'Granos', unidad: 'lb', stock_actual: 7.25, activo: true }];
       return todos.filter(p => !t || p.nombre.toLowerCase().includes(t) || p.sku.toLowerCase() === t || p.codigo_barras === t); },
     kardex_producto: a => window.__KX(a),
+    kardex_general: a => { window.__GEN = (window.__GEN || []).concat([a]); const total = 130; const filas = [];
+      for (let i = a.p_desde_fila; i < Math.min(total, a.p_desde_fila + a.p_cantidad); i++) {
+        const vacio = i % 10 === 9;
+        filas.push({ id: '44444444-4444-4444-8444-' + String(i).padStart(12, '0'), nombre: (i === 0 ? '<b>Aaa</b> ' : 'Producto ') + String(i).padStart(3, '0'), sku: 'S' + i, categoria: i % 2 ? 'Granos' : 'Bebidas', unidad: 'und',
+          ini: vacio ? 0 : 10, ent: vacio ? 0 : 5, sal: vacio ? 0 : 3, fin: vacio ? 0 : 12, vini: vacio ? 0 : 100, vent: vacio ? 0 : 50, vsal: vacio ? 0 : 30, vfin: vacio ? 0 : 120, cp: vacio ? null : 10, dif: i === 5 ? 1 : 0, mov: 3 }); }
+      return { total, desde_fila: a.p_desde_fila, filas }; },
     kardex_documento: a => ({ tipo: a.p_tipo === 'movimiento' ? 'movimiento' : a.p_tipo, numero: 'V-000005', fecha: '2026-12-01T18:00:00Z', estado: 'completada', cliente: 'Cliente <i>x</i>', usuario: 'Luis', metodo: 'Efectivo', total: 165,
       razon: 'transferencia_sucursal', antes: 10, despues: 8, cantidad: 2, nota: 'Nota ' + '<svg onload=window.__xss=2>', producto: 'Aceite 1L',
       lineas: [{ nombre: 'Aceite 1L <script>x</script>', cantidad: 1.5, precio: 110, subtotal: 165 }, { nombre: 'Arroz 1 lb', cantidad: 2, precio: 18, subtotal: 36 }] }),
@@ -134,6 +145,22 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   await page.selectOption('#kx-ver', 'e'); await page.waitForTimeout(150);
   ok(await page.$$eval('.kx-tabla tbody tr:not(.kx-fila-ini):not(.kx-fila-fin)', t => t.every(r => /\+/.test(r.children[3].textContent))), 'filtro "Solo entradas"');
   await page.selectOption('#kx-ver', '');
+  // Fase 2: valorizado, gráfica y resumen por tipo
+  ok(await page.$eval('#kx-resumen', e => /C\$/.test(e.textContent)), 'el resumen muestra valores en córdobas');
+  ok(await page.$$eval('#kx-grafica svg path.linea', x => x.length) === 1, 'gráfica de existencia dibujada');
+  await page.$eval('#kx-grafica', e => e.scrollIntoView({ block: 'center' })); await page.waitForTimeout(900);
+  const box = await page.$eval('#kx-grafica svg', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await page.mouse.move(box.x + box.w * 0.6, box.y + box.h / 2); await page.waitForTimeout(100);
+  ok(await page.isVisible('#kx-tip') && /und/.test(await page.textContent('#kx-tip')), 'la gráfica muestra el dato al pasar el mouse');
+  ok(await page.$$eval('#kx-portipo .kx-pt', x => x.length) === 4, 'resumen por tipo con 4 renglones');
+  await page.click('.kx-modo-b[data-modo="v"]'); await page.waitForTimeout(150);
+  ok(await page.$$eval('.kx-tabla thead tr:last-child th', t => t.length) === 12, 'modo valorizado: 12 columnas (entrada, salida y saldo con costo y total)');
+  ok(await page.$eval('.kx-tabla tbody tr:nth-child(2)', tr => /C\$ 90/.test(tr.textContent)), 'la compra entra a su costo (C$ 90)');
+  ok(await page.evaluate(() => localStorage.getItem('n360_kx_modo') === 'v'), 'recuerda el modo valorizado');
+  await page.screenshot({ path: path.join(LIBS, 'kx-pc-valorizado.png') });
+  const [dPdfV] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#kx-pdf')]);
+  const pdfV = path.join(LIBS, 'kardex-v.pdf'); await dPdfV.saveAs(pdfV); ok(fs.statSync(pdfV).size > 8000, 'PDF valorizado generado');
+  await page.click('.kx-modo-b[data-modo="u"]'); await page.waitForTimeout(100);
   // documento
   await page.click('.kx-tabla [data-kx-doc="venta"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-lineas');
   ok(await page.$eval('#kx-doc-cuerpo', e => /Venta/.test(e.textContent) && /Efectivo/.test(e.textContent)), 'abre el detalle de la venta');
@@ -159,6 +186,25 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   ok(ws && ws.getCell('A8').value === 'Fecha' && ws.getCell('G9').value === 50, 'Excel con encabezados y saldo inicial');
   ok(ws.rowCount === 8 + 1 + 400 + 1, 'Excel con las 400 filas + saldo inicial y final (filas: ' + ws.rowCount + ')');
   ok(String(ws.getCell('D' + (9 + 15)).value || '').includes('<img'), 'Excel guarda el texto tal cual (sin ejecutar)');
+  ok(ws.getCell('L8').value === 'Valor del saldo' && ws.getCell('L9').value === 4000, 'Excel con columnas de valor (valor inicial 4,000)');
+  // Kardex general
+  await page.click('.kx-vista[data-vista="general"]'); await page.waitForSelector('#kx-gtabla .kx-fila-tot', { timeout: 15000 });
+  ok(await page.evaluate(() => window.__GEN.length) === 3, 'el general se pide por páginas (3 de 50 para 130 productos)');
+  ok(await page.$$eval('#kx-gtabla .kx-tabla tbody tr', t => t.length) === 117 + 1, 'oculta los productos sin movimiento ni existencia (117 + total)');
+  ok(/1[,.]?404/.test(await page.textContent('#kx-gresumen')) || /14,040/.test(await page.textContent('#kx-gresumen')), 'total del valor final correcto (117 × 120 = 14,040)');
+  ok(await page.evaluate(() => document.querySelector('[data-kx-gid$="000000000000"]').textContent.includes('<b>Aaa</b>')), 'nombres escapados en el general');
+  await page.fill('#kx-gbuscar', 'granos'); await page.waitForTimeout(350);
+  ok(await page.$$eval('#kx-gtabla .kx-tabla tbody tr', t => t.length) === 52 + 1, 'filtra por categoría (52 de Granos)');
+  await page.fill('#kx-gbuscar', '');
+  const [dG] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#kx-gxls')]);
+  const xg = path.join(LIBS, 'general.xlsx'); await dG.saveAs(xg); const wbg = new ExcelJS.Workbook(); await wbg.xlsx.readFile(xg);
+  const wsg = wbg.getWorksheet('Kardex general');
+  ok(wsg && wsg.getCell('A5').value === 'Producto' && wsg.rowCount === 5 + 117 + 1, 'Excel del general con 117 productos y total');
+  const [dGp] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#kx-gpdf')]);
+  const pg = path.join(LIBS, 'general.pdf'); await dGp.saveAs(pg); ok(fs.statSync(pg).size > 5000, 'PDF del general generado');
+  await page.screenshot({ path: path.join(LIBS, 'kx-pc-general.png') });
+  await page.click('[data-kx-gid="44444444-4444-4444-8444-000000000002"]'); await page.waitForTimeout(400);
+  ok(await page.isVisible('#kx-tarjeta') && await page.evaluate(() => window.__LLAMADAS[window.__LLAMADAS.length - 1].p_producto.endsWith('000000000002')), 'tocar un producto del general abre su Kardex');
   ok(errs.length === 0, 'sin errores de JS en computadora ' + errs.join(' | '));
   await ctx.close();
 
@@ -183,6 +229,11 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   await page.click('.kx-cards [data-kx-doc="venta"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-lineas');
   ok(await page.evaluate(() => document.querySelector('#kx-modal-doc .tx-box').getBoundingClientRect().right <= 360), 'detalle del documento cabe en el celular');
   await page.screenshot({ path: path.join(LIBS, 'kx-movil-doc.png') });
+  await page.keyboard.press('Escape'); await page.click('.kx-modo-b[data-modo="v"]'); await page.waitForTimeout(150);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 360 && await page.isVisible('.kx-card-val'), 'celular valorizado: tarjetas con valor y sin desborde');
+  await page.click('.kx-vista[data-vista="general"]'); await page.waitForSelector('#kx-gtabla .kx-card', { timeout: 15000 });
+  ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 360, 'celular: Kardex general sin desborde (' + await page.evaluate(() => document.documentElement.scrollWidth) + ')');
+  await page.screenshot({ path: path.join(LIBS, 'kx-movil-general.png') });
   ok(errs.length === 0, 'sin errores de JS en celular ' + errs.join(' | '));
   await ctx.close();
 

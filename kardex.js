@@ -21,7 +21,8 @@
 
   const ST = {
     cuenta: null, cuentas: [], producto: null, datos: null, per: 'mes', desde: null, hasta: null,
-    ver: '', mostrar: POR_PAGINA, resultados: [], sel: -1, pedido: 0, buscarPedido: 0,
+    ver: '', mostrar: POR_PAGINA, resultados: [], sel: -1, pedido: 0, buscarPedido: 0, vista: 'producto',
+    modo: (() => { try { return localStorage.getItem('n360_kx_modo') === 'v' ? 'v' : 'u'; } catch (_) { return 'u'; } })(),
   };
 
   /* ---------- formato ---------- */
@@ -237,18 +238,25 @@
       <div class="kx-kpis">
         <div class="kx-kpi"><span>Existencia actual</span><b>${esc(fmtCant(st))}${esc(unidad())}</b><small>Hoy, en el sistema</small></div>
         <div class="kx-kpi"><span>Mínimo / Máximo</span><b>${min != null ? esc(fmtCant(min)) : '—'} / ${max != null ? esc(fmtCant(max)) : '—'}</b><small>Definidos en Productos</small></div>
-        <div class="kx-kpi"><span>Costo promedio</span><b>${esc(TX.fmtMoneda(p.costo))}</b><small>Costo actual por unidad</small></div>
-        <div class="kx-kpi"><span>Valor en inventario</span><b>${esc(TX.fmtMoneda(Math.max(st, 0) * num(p.costo)))}</b><small>Existencia × costo</small></div>
+        <div class="kx-kpi"><span>Costo promedio${ST.hasta && !hastaHoy() ? ' al ' + esc(fCorta(ST.hasta)) : ''}</span><b>${ST.datos.costo_final != null ? esc(TX.fmtMoneda(ST.datos.costo_final)) : '—'}</b><small>${costoNota(p)}</small></div>
+        <div class="kx-kpi"><span>Valor en inventario${ST.hasta && !hastaHoy() ? ' al ' + esc(fCorta(ST.hasta)) : ''}</span><b>${esc(TX.fmtMoneda(ST.datos.valor_final))}</b><small>Existencia × costo promedio</small></div>
       </div>`;
   }
 
+  const hastaHoy = () => !ST.hasta || ST.hasta >= ymd(new Date());
+  function costoNota(p) {
+    const cp = ST.datos.costo_final, cs = num(p.costo);
+    if (cp == null) return 'Sin compras con costo';
+    if (cs > 0 && Math.abs(num(cp) - cs) > Math.max(0.01, cs * 0.005)) return 'En Productos: ' + esc(TX.fmtMoneda(cs));
+    return 'Promedio ponderado (NIC 2)';
+  }
   function pintarResumen() {
     const d = ST.datos;
     $('kx-resumen').innerHTML = `
-      <div class="kx-res-card ini"><span>Saldo inicial</span><b>${esc(fmtCant(d.saldo_inicial))}</b><small>${ST.desde ? 'Al empezar el ' + esc(fCorta(ST.desde)) : 'Antes de todo'}</small></div>
-      <div class="kx-res-card ent"><span>Entradas</span><b>+${esc(fmtCant(d.entradas))}</b><small>${esc(textoPeriodo())}</small></div>
-      <div class="kx-res-card sal"><span>Salidas</span><b>−${esc(fmtCant(d.salidas))}</b><small>${esc(textoPeriodo())}</small></div>
-      <div class="kx-res-card fin"><span>Saldo final</span><b>${esc(fmtCant(d.saldo_final))}</b><small>${ST.hasta ? 'Al cerrar el ' + esc(fCorta(ST.hasta)) : 'Hoy'}</small></div>`;
+      <div class="kx-res-card ini"><span>Saldo inicial</span><b>${esc(fmtCant(d.saldo_inicial))}</b><span class="kx-val">${esc(TX.fmtMoneda(d.valor_inicial))}</span><small>${ST.desde ? 'Al empezar el ' + esc(fCorta(ST.desde)) : 'Antes de todo'}</small></div>
+      <div class="kx-res-card ent"><span>Entradas</span><b>+${esc(fmtCant(d.entradas))}</b><span class="kx-val">${esc(TX.fmtMoneda(d.valor_entradas))}</span><small>${esc(textoPeriodo())}</small></div>
+      <div class="kx-res-card sal"><span>Salidas</span><b>−${esc(fmtCant(d.salidas))}</b><span class="kx-val">${esc(TX.fmtMoneda(d.valor_salidas))}</span><small>${esc(textoPeriodo())}</small></div>
+      <div class="kx-res-card fin"><span>Saldo final</span><b>${esc(fmtCant(d.saldo_final))}</b><span class="kx-val">${esc(TX.fmtMoneda(d.valor_final))}</span><small>${ST.hasta ? 'Al cerrar el ' + esc(fCorta(ST.hasta)) : 'Hoy'}</small></div>`;
     const difs = (d.filas || []).filter(f => f.t === 'diferencia');
     const av = $('kx-aviso');
     if (difs.length) {
@@ -278,43 +286,59 @@
 
   function pintarMovimientos() {
     const d = ST.datos, todas = filasVisibles(), filas = todas.slice(0, ST.mostrar);
-    const u = unidad();
+    const u = unidad(), V = ST.modo === 'v', M = n => esc(TX.fmtMoneda(n));
     if (!todas.length && !(d.filas || []).length) {
-      $('kx-tabla-wrap').innerHTML = `<div class="kx-sinmov">No hubo movimientos en este período.<br>La existencia se mantuvo en <b>${esc(fmtCant(d.saldo_inicial))}${esc(u)}</b>.</div>`;
+      $('kx-tabla-wrap').innerHTML = `<div class="kx-sinmov">No hubo movimientos en este período.<br>La existencia se mantuvo en <b>${esc(fmtCant(d.saldo_inicial))}${esc(u)}</b>${V ? ` (${M(d.valor_inicial)})` : ''}.</div>`;
       $('kx-mas').hidden = true; return;
     }
-    const ini = `<tr class="kx-fila-ini"><td class="kx-fecha">${ST.desde ? esc(fCorta(ST.desde)) : '—'}</td><td></td><td><div class="kx-tipo"><span class="kx-ico">🏁</span><div class="kx-tipo-t"><b>Saldo inicial del período</b></div></div></td><td class="n"></td><td class="n"></td><td class="n kx-saldo">${esc(fmtCant(d.saldo_inicial))}</td></tr>`;
     const finCompleto = filas.length === todas.length;
-    const fin = finCompleto ? `<tr class="kx-fila-fin"><td class="kx-fecha">${ST.hasta ? esc(fCorta(ST.hasta)) : 'Hoy'}</td><td></td><td><div class="kx-tipo"><span class="kx-ico">🏁</span><div class="kx-tipo-t"><b>Saldo final</b><small>Entradas +${esc(fmtCant(d.entradas))} · Salidas −${esc(fmtCant(d.salidas))}</small></div></div></td><td class="n kx-e">+${esc(fmtCant(d.entradas))}</td><td class="n kx-s">−${esc(fmtCant(d.salidas))}</td><td class="n kx-saldo">${esc(fmtCant(d.saldo_final))}</td></tr>` : '';
-    const trs = filas.map(f => {
-      const ti = tipoInfo(f), e = num(f.e), s = num(f.s), sal = num(f.sal);
-      return `<tr class="${f.t === 'diferencia' ? 'kx-fila-dif' : ''}">
-        <td class="kx-fecha">${esc(fFecha(f.f))}<small>${esc(fHora(f.f))}</small></td>
-        <td>${celdaDoc(f)}</td>
-        <td><div class="kx-tipo"><span class="kx-ico ${ti.cls}">${ti.ico}</span><div class="kx-tipo-t"><b>${esc(ti.t)}</b>${detalleTexto(f) ? `<small>${esc(detalleTexto(f))}</small>` : ''}</div></div></td>
-        <td class="n">${e > 0 ? `<span class="kx-e">+${esc(fmtCant(e))}</span>` : '<span class="kx-cero">—</span>'}</td>
-        <td class="n">${s > 0 ? `<span class="kx-s">−${esc(fmtCant(s))}</span>` : '<span class="kx-cero">—</span>'}</td>
-        <td class="n kx-saldo${sal < 0 ? ' neg' : ''}">${esc(fmtCant(sal))}</td>
-      </tr>`;
-    }).join('');
-    const tarjeta = (cls, ico, icoCls, titulo, sub, cant, saldo, fecha, doc) => `
+    const cel = (n, cls) => n > 0 ? `<span class="${cls}">${cls === 'kx-e' ? '+' : '−'}${esc(fmtCant(n))}</span>` : '<span class="kx-cero">—</span>';
+    const tipoCel = (ico, icoCls, titulo, sub) => `<div class="kx-tipo"><span class="kx-ico ${icoCls}">${ico}</span><div class="kx-tipo-t"><b>${esc(titulo)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></div>`;
+    let thead, ini, fin, trs;
+    if (!V) {
+      thead = `<tr><th>Fecha</th><th>Documento</th><th>Movimiento y detalle</th><th class="n">Entrada</th><th class="n">Salida</th><th class="n">Saldo${esc(u)}</th></tr>`;
+      ini = `<tr class="kx-fila-ini"><td class="kx-fecha">${ST.desde ? esc(fCorta(ST.desde)) : '—'}</td><td></td><td>${tipoCel('🏁', '', 'Saldo inicial del período')}</td><td class="n"></td><td class="n"></td><td class="n kx-saldo">${esc(fmtCant(d.saldo_inicial))}</td></tr>`;
+      fin = `<tr class="kx-fila-fin"><td class="kx-fecha">${ST.hasta ? esc(fCorta(ST.hasta)) : 'Hoy'}</td><td></td><td>${tipoCel('🏁', '', 'Saldo final', `Entradas +${fmtCant(d.entradas)} · Salidas −${fmtCant(d.salidas)}`)}</td><td class="n kx-e">+${esc(fmtCant(d.entradas))}</td><td class="n kx-s">−${esc(fmtCant(d.salidas))}</td><td class="n kx-saldo">${esc(fmtCant(d.saldo_final))}</td></tr>`;
+      trs = filas.map(f => {
+        const ti = tipoInfo(f), sal = num(f.sal);
+        return `<tr class="${f.t === 'diferencia' ? 'kx-fila-dif' : ''}">
+          <td class="kx-fecha">${esc(fFecha(f.f))}<small>${esc(fHora(f.f))}</small></td><td>${celdaDoc(f)}</td>
+          <td>${tipoCel(ti.ico, ti.cls, ti.t, detalleTexto(f))}</td>
+          <td class="n">${cel(num(f.e), 'kx-e')}</td><td class="n">${cel(num(f.s), 'kx-s')}</td>
+          <td class="n kx-saldo${sal < 0 ? ' neg' : ''}">${esc(fmtCant(sal))}</td></tr>`;
+      }).join('');
+    } else {
+      thead = `<tr class="kx-grupo"><th colspan="3"></th><th colspan="3" class="ent kx-sep">Entrada</th><th colspan="3" class="sal kx-sep">Salida</th><th colspan="3" class="kx-sep">Saldo</th></tr>
+        <tr><th>Fecha</th><th>Documento</th><th>Movimiento y detalle</th><th class="n kx-sep">Cant.</th><th class="n">Costo</th><th class="n">Total</th><th class="n kx-sep">Cant.</th><th class="n">Costo</th><th class="n">Total</th><th class="n kx-sep">Cant.${esc(u)}</th><th class="n">Costo prom.</th><th class="n">Valor</th></tr>`;
+      ini = `<tr class="kx-fila-ini"><td class="kx-fecha">${ST.desde ? esc(fCorta(ST.desde)) : '—'}</td><td></td><td>${tipoCel('🏁', '', 'Saldo inicial del período')}</td><td class="kx-sep" colspan="3"></td><td class="kx-sep" colspan="3"></td><td class="n kx-saldo kx-sep">${esc(fmtCant(d.saldo_inicial))}</td><td class="n">${d.costo_inicial != null ? M(d.costo_inicial) : '—'}</td><td class="n kx-saldo">${M(d.valor_inicial)}</td></tr>`;
+      fin = `<tr class="kx-fila-fin"><td class="kx-fecha">${ST.hasta ? esc(fCorta(ST.hasta)) : 'Hoy'}</td><td></td><td>${tipoCel('🏁', '', 'Saldo final')}</td><td class="n kx-e kx-sep">+${esc(fmtCant(d.entradas))}</td><td></td><td class="n">${M(d.valor_entradas)}</td><td class="n kx-s kx-sep">−${esc(fmtCant(d.salidas))}</td><td></td><td class="n">${M(d.valor_salidas)}</td><td class="n kx-saldo kx-sep">${esc(fmtCant(d.saldo_final))}</td><td class="n">${d.costo_final != null ? M(d.costo_final) : '—'}</td><td class="n kx-saldo">${M(d.valor_final)}</td></tr>`;
+      trs = filas.map(f => {
+        const ti = tipoInfo(f), e = num(f.e), s = num(f.s), sal = num(f.sal);
+        return `<tr class="${f.t === 'diferencia' ? 'kx-fila-dif' : ''}">
+          <td class="kx-fecha">${esc(fFecha(f.f))}<small>${esc(fHora(f.f))}</small></td><td>${celdaDoc(f)}</td>
+          <td>${tipoCel(ti.ico, ti.cls, ti.t, detalleTexto(f))}</td>
+          <td class="n kx-sep">${cel(e, 'kx-e')}</td><td class="n kx-mini">${e > 0 ? M(f.cu) : ''}</td><td class="n">${e > 0 ? M(f.ve) : ''}</td>
+          <td class="n kx-sep">${cel(s, 'kx-s')}</td><td class="n kx-mini">${s > 0 ? M(f.cu) : ''}</td><td class="n">${s > 0 ? M(f.vs) : ''}</td>
+          <td class="n kx-saldo kx-sep${sal < 0 ? ' neg' : ''}">${esc(fmtCant(sal))}</td><td class="n kx-mini">${f.cp != null ? M(f.cp) : '—'}</td><td class="n kx-saldo">${M(f.val)}</td></tr>`;
+      }).join('');
+    }
+    const tarjeta = (cls, ico, icoCls, titulo, sub, cant, saldo, fecha, doc, valTxt) => `
       <div class="kx-card ${cls}">
         <div class="kx-card-top"><span class="kx-ico ${icoCls}">${ico}</span><div class="kx-tipo-t"><b>${esc(titulo)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div><div class="kx-card-fecha">${fecha}</div></div>
         <div class="kx-card-pie"><span>${doc || ''}</span><span class="kx-card-cant">${cant}</span><span class="kx-card-saldo">Saldo <b>${esc(fmtCant(saldo))}</b></span></div>
+        ${V && valTxt ? `<div class="kx-card-val">${valTxt}</div>` : ''}
       </div>`;
-    const cards = tarjeta('ini', '🏁', '', 'Saldo inicial del período', '', '', d.saldo_inicial, ST.desde ? esc(fCorta(ST.desde)) : '', '') +
+    const cards = tarjeta('ini', '🏁', '', 'Saldo inicial del período', '', '', d.saldo_inicial, ST.desde ? esc(fCorta(ST.desde)) : '', '', `<span>Valor <b>${M(d.valor_inicial)}</b></span>${d.costo_inicial != null ? `<span>Costo prom. <b>${M(d.costo_inicial)}</b></span>` : ''}`) +
       filas.map(f => {
         const ti = tipoInfo(f), e = num(f.e), s = num(f.s);
         const cant = e > 0 ? `<span class="kx-e">+${esc(fmtCant(e))}</span>` : (s > 0 ? `<span class="kx-s">−${esc(fmtCant(s))}</span>` : '');
-        return tarjeta(f.t === 'diferencia' ? 'dif' : '', ti.ico, ti.cls, ti.t, detalleTexto(f), cant, f.sal, `${esc(fFecha(f.f))}<br>${esc(fHora(f.f))}`, textoDoc(f) ? celdaDoc(f) : '');
+        const vt = `${e > 0 || s > 0 ? `<span>${e > 0 ? 'Entra' : 'Sale'} <b>${M(e > 0 ? f.ve : f.vs)}</b> a ${M(f.cu)}</span>` : ''}<span>Valor <b>${M(f.val)}</b></span>`;
+        return tarjeta(f.t === 'diferencia' ? 'dif' : '', ti.ico, ti.cls, ti.t, detalleTexto(f), cant, f.sal, `${esc(fFecha(f.f))}<br>${esc(fHora(f.f))}`, textoDoc(f) ? celdaDoc(f) : '', vt);
       }).join('') +
-      (finCompleto ? tarjeta('fin', '🏁', '', 'Saldo final', `Entradas +${fmtCant(d.entradas)} · Salidas −${fmtCant(d.salidas)}`, '', d.saldo_final, ST.hasta ? esc(fCorta(ST.hasta)) : 'Hoy', '') : '');
+      (finCompleto ? tarjeta('fin', '🏁', '', 'Saldo final', `Entradas +${fmtCant(d.entradas)} · Salidas −${fmtCant(d.salidas)}`, '', d.saldo_final, ST.hasta ? esc(fCorta(ST.hasta)) : 'Hoy', '', `<span>Valor <b>${M(d.valor_final)}</b></span>${d.costo_final != null ? `<span>Costo prom. <b>${M(d.costo_final)}</b></span>` : ''}`) : '');
     const vacioFiltro = !todas.length ? `<div class="kx-sinmov">No hay movimientos de ese tipo en este período.</div>` : '';
     $('kx-tabla-wrap').innerHTML = `
-      <table class="kx-tabla">
-        <thead><tr><th>Fecha</th><th>Documento</th><th>Movimiento y detalle</th><th class="n">Entrada</th><th class="n">Salida</th><th class="n">Saldo${esc(u)}</th></tr></thead>
-        <tbody>${ini}${trs}${fin}</tbody>
-      </table>
+      <table class="kx-tabla${V ? ' kx-val-t' : ''}"><thead>${thead}</thead><tbody>${ini}${trs}${finCompleto ? fin : ''}</tbody></table>
       ${vacioFiltro}
       <div class="kx-cards">${cards}</div>`;
     const resta = todas.length - filas.length;
@@ -322,9 +346,72 @@
     if (resta > 0) $('kx-mas-btn').textContent = `Ver ${Math.min(resta, POR_PAGINA)} movimientos más (quedan ${resta})`;
   }
 
+  /* ---------- análisis: gráfica de existencia y resumen por tipo ---------- */
+  function serieExistencia() {
+    const d = ST.datos, filas = d.filas || [];
+    const t0 = ST.desde ? new Date(ST.desde + 'T00:00:00').getTime() : (filas.length ? new Date(filas[0].f).getTime() : Date.now());
+    const pts = [{ t: t0, y: num(d.saldo_inicial) }];
+    filas.forEach(f => { const t = new Date(f.f).getTime(); if (isFinite(t)) pts.push({ t: Math.max(t, t0), y: num(f.sal), f }); });
+    const tFin = ST.hasta ? Math.min(new Date(ST.hasta + 'T23:59:59').getTime(), Date.now()) : Date.now();
+    pts.push({ t: Math.max(tFin, pts[pts.length - 1].t), y: num(d.saldo_final) });
+    return pts;
+  }
+  function pintarGrafica() {
+    const box = $('kx-grafica'), pts = serieExistencia();
+    const W = Math.max(280, box.clientWidth || 600), H = 200, ml = 46, mr = 10, mt = 10, mb = 24;
+    const tMin = pts[0].t, tMax = Math.max(pts[pts.length - 1].t, tMin + 1);
+    let yMin = Math.min(0, ...pts.map(p => p.y)), yMax = Math.max(...pts.map(p => p.y), 1);
+    const pad = (yMax - yMin) * 0.08; yMax += pad;
+    const X = t => ml + (t - tMin) / (tMax - tMin) * (W - ml - mr), Y = y => mt + (yMax - y) / (yMax - yMin) * (H - mt - mb);
+    let dLinea = `M${X(pts[0].t).toFixed(1)},${Y(pts[0].y).toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) dLinea += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].y).toFixed(1)}`;
+    const dArea = dLinea + `V${Y(Math.max(yMin, 0)).toFixed(1)}H${X(pts[0].t).toFixed(1)}Z`;
+    const ticks = 4, rej = [];
+    for (let i = 0; i <= ticks; i++) { const v = yMin + (yMax - yMin) * i / ticks; rej.push(`<line class="rej" x1="${ml}" x2="${W - mr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="eje" x="${ml - 6}" y="${(Y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(fmtCant(Math.round(v * 10) / 10))}</text>`); }
+    const fx = t => { const dd = new Date(t); return `${pad2(dd.getDate())}/${pad2(dd.getMonth() + 1)}`; };
+    const etqX = [0, 0.5, 1].map(k => { const t = tMin + (tMax - tMin) * k; return `<text class="eje" x="${X(t).toFixed(1)}" y="${H - 6}" text-anchor="${k === 0 ? 'start' : k === 1 ? 'end' : 'middle'}">${esc(fx(t))}</text>`; }).join('');
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Existencia del producto durante el período">
+      ${rej.join('')}${yMin < 0 ? `<line class="cero" x1="${ml}" x2="${W - mr}" y1="${Y(0)}" y2="${Y(0)}"/>` : ''}
+      <path class="area" d="${dArea}"/><path class="linea" d="${dLinea}"/>${etqX}
+      <line class="cruz" id="kx-cruz" y1="${mt}" y2="${H - mb}" x1="-10" x2="-10" style="display:none"/><circle class="pto" id="kx-pto" r="4" cx="-10" cy="-10" style="display:none"/>
+      <rect x="${ml}" y="0" width="${W - ml - mr}" height="${H}" fill="transparent" id="kx-hit"/></svg><div class="kx-tip" id="kx-tip" hidden></div>`;
+    const hit = box.querySelector('#kx-hit'), tip = box.querySelector('#kx-tip'), cruz = box.querySelector('#kx-cruz'), pto = box.querySelector('#kx-pto');
+    const mover = ev => {
+      const r = box.querySelector('svg').getBoundingClientRect(); const cx = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) * (W / r.width);
+      const t = tMin + (cx - ml) / (W - ml - mr) * (tMax - tMin);
+      let p = pts[0]; for (const q of pts) { if (q.t <= t) p = q; else break; }
+      const x = X(Math.min(Math.max(t, tMin), tMax)), y = Y(p.y);
+      cruz.setAttribute('x1', x); cruz.setAttribute('x2', x); cruz.style.display = ''; pto.setAttribute('cx', x); pto.setAttribute('cy', y); pto.style.display = '';
+      tip.innerHTML = `<b>${esc(fmtCant(p.y))}${esc(unidad())}</b><span>${esc(fFecha(new Date(Math.min(Math.max(t, tMin), tMax)).toISOString()))}${p.f ? ' · ' + esc(tipoInfo(p.f).t) : ''}</span>`;
+      tip.hidden = false; tip.style.left = (x / W * r.width) + 'px'; tip.style.top = (y / H * r.height) + 'px';
+    };
+    hit.addEventListener('mousemove', mover); hit.addEventListener('touchstart', mover, { passive: true }); hit.addEventListener('touchmove', mover, { passive: true });
+    hit.addEventListener('mouseleave', () => { tip.hidden = true; cruz.style.display = 'none'; pto.style.display = 'none'; });
+  }
+  const pad2 = n => String(n).padStart(2, '0');
+  function pintarPorTipo() {
+    const pt = ST.datos.por_tipo || {}, V = ST.modo === 'v';
+    const grupos = {};
+    Object.entries(pt).forEach(([t, o]) => {
+      const c = num(o && o.c), v = num(o && o.v); if (!c) return;
+      const ti = tipoInfo({ t, e: c > 0 ? 1 : 0, s: c < 0 ? 1 : 0 });
+      const clave = ti.t + (c > 0 ? '+' : '-');
+      const g = grupos[clave] || (grupos[clave] = { t: ti.t, ico: ti.ico, cls: t === 'diferencia' || t.startsWith('sin_existencia') ? 'd' : (c > 0 ? 'e' : 's'), c: 0, v: 0 });
+      g.c += c; g.v += v;
+    });
+    const lista = Object.values(grupos).sort((a, b) => Math.abs(b.c) - Math.abs(a.c));
+    const max = Math.max(1, ...lista.map(g => Math.abs(g.c)));
+    $('kx-portipo').innerHTML = lista.length ? lista.map(g => `
+      <div class="kx-pt"><span class="kx-pt-n">${g.ico} ${esc(g.t)}</span>
+        <span class="kx-pt-c">${g.c > 0 ? '+' : '−'}${esc(fmtCant(Math.abs(g.c)))}${V ? `<small>${esc(TX.fmtMoneda(Math.abs(g.v)))}</small>` : ''}</span>
+        <span class="kx-pt-b"><i class="${g.cls}" style="width:${(Math.abs(g.c) / max * 100).toFixed(1)}%"></i></span></div>`).join('')
+      : '<div class="kx-sinmov" style="padding:12px">Sin movimientos en este período.</div>';
+  }
+
   function pintarTodo() {
     if (!ST.datos) return;
-    pintarProducto(); pintarResumen(); pintarMovimientos();
+    pintarProducto(); pintarResumen(); pintarMovimientos(); pintarPorTipo();
+    requestAnimationFrame(pintarGrafica);
   }
 
   /* ---------- documento ---------- */
@@ -377,7 +464,8 @@
   function filasExport() {
     return filasVisibles().map(f => {
       const ti = tipoInfo(f);
-      return { fecha: `${fFecha(f.f)} ${fHora(f.f)}`, doc: f.doc || '', tipo: ti.t, det: detalleTexto(f), e: num(f.e), s: num(f.s), sal: num(f.sal), dif: f.t === 'diferencia' };
+      return { fecha: `${fFecha(f.f)} ${fHora(f.f)}`, doc: f.doc || '', tipo: ti.t, det: detalleTexto(f), e: num(f.e), s: num(f.s), sal: num(f.sal), dif: f.t === 'diferencia',
+        cu: num(f.cu), ve: num(f.ve), vs: num(f.vs), cp: f.cp == null ? null : num(f.cp), val: num(f.val) };
     });
   }
   const nombreNegocio = () => (TX.empresaConfig && TX.empresaConfig.nombre_comercial) || 'Mi negocio';
@@ -424,7 +512,7 @@
       if (logo) { try { const k = Math.min(30 / logo.w, 18 / logo.h, 1), lw = logo.w * k, lh = logo.h * k; doc.addImage(logo.dataUrl, logo.formato, M, (26 - lh) / 2, lw, lh); tx = M + lw + 5; } catch (_) {} }
       doc.setTextColor(txt[0], txt[1], txt[2]);
       doc.setFont(undefined, 'bold'); doc.setFontSize(15); doc.text(san(doc.splitTextToSize(nombreNegocio(), W - tx - 80)[0]), tx, 12);
-      doc.setFont(undefined, 'normal'); doc.setFontSize(10.5); doc.text('Kardex de inventario (unidades)', tx, 19.5);
+      doc.setFont(undefined, 'normal'); doc.setFontSize(10.5); doc.text(ST.modo === 'v' ? 'Kardex de inventario valorizado (costo promedio ponderado)' : 'Kardex de inventario (unidades)', tx, 19.5);
       doc.setFontSize(8.5); const ah = new Date();
       doc.text(san(`Generado: ${fFecha(ah)} ${fHora(ah)}`), W - M, 11, { align: 'right' });
       doc.text(san(`Período: ${textoPeriodo()}`), W - M, 17, { align: 'right' });
@@ -434,35 +522,52 @@
       doc.setFont(undefined, 'normal'); doc.setFontSize(9); doc.setTextColor(90, 90, 110);
       const cuentaNom = pCuenta() ? (ST.cuentas.find(c => c.cuenta === pCuenta()) || {}).nombre : '';
       doc.text(san([p.sku && 'SKU: ' + p.sku, p.codigo_barras && 'Código: ' + p.codigo_barras, p.categoria && 'Categoría: ' + p.categoria, p.unidad && 'Unidad: ' + p.unidad, cuentaNom && 'Sucursal: ' + cuentaNom].filter(Boolean).join('   ·   ') || ' '), M, y); y += 5;
-      const tarjetas = [['Saldo inicial', fmtCant(d.saldo_inicial)], ['Entradas', '+' + fmtCant(d.entradas)], ['Salidas', '-' + fmtCant(d.salidas)], ['Saldo final', fmtCant(d.saldo_final)], ['Existencia actual', fmtCant(p.stock_actual)]];
+      const V = ST.modo === 'v', din = n => (TX.fmtMoneda(n) || '').replace(/[^\x00-\xFF]/g, '');
+      const tarjetas = [['Saldo inicial', fmtCant(d.saldo_inicial), din(d.valor_inicial)], ['Entradas', '+' + fmtCant(d.entradas), din(d.valor_entradas)], ['Salidas', '-' + fmtCant(d.salidas), din(d.valor_salidas)], ['Saldo final', fmtCant(d.saldo_final), din(d.valor_final)], ['Costo promedio', d.costo_final != null ? din(d.costo_final) : '-', 'por unidad']];
       const aw = (W - 2 * M - 4 * 3) / 5;
       tarjetas.forEach((c, i) => {
         const x = M + i * (aw + 3);
-        doc.setDrawColor(222, 222, 232); doc.setFillColor(247, 247, 251); doc.roundedRect(x, y, aw, 14, 2, 2, 'FD');
+        doc.setDrawColor(222, 222, 232); doc.setFillColor(247, 247, 251); doc.roundedRect(x, y, aw, 17, 2, 2, 'FD');
         doc.setTextColor(110, 110, 130); doc.setFontSize(7.5); doc.text(c[0], x + 3, y + 5);
-        doc.setTextColor(20, 20, 30); doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text(san(c[1]), x + 3, y + 11.5); doc.setFont(undefined, 'normal');
+        doc.setTextColor(20, 20, 30); doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text(san(c[1]), x + 3, y + 11); doc.setFont(undefined, 'normal');
+        doc.setTextColor(90, 90, 110); doc.setFontSize(8); doc.text(san(c[2]), x + 3, y + 15);
       });
-      y += 19;
+      y += 22;
       const filas = filasExport();
-      const body = [[{ content: 'Saldo inicial del período', colSpan: 6, styles: { fontStyle: 'bold' } }, { content: fmtCant(d.saldo_inicial), styles: { fontStyle: 'bold', halign: 'right' } }]]
-        .concat(filas.map(f => [san(f.fecha), san(f.doc), san(f.tipo), san(f.det), f.e ? '+' + fmtCant(f.e) : '', f.s ? '-' + fmtCant(f.s) : '', fmtCant(f.sal)]));
+      const mov = f => san(f.tipo + (f.det ? ' - ' + f.det : ''));
+      let head, body, foot, colStyles, colE, colS;
+      if (!V) {
+        head = [['Fecha', 'Documento', 'Movimiento', 'Detalle', 'Entrada', 'Salida', 'Saldo']];
+        body = [[{ content: 'Saldo inicial del período', colSpan: 6, styles: { fontStyle: 'bold' } }, { content: fmtCant(d.saldo_inicial), styles: { fontStyle: 'bold', halign: 'right' } }]]
+          .concat(filas.map(f => [san(f.fecha), san(f.doc), san(f.tipo), san(f.det), f.e ? '+' + fmtCant(f.e) : '', f.s ? '-' + fmtCant(f.s) : '', fmtCant(f.sal)]));
+        foot = [[{ content: 'Saldo final', colSpan: 4 }, '+' + fmtCant(d.entradas), '-' + fmtCant(d.salidas), fmtCant(d.saldo_final)]];
+        colStyles = { 0: { cellWidth: 26 }, 1: { cellWidth: 24 }, 2: { cellWidth: 42 }, 4: { halign: 'right', cellWidth: 20 }, 5: { halign: 'right', cellWidth: 20 }, 6: { halign: 'right', cellWidth: 22, fontStyle: 'bold' } };
+        colE = 4; colS = 5;
+      } else {
+        head = [['Fecha', 'Doc.', 'Movimiento y detalle', 'Entra', 'Costo', 'Total entrada', 'Sale', 'Total salida', 'Saldo', 'Costo prom.', 'Valor']];
+        body = [[{ content: 'Saldo inicial del período', colSpan: 8, styles: { fontStyle: 'bold' } }, { content: fmtCant(d.saldo_inicial), styles: { fontStyle: 'bold', halign: 'right' } }, { content: d.costo_inicial != null ? din(d.costo_inicial) : '', styles: { halign: 'right' } }, { content: din(d.valor_inicial), styles: { fontStyle: 'bold', halign: 'right' } }]]
+          .concat(filas.map(f => [san(f.fecha), san(f.doc), mov(f), f.e ? '+' + fmtCant(f.e) : '', f.e || f.s ? din(f.cu) : '', f.e ? din(f.ve) : '', f.s ? '-' + fmtCant(f.s) : '', f.s ? din(f.vs) : '', fmtCant(f.sal), f.cp != null ? din(f.cp) : '', din(f.val)]));
+        foot = [[{ content: 'Saldo final', colSpan: 3 }, '+' + fmtCant(d.entradas), '', din(d.valor_entradas), '-' + fmtCant(d.salidas), din(d.valor_salidas), fmtCant(d.saldo_final), d.costo_final != null ? din(d.costo_final) : '', din(d.valor_final)]];
+        colStyles = { 0: { cellWidth: 22 }, 1: { cellWidth: 18 } };
+        for (let k = 3; k <= 10; k++) colStyles[k] = { halign: 'right', cellWidth: k === 3 || k === 6 || k === 8 ? 15 : 21 };
+        colStyles[10].fontStyle = 'bold';
+        colE = 3; colS = 6;
+      }
       const marcasDif = [false].concat(filas.map(f => f.dif));
       doc.autoTable({
         startY: y, margin: { left: M, right: M, bottom: 14 },
-        head: [['Fecha', 'Documento', 'Movimiento', 'Detalle', 'Entrada', 'Salida', 'Saldo']],
-        body,
-        foot: ST.ver ? undefined : [[{ content: 'Saldo final', colSpan: 4 }, '+' + fmtCant(d.entradas), '-' + fmtCant(d.salidas), fmtCant(d.saldo_final)]],
+        head, body, foot: ST.ver ? undefined : foot,
         showHead: 'everyPage', showFoot: 'lastPage', theme: 'striped',
-        headStyles: { fillColor: rgb, textColor: txt, fontSize: 8 },
-        footStyles: { fillColor: [237, 238, 245], textColor: [20, 20, 30], fontStyle: 'bold', fontSize: 8.5, halign: 'right' },
-        styles: { fontSize: 7.8, cellPadding: 1.6, valign: 'middle', overflow: 'linebreak' },
-        columnStyles: { 0: { cellWidth: 26 }, 1: { cellWidth: 24 }, 2: { cellWidth: 42 }, 4: { halign: 'right', cellWidth: 20 }, 5: { halign: 'right', cellWidth: 20 }, 6: { halign: 'right', cellWidth: 22, fontStyle: 'bold' } },
+        headStyles: { fillColor: rgb, textColor: txt, fontSize: V ? 7.3 : 8 },
+        footStyles: { fillColor: [237, 238, 245], textColor: [20, 20, 30], fontStyle: 'bold', fontSize: V ? 7.6 : 8.5, halign: 'right' },
+        styles: { fontSize: V ? 7 : 7.8, cellPadding: 1.4, valign: 'middle', overflow: 'linebreak' },
+        columnStyles: colStyles,
         didParseCell: h => {
-          if (h.section === 'head' && h.column.index >= 4) h.cell.styles.halign = 'right';
+          if (h.section === 'head' && h.column.index >= colE) h.cell.styles.halign = 'right';
           if (h.section === 'body') {
             if (marcasDif[h.row.index]) h.cell.styles.fillColor = [255, 244, 214];
-            if (h.column.index === 4 && h.row.index > 0) h.cell.styles.textColor = [22, 128, 61];
-            if (h.column.index === 5 && h.row.index > 0) h.cell.styles.textColor = [192, 38, 38];
+            if (h.column.index === colE && h.row.index > 0) h.cell.styles.textColor = [22, 128, 61];
+            if (h.column.index === colS && h.row.index > 0) h.cell.styles.textColor = [192, 38, 38];
           }
         },
       });
@@ -487,32 +592,34 @@
       const p = ST.datos.producto, d = ST.datos;
       const wb = new ExcelJS.Workbook(); wb.creator = 'Negocio360';
       const ws = wb.addWorksheet('Kardex', { views: [{ state: 'frozen', ySplit: 8 }], pageSetup: { orientation: 'landscape', paperSize: 1, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-      ws.columns = [{ width: 18 }, { width: 14 }, { width: 30 }, { width: 52 }, { width: 12 }, { width: 12 }, { width: 13 }];
+      ws.columns = [{ width: 18 }, { width: 14 }, { width: 30 }, { width: 46 }, { width: 12 }, { width: 12 }, { width: 13 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 15 }, { width: 17 }];
       const color = (await colorMarca()).replace('#', '').toUpperCase();
-      ws.mergeCells('A1:G1'); ws.getCell('A1').value = nombreNegocio(); ws.getCell('A1').font = { bold: true, size: 15 };
-      ws.mergeCells('A2:G2'); ws.getCell('A2').value = 'Kardex de inventario (unidades) — solo consulta'; ws.getCell('A2').font = { size: 11, color: { argb: 'FF555570' } };
-      ws.mergeCells('A3:G3'); ws.getCell('A3').value = `Producto: ${p.nombre || ''}${p.sku ? '  ·  SKU: ' + p.sku : ''}${p.codigo_barras ? '  ·  Código: ' + p.codigo_barras : ''}${p.unidad ? '  ·  Unidad: ' + p.unidad : ''}`; ws.getCell('A3').font = { bold: true };
-      ws.mergeCells('A4:G4'); ws.getCell('A4').value = `Período: ${textoPeriodo()}    ·    Generado: ${fFecha(new Date())} ${fHora(new Date())}`;
-      ws.getRow(5).values = ['Saldo inicial', d.saldo_inicial, 'Entradas', d.entradas, 'Salidas', d.salidas, ''];
-      ws.getRow(6).values = ['Saldo final', d.saldo_final, 'Existencia actual', p.stock_actual, '', '', ''];
+      ws.mergeCells('A1:L1'); ws.getCell('A1').value = nombreNegocio(); ws.getCell('A1').font = { bold: true, size: 15 };
+      ws.mergeCells('A2:L2'); ws.getCell('A2').value = 'Kardex de inventario valorizado (costo promedio ponderado) — solo consulta'; ws.getCell('A2').font = { size: 11, color: { argb: 'FF555570' } };
+      ws.mergeCells('A3:L3'); ws.getCell('A3').value = `Producto: ${p.nombre || ''}${p.sku ? '  ·  SKU: ' + p.sku : ''}${p.codigo_barras ? '  ·  Código: ' + p.codigo_barras : ''}${p.unidad ? '  ·  Unidad: ' + p.unidad : ''}`; ws.getCell('A3').font = { bold: true };
+      ws.mergeCells('A4:L4'); ws.getCell('A4').value = `Período: ${textoPeriodo()}    ·    Generado: ${fFecha(new Date())} ${fHora(new Date())}`;
+      ws.getRow(5).values = ['Saldo inicial', d.saldo_inicial, 'Entradas', d.entradas, 'Salidas', d.salidas, '', 'Valor inicial', d.valor_inicial, 'Valor entradas', d.valor_entradas];
+      ws.getRow(6).values = ['Saldo final', d.saldo_final, 'Existencia actual', p.stock_actual, '', '', '', 'Valor final', d.valor_final, 'Valor salidas', d.valor_salidas];
+      ws.getRow(7).values = ['', '', '', '', '', '', '', 'Costo promedio', d.costo_final];
       [5, 6].forEach(r => { ws.getRow(r).font = { bold: true }; ['B', 'D', 'F'].forEach(c => { ws.getCell(c + r).numFmt = '#,##0.###'; ws.getCell(c + r).alignment = { horizontal: 'left' }; }); });
+      [5, 6, 7].forEach(r => ['I', 'K'].forEach(c => { ws.getCell(c + r).numFmt = '#,##0.00'; ws.getCell(c + r).font = { bold: true }; }));
       const H = 8;
-      ws.getRow(H).values = ['Fecha', 'Documento', 'Movimiento', 'Detalle', 'Entrada', 'Salida', 'Saldo'];
+      ws.getRow(H).values = ['Fecha', 'Documento', 'Movimiento', 'Detalle', 'Entrada', 'Salida', 'Saldo', 'Costo unitario', 'Total entrada', 'Total salida', 'Costo promedio', 'Valor del saldo'];
       ws.getRow(H).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color } }; c.alignment = { vertical: 'middle' }; });
       let r = H + 1;
-      ws.getRow(r).values = ['', '', 'Saldo inicial del período', '', null, null, d.saldo_inicial]; ws.getRow(r).font = { bold: true }; r++;
+      ws.getRow(r).values = ['', '', 'Saldo inicial del período', '', null, null, d.saldo_inicial, null, null, null, d.costo_inicial, d.valor_inicial]; ws.getRow(r).font = { bold: true }; r++;
       filasExport().forEach(f => {
         const row = ws.getRow(r++);
-        row.values = [f.fecha, f.doc, f.tipo, f.det, f.e || null, f.s || null, f.sal];
+        row.values = [f.fecha, f.doc, f.tipo, f.det, f.e || null, f.s || null, f.sal, f.e || f.s ? f.cu : null, f.e ? f.ve : null, f.s ? f.vs : null, f.cp, f.val];
         row.getCell(4).alignment = { wrapText: true, vertical: 'top' };
         if (f.e) row.getCell(5).font = { color: { argb: 'FF16803D' } };
         if (f.s) row.getCell(6).font = { color: { argb: 'FFC02626' } };
         if (f.dif) row.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF4D6' } }; });
       });
       const last = r - 1;
-      if (!ST.ver) { ws.getRow(r).values = ['', '', 'Saldo final', '', d.entradas, d.salidas, d.saldo_final]; ws.getRow(r).font = { bold: true }; r++; }
-      for (let i = H + 1; i < r; i++) ['E', 'F', 'G'].forEach(c => { ws.getCell(c + i).numFmt = '#,##0.###'; });
-      ws.autoFilter = { from: { row: H, column: 1 }, to: { row: Math.max(last, H), column: 7 } };
+      if (!ST.ver) { ws.getRow(r).values = ['', '', 'Saldo final', '', d.entradas, d.salidas, d.saldo_final, null, d.valor_entradas, d.valor_salidas, d.costo_final, d.valor_final]; ws.getRow(r).font = { bold: true }; r++; }
+      for (let i = H + 1; i < r; i++) { ['E', 'F', 'G'].forEach(c => { ws.getCell(c + i).numFmt = '#,##0.###'; }); ['H', 'I', 'J', 'K', 'L'].forEach(c => { ws.getCell(c + i).numFmt = '#,##0.00'; }); }
+      ws.autoFilter = { from: { row: H, column: 1 }, to: { row: Math.max(last, H), column: 12 } };
       const buf = await wb.xlsx.writeBuffer();
       const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombreArchivo('xlsx');
@@ -523,6 +630,181 @@
     } finally { btn.disabled = false; }
   }
 
+  /* ---------- Kardex general valorizado (todos los productos) ---------- */
+  const G = { per: 'mes', desde: null, hasta: null, filas: [], total: 0, pedido: 0, mostrar: 200, listo: false };
+  const LOTE_G = 50;
+  function periodoG() {
+    const hoy = new Date(), y = hoy.getFullYear(), m = hoy.getMonth();
+    if (G.per === 'mes') { G.desde = ymd(new Date(y, m, 1)); G.hasta = ymd(hoy); }
+    else if (G.per === 'mesant') { G.desde = ymd(new Date(y, m - 1, 1)); G.hasta = ymd(new Date(y, m, 0)); }
+    else if (G.per === 'anio') { G.desde = ymd(new Date(y, 0, 1)); G.hasta = ymd(hoy); }
+    else if (G.per === 'todo') { G.desde = null; G.hasta = null; }
+    else {
+      let d = $('kx-gdesde').value, h = $('kx-ghasta').value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) d = ymd(new Date(y, m, 1));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(h)) h = ymd(hoy);
+      if (d > h) [d, h] = [h, d];
+      G.desde = d; G.hasta = h; $('kx-gdesde').value = d; $('kx-ghasta').value = h;
+    }
+  }
+  const textoPeriodoG = () => (!G.desde && !G.hasta) ? 'Todo el historial' : `${fCorta(G.desde)} al ${fCorta(G.hasta)}`;
+  async function cargarGeneral() {
+    periodoG();
+    const pedido = ++G.pedido; G.filas = []; G.listo = false; G.mostrar = 200;
+    $('kx-gprogreso').hidden = false; $('kx-gbarra').style.width = '0%'; $('kx-gprogreso-t').textContent = 'Calculando el Kardex de tus productos…';
+    $('kx-gtabla').innerHTML = ''; $('kx-gresumen').innerHTML = ''; $('kx-gmas').hidden = true;
+    let desde = 0, total = null;
+    try {
+      while (total === null || desde < total) {
+        let data, intentos = 0;
+        for (;;) {
+          try { data = await rpc('kardex_general', { p_desde: G.desde, p_hasta: G.hasta, p_cuenta: pCuenta(), p_desde_fila: desde, p_cantidad: LOTE_G }); break; }
+          catch (e) { if (++intentos >= 3 || /autorizado|sesi/i.test(String(e && e.message))) throw e; await new Promise(r => setTimeout(r, 1200 * intentos)); }
+        }
+        if (pedido !== G.pedido) return;
+        total = num(data && data.total);
+        const lote = (data && data.filas) || [];
+        G.filas = G.filas.concat(lote);
+        desde += LOTE_G;
+        if (!lote.length) break;
+        const pct = total ? Math.min(100, Math.round(G.filas.length / total * 100)) : 100;
+        $('kx-gbarra').style.width = pct + '%';
+        $('kx-gprogreso-t').textContent = `Calculando… ${G.filas.length} de ${total} productos`;
+        pintarGeneral(true);
+      }
+      G.total = total || 0; G.listo = true;
+      $('kx-gprogreso').hidden = true;
+      pintarGeneral(false);
+    } catch (e) {
+      if (pedido !== G.pedido) return;
+      $('kx-gprogreso').hidden = true;
+      $('kx-gtabla').innerHTML = `<div class="kx-sinmov">${esc(msgError(e))}<br><br><button type="button" class="tx-btn" id="kx-greintentar">Reintentar</button></div>`;
+      $('kx-greintentar').onclick = cargarGeneral;
+    }
+  }
+  function filasG() {
+    const q = quitarTildes($('kx-gbuscar').value.trim()), ocultar = $('kx-gocultar').checked;
+    return G.filas.filter(f => {
+      if (ocultar && !num(f.ini) && !num(f.ent) && !num(f.sal) && !num(f.fin)) return false;
+      if (q && !quitarTildes(`${f.nombre} ${f.sku || ''} ${f.categoria || ''}`).includes(q)) return false;
+      return true;
+    });
+  }
+  const quitarTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function totalesG(l) {
+    return l.reduce((a, f) => ({ vini: a.vini + num(f.vini), vent: a.vent + num(f.vent), vsal: a.vsal + num(f.vsal), vfin: a.vfin + num(f.vfin), dif: a.dif + (num(f.dif) > 0 ? 1 : 0), mov: a.mov + (num(f.ent) || num(f.sal) ? 1 : 0) }),
+      { vini: 0, vent: 0, vsal: 0, vfin: 0, dif: 0, mov: 0 });
+  }
+  function pintarGeneral(parcial) {
+    const l = filasG(), t = totalesG(l), M = n => esc(TX.fmtMoneda(n));
+    $('kx-gresumen').innerHTML = `
+      <div class="kx-res-card ini"><span>Valor inicial</span><b>${M(t.vini)}</b><small>${esc(textoPeriodoG())}</small></div>
+      <div class="kx-res-card ent"><span>Entradas</span><b>${M(t.vent)}</b><small>${t.mov} producto(s) con movimiento</small></div>
+      <div class="kx-res-card sal"><span>Salidas (costo)</span><b>${M(t.vsal)}</b><small>Al costo promedio</small></div>
+      <div class="kx-res-card fin"><span>Valor final del inventario</span><b>${M(t.vfin)}</b><small>${l.length} producto(s)${t.dif ? ` · ⚠️ ${t.dif} con diferencias` : ''}</small></div>`;
+    const vis = l.slice(0, G.mostrar);
+    if (!l.length) {
+      $('kx-gtabla').innerHTML = `<div class="kx-sinmov">${parcial ? 'Calculando…' : (G.filas.length ? 'Ningún producto coincide con el filtro.' : 'No tienes productos con inventario.')}</div>`;
+      $('kx-gmas').hidden = true; return;
+    }
+    const nom = f => `<button type="button" class="kx-gnom" data-kx-gid="${esc(f.id)}">${esc(f.nombre)}</button>${num(f.dif) > 0 ? ' <span title="Tiene diferencias sin documento">⚠️</span>' : ''}<small style="display:block;color:var(--text-muted);font-size:11.5px">${esc([f.sku && 'SKU ' + f.sku, f.categoria].filter(Boolean).join(' · '))}</small>`;
+    const c2 = (cant, val, cls, signo) => `<td class="n">${num(cant) ? `<span class="${cls || ''}">${signo || ''}${esc(fmtCant(cant))}</span>` : '<span class="kx-cero">—</span>'}<small style="display:block" class="kx-mini">${num(val) ? M(val) : ''}</small></td>`;
+    const trs = vis.map(f => `<tr><td>${nom(f)}</td>${c2(f.ini, f.vini)}${c2(f.ent, f.vent, 'kx-e', '+')}${c2(f.sal, f.vsal, 'kx-s', '−')}${c2(f.fin, null)}<td class="n kx-mini">${f.cp != null ? M(f.cp) : '—'}</td><td class="n kx-saldo">${M(f.vfin)}</td></tr>`).join('');
+    const tot = vis.length === l.length ? `<tr class="kx-fila-tot"><td>Total (${l.length} productos)</td><td class="n">${M(t.vini)}</td><td class="n kx-e">${M(t.vent)}</td><td class="n kx-s">${M(t.vsal)}</td><td class="n"></td><td></td><td class="n">${M(t.vfin)}</td></tr>` : '';
+    const cards = vis.map(f => `<div class="kx-card${num(f.dif) > 0 ? ' dif' : ''}"><div class="kx-card-top"><div class="kx-tipo-t">${nom(f)}</div><div class="kx-card-fecha"><b style="color:var(--text-primary);font-size:14px">${M(f.vfin)}</b><br>${esc(fmtCant(f.fin))}${f.unidad ? ' ' + esc(f.unidad) : ''}</div></div>
+      <div class="kx-card-val"><span>Inicial <b>${esc(fmtCant(f.ini))}</b></span><span class="kx-e">+${esc(fmtCant(f.ent))}</span><span class="kx-s">−${esc(fmtCant(f.sal))}</span><span>Costo prom. <b>${f.cp != null ? M(f.cp) : '—'}</b></span></div></div>`).join('');
+    $('kx-gtabla').innerHTML = `<table class="kx-tabla"><thead><tr><th>Producto</th><th class="n">Inicial</th><th class="n">Entradas</th><th class="n">Salidas</th><th class="n">Final</th><th class="n">Costo prom.</th><th class="n">Valor final</th></tr></thead><tbody>${trs}${tot}</tbody></table><div class="kx-cards">${cards}</div>`;
+    const resta = l.length - vis.length;
+    $('kx-gmas').hidden = parcial || resta <= 0;
+    if (resta > 0) $('kx-gmas-btn').textContent = `Ver ${Math.min(resta, 200)} productos más (quedan ${resta})`;
+  }
+  async function exportarGeneralPDF() {
+    if (!G.listo) { TX.toast('Espera a que termine de calcular.', 'error'); return; }
+    const btn = $('kx-gpdf'); btn.disabled = true;
+    try {
+      if (!window.jspdf || !window.jspdf.jsPDF) await cargarScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+      const { jsPDF } = window.jspdf;
+      if (typeof new jsPDF().autoTable !== 'function') await cargarScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.7.1/dist/jspdf.plugin.autotable.min.js');
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter', compress: true });
+      const san = t => String(t == null ? '' : t).replace(/\u2212/g, '-').replace(/[^\x00-\xFF]/g, '');
+      const din = n => san(TX.fmtMoneda(n));
+      const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+      const rgb = hexRgb(await colorMarca()), luz = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000, txt = luz > 150 ? [20, 20, 30] : [255, 255, 255];
+      doc.setFillColor(rgb[0], rgb[1], rgb[2]); doc.rect(0, 0, W, 26, 'F');
+      let tx = M; const logo = await cargarLogo();
+      if (logo) { try { const k = Math.min(30 / logo.w, 18 / logo.h, 1); doc.addImage(logo.dataUrl, logo.formato, M, (26 - logo.h * k) / 2, logo.w * k, logo.h * k); tx = M + logo.w * k + 5; } catch (_) {} }
+      doc.setTextColor(txt[0], txt[1], txt[2]); doc.setFont(undefined, 'bold'); doc.setFontSize(15); doc.text(san(doc.splitTextToSize(nombreNegocio(), W - tx - 80)[0]), tx, 12);
+      doc.setFont(undefined, 'normal'); doc.setFontSize(10.5); doc.text('Kardex general valorizado (costo promedio ponderado)', tx, 19.5);
+      doc.setFontSize(8.5); const ah = new Date(); doc.text(san(`Generado: ${fFecha(ah)} ${fHora(ah)}`), W - M, 11, { align: 'right' }); doc.text(san(`Período: ${textoPeriodoG()}`), W - M, 17, { align: 'right' });
+      const l = filasG(), t = totalesG(l);
+      const cuentaNom = pCuenta() ? (ST.cuentas.find(c => c.cuenta === pCuenta()) || {}).nombre : '';
+      let y = 33; doc.setTextColor(90, 90, 110); doc.setFontSize(9);
+      doc.text(san(`${l.length} productos${cuentaNom ? '   ·   Sucursal: ' + cuentaNom : ''}${$('kx-gbuscar').value.trim() ? '   ·   Filtro: ' + $('kx-gbuscar').value.trim() : ''}`), M, y); y += 4;
+      const tarj = [['Valor inicial', din(t.vini)], ['Entradas', din(t.vent)], ['Salidas (costo)', din(t.vsal)], ['Valor final', din(t.vfin)]], aw = (W - 2 * M - 9) / 4;
+      tarj.forEach((c, i) => { const x = M + i * (aw + 3); doc.setDrawColor(222, 222, 232); doc.setFillColor(247, 247, 251); doc.roundedRect(x, y, aw, 14, 2, 2, 'FD');
+        doc.setTextColor(110, 110, 130); doc.setFontSize(7.5); doc.text(c[0], x + 3, y + 5); doc.setTextColor(20, 20, 30); doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text(c[1], x + 3, y + 11.5); doc.setFont(undefined, 'normal'); });
+      y += 19;
+      doc.autoTable({
+        startY: y, margin: { left: M, right: M, bottom: 14 },
+        head: [['Producto', 'Categoría', 'Inicial', 'Valor inicial', 'Entradas', 'Valor entradas', 'Salidas', 'Valor salidas', 'Final', 'Costo prom.', 'Valor final']],
+        body: l.map(f => [san(f.nombre) + (num(f.dif) > 0 ? ' (*)' : ''), san(f.categoria || ''), fmtCant(f.ini), din(f.vini), fmtCant(f.ent), din(f.vent), fmtCant(f.sal), din(f.vsal), fmtCant(f.fin), f.cp != null ? din(f.cp) : '', din(f.vfin)]),
+        foot: [[{ content: `Total (${l.length} productos)`, colSpan: 2 }, '', din(t.vini), '', din(t.vent), '', din(t.vsal), '', '', din(t.vfin)]],
+        showHead: 'everyPage', showFoot: 'lastPage', theme: 'striped',
+        headStyles: { fillColor: rgb, textColor: txt, fontSize: 7.5 }, footStyles: { fillColor: [237, 238, 245], textColor: [20, 20, 30], fontStyle: 'bold', fontSize: 8, halign: 'right' },
+        styles: { fontSize: 7.3, cellPadding: 1.4, overflow: 'linebreak' },
+        columnStyles: Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9, 10].map(k => [k, { halign: 'right', cellWidth: [2, 4, 6, 8].includes(k) ? 15 : 22 }]).concat([[0, { cellWidth: 'auto' }], [1, { cellWidth: 26 }]])),
+        didParseCell: h => { if (h.section === 'head' && h.column.index >= 2) h.cell.styles.halign = 'right'; if (h.column.index === 10 && h.section === 'body') h.cell.styles.fontStyle = 'bold'; },
+      });
+      const n = doc.internal.getNumberOfPages();
+      for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(140, 140, 160);
+        doc.text('Kardex: solo consulta. (*) El producto tiene diferencias sin documento en el período.', M, H - 6); doc.text(`Página ${i} de ${n}`, W - M, H - 6, { align: 'right' }); }
+      doc.save(`Kardex_general_${G.desde || 'inicio'}_${G.hasta || ymd(new Date())}.pdf`);
+      TX.toast('PDF descargado.');
+    } catch (e) { console.error('kardex general pdf:', e); TX.toast('No se pudo crear el PDF. Revisa tu internet.', 'error'); }
+    finally { btn.disabled = false; }
+  }
+  async function exportarGeneralExcel() {
+    if (!G.listo) { TX.toast('Espera a que termine de calcular.', 'error'); return; }
+    const btn = $('kx-gxls'); btn.disabled = true;
+    try {
+      if (!window.ExcelJS) await cargarScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+      const wb = new ExcelJS.Workbook(); wb.creator = 'Negocio360';
+      const ws = wb.addWorksheet('Kardex general', { views: [{ state: 'frozen', ySplit: 5 }], pageSetup: { orientation: 'landscape', paperSize: 1, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+      ws.columns = [{ width: 40 }, { width: 14 }, { width: 18 }, { width: 8 }, { width: 12 }, { width: 15 }, { width: 12 }, { width: 15 }, { width: 12 }, { width: 15 }, { width: 12 }, { width: 14 }, { width: 16 }, { width: 12 }];
+      const color = (await colorMarca()).replace('#', '').toUpperCase();
+      ws.mergeCells('A1:N1'); ws.getCell('A1').value = nombreNegocio(); ws.getCell('A1').font = { bold: true, size: 15 };
+      ws.mergeCells('A2:N2'); ws.getCell('A2').value = 'Kardex general valorizado (costo promedio ponderado) — solo consulta';
+      ws.mergeCells('A3:N3'); ws.getCell('A3').value = `Período: ${textoPeriodoG()}    ·    Generado: ${fFecha(new Date())} ${fHora(new Date())}`;
+      const H = 5;
+      ws.getRow(H).values = ['Producto', 'SKU', 'Categoría', 'Unidad', 'Inicial', 'Valor inicial', 'Entradas', 'Valor entradas', 'Salidas', 'Valor salidas', 'Final', 'Costo promedio', 'Valor final', 'Diferencias'];
+      ws.getRow(H).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color } }; });
+      const l = filasG(); let r = H + 1;
+      l.forEach(f => { ws.getRow(r++).values = [f.nombre, f.sku || '', f.categoria || '', f.unidad || '', num(f.ini), num(f.vini), num(f.ent), num(f.vent), num(f.sal), num(f.vsal), num(f.fin), f.cp == null ? null : num(f.cp), num(f.vfin), num(f.dif) || null]; });
+      const last = r - 1;
+      ws.getRow(r).values = ['Total', '', '', '', null, { formula: `SUBTOTAL(109,F${H + 1}:F${last})` }, null, { formula: `SUBTOTAL(109,H${H + 1}:H${last})` }, null, { formula: `SUBTOTAL(109,J${H + 1}:J${last})` }, null, null, { formula: `SUBTOTAL(109,M${H + 1}:M${last})` }, null];
+      ws.getRow(r).font = { bold: true };
+      for (let i = H + 1; i <= r; i++) { ['E', 'G', 'I', 'K'].forEach(c => { ws.getCell(c + i).numFmt = '#,##0.###'; }); ['F', 'H', 'J', 'L', 'M'].forEach(c => { ws.getCell(c + i).numFmt = '#,##0.00'; }); }
+      ws.autoFilter = { from: { row: H, column: 1 }, to: { row: Math.max(last, H), column: 14 } };
+      const buf = await wb.xlsx.writeBuffer();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = `Kardex_general_${G.desde || 'inicio'}_${G.hasta || ymd(new Date())}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      TX.toast('Excel descargado.');
+    } catch (e) { console.error('kardex general excel:', e); TX.toast('No se pudo crear el Excel. Revisa tu internet.', 'error'); }
+    finally { btn.disabled = false; }
+  }
+  function cambiarVista(v, cargar) {
+    ST.vista = v === 'general' ? 'general' : 'producto';
+    document.querySelectorAll('.kx-vista').forEach(b => b.classList.toggle('on', b.getAttribute('data-vista') === ST.vista));
+    const gen = ST.vista === 'general';
+    $('kx-general').hidden = !gen;
+    document.querySelector('.kx-buscar-wrap').hidden = gen;
+    document.querySelector('.kx-buscador').hidden = gen && $('kx-cuenta-wrap').hidden;
+    if (gen) { $('kx-vacio').hidden = true; $('kx-tarjeta').hidden = true; }
+    else { $('kx-tarjeta').hidden = !ST.datos; $('kx-vacio').hidden = !!ST.datos; }
+    try { const u = new URL(location.href); if (gen) u.searchParams.set('vista', 'general'); else u.searchParams.delete('vista'); history.replaceState(null, '', u); } catch (_) {}
+    if (gen && cargar !== false && !G.listo && !G.pedido) cargarGeneral();
+  }
+
   /* ---------- tutorial ---------- */
   const PASOS_TUTORIAL = [
     { icono: '📒', titulo: 'Bienvenido al Kardex', texto: 'Aquí ves la historia completa de cada producto: todo lo que entró, todo lo que salió y la existencia que quedó después de cada movimiento. Es solo de consulta: no cambia nada.' },
@@ -530,6 +812,7 @@
     { icono: '📅', titulo: 'Elige el período', texto: 'Este mes, el mes anterior, el año, todo el historial o un rango de fechas. Verás el saldo con el que empezó el período y con el que terminó.' },
     { icono: '🧾', titulo: 'Toca un documento', texto: 'Cada venta, compra, producción o ajuste tiene su número. Tócalo para ver el detalle sin salir del Kardex.' },
     { icono: '⚠️', titulo: 'Diferencias sin documento', texto: 'Si la existencia cambió alguna vez sin dejar registro, el Kardex lo muestra en una línea amarilla. Así el saldo siempre coincide con tu existencia real.' },
+    { icono: '💰', titulo: 'Valorizado y todos los productos', texto: 'Toca "Valorizado" para ver costo y valor de cada movimiento al costo promedio ponderado. En "Todos los productos" tienes el inventario inicial, entradas, salidas y final valorizado del período, con totales para tu contador.' },
     { icono: '⬇️', titulo: 'Descarga o imprime', texto: 'Con los botones PDF y Excel te llevas el Kardex del período, con el logo de tu negocio, para tu contador o tus archivos.' },
   ];
   function tutorial(forzar) {
@@ -572,7 +855,8 @@
     document.addEventListener('click', e => { if (!e.target.closest('.kx-buscar-wrap')) cerrarResultados(); });
     $('kx-cuenta').addEventListener('change', () => {
       ST.cuenta = $('kx-cuenta').value || null;
-      ST.producto = null; ST.datos = null; ST.resultados = [];
+      ST.producto = null; ST.datos = null; ST.resultados = []; G.filas = []; G.listo = false; G.pedido++;
+      if (ST.vista === 'general') { cargarGeneral(); return; }
       $('kx-tarjeta').hidden = true; $('kx-vacio').hidden = false;
       try { const u = new URL(location.href); u.searchParams.delete('producto'); if (pCuenta()) u.searchParams.set('cuenta', pCuenta()); else u.searchParams.delete('cuenta'); history.replaceState(null, '', u); } catch (_) {}
       inp.value = ''; inp.focus();
@@ -595,6 +879,27 @@
       const b = e.target.closest('[data-kx-doc]'); if (!b) return;
       abrirDocumento(b.getAttribute('data-kx-doc'), b.getAttribute('data-kx-docid'));
     });
+    document.querySelectorAll('.kx-modo-b').forEach(b => { b.classList.toggle('on', b.getAttribute('data-modo') === ST.modo); b.addEventListener('click', () => {
+      ST.modo = b.getAttribute('data-modo') === 'v' ? 'v' : 'u'; try { localStorage.setItem('n360_kx_modo', ST.modo); } catch (_) {}
+      document.querySelectorAll('.kx-modo-b').forEach(x => x.classList.toggle('on', x === b));
+      if (ST.datos) { pintarMovimientos(); pintarPorTipo(); }
+    }); });
+    document.querySelectorAll('.kx-vista').forEach(b => b.addEventListener('click', () => cambiarVista(b.getAttribute('data-vista'))));
+    document.querySelectorAll('.kx-gper').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('.kx-gper').forEach(x => x.classList.toggle('on', x === b));
+      G.per = b.getAttribute('data-gper'); $('kx-grango').hidden = G.per !== 'rango';
+      if (G.per === 'rango') { if (!$('kx-gdesde').value) $('kx-gdesde').value = G.desde || ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); if (!$('kx-ghasta').value) $('kx-ghasta').value = G.hasta || ymd(new Date()); return; }
+      cargarGeneral();
+    }));
+    $('kx-grango-ver').addEventListener('click', cargarGeneral);
+    let tG = null;
+    $('kx-gbuscar').addEventListener('input', () => { clearTimeout(tG); tG = setTimeout(() => { G.mostrar = 200; pintarGeneral(!G.listo); }, 200); });
+    $('kx-gocultar').addEventListener('change', () => { G.mostrar = 200; pintarGeneral(!G.listo); });
+    $('kx-gmas-btn').addEventListener('click', () => { G.mostrar += 200; pintarGeneral(false); });
+    $('kx-gtabla').addEventListener('click', e => { const b = e.target.closest('[data-kx-gid]'); if (!b) return; cambiarVista('producto', false); abrirProducto(b.getAttribute('data-kx-gid')); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    $('kx-gpdf').addEventListener('click', exportarGeneralPDF);
+    $('kx-gxls').addEventListener('click', exportarGeneralExcel);
+    let tR = null; window.addEventListener('resize', () => { clearTimeout(tR); tR = setTimeout(() => { if (ST.datos && ST.vista === 'producto') pintarGrafica(); }, 200); });
     $('kx-pdf').addEventListener('click', exportarPDF);
     $('kx-xls').addEventListener('click', exportarExcel);
     $('kx-ayuda').addEventListener('click', () => TX.abrir('kx-modal-ayuda'));
@@ -609,6 +914,7 @@
     const q = new URLSearchParams(location.search);
     const c = q.get('cuenta');
     if (c && UUID_RE.test(c) && ST.cuentas.some(x => x.cuenta === c && !x.propia)) { ST.cuenta = c; $('kx-cuenta').value = c; }
+    if (q.get('vista') === 'general') cambiarVista('general');
     const pid = q.get('producto');
     if (pid && UUID_RE.test(pid)) abrirProducto(pid);
     else $('kx-buscar').focus();

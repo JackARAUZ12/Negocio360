@@ -812,6 +812,11 @@
         </div>
       </div>
 
+      <div class="kx-vistas" role="tablist" aria-label="Vista">
+        <button type="button" class="kx-vista on" role="tab" data-vista="producto">📦 Por producto</button>
+        <button type="button" class="kx-vista" role="tab" data-vista="general">📊 Todos los productos</button>
+      </div>
+
       <!-- Buscar producto -->
       <section class="kx-buscador fade-in" aria-label="Buscar producto">
         <div class="kx-cuenta" id="kx-cuenta-wrap" hidden>
@@ -856,6 +861,10 @@
             <button type="button" class="tx-btn tx-btn-primary tx-btn-sm" id="kx-rango-ver">Ver</button>
           </div>
           <div class="kx-filtros-der">
+            <div class="kx-modo" role="group" aria-label="Ver en">
+              <button type="button" class="kx-modo-b on" data-modo="u">Unidades</button>
+              <button type="button" class="kx-modo-b" data-modo="v">Valorizado</button>
+            </div>
             <select class="tx-in" id="kx-ver" aria-label="Mostrar">
               <option value="">Todos los movimientos</option>
               <option value="e">Solo entradas</option>
@@ -870,10 +879,50 @@
         <section class="kx-resumen" id="kx-resumen" aria-label="Resumen del período"></section>
         <div class="kx-aviso" id="kx-aviso" hidden></div>
 
+        <section class="kx-analisis" id="kx-analisis" aria-label="Resumen del período">
+          <div class="kx-panel">
+            <div class="kx-panel-t">Existencia en el período</div>
+            <div class="kx-grafica" id="kx-grafica"></div>
+          </div>
+          <div class="kx-panel">
+            <div class="kx-panel-t">Entradas y salidas por tipo</div>
+            <div id="kx-portipo"></div>
+          </div>
+        </section>
+
         <section class="kx-mov" aria-label="Movimientos">
           <div class="kx-tabla-wrap" id="kx-tabla-wrap"></div>
           <div class="kx-mas" id="kx-mas" hidden><button type="button" class="tx-btn" id="kx-mas-btn">Ver más movimientos</button></div>
         </section>
+      </div>
+
+      <!-- Kardex general valorizado -->
+      <div id="kx-general" hidden>
+        <section class="kx-filtros" aria-label="Período del Kardex general">
+          <div class="kx-periodos" role="group" aria-label="Período">
+            <button type="button" class="kx-gper on" data-gper="mes">Este mes</button>
+            <button type="button" class="kx-gper" data-gper="mesant">Mes anterior</button>
+            <button type="button" class="kx-gper" data-gper="anio">Este año</button>
+            <button type="button" class="kx-gper" data-gper="todo">Todo</button>
+            <button type="button" class="kx-gper" data-gper="rango">Rango…</button>
+          </div>
+          <div class="kx-rango" id="kx-grango" hidden>
+            <label>Desde <input type="date" class="tx-in" id="kx-gdesde" /></label>
+            <label>Hasta <input type="date" class="tx-in" id="kx-ghasta" /></label>
+            <button type="button" class="tx-btn tx-btn-primary tx-btn-sm" id="kx-grango-ver">Ver</button>
+          </div>
+          <div class="kx-filtros-der">
+            <input type="search" class="tx-in" id="kx-gbuscar" placeholder="Filtrar por nombre, SKU o categoría…" aria-label="Filtrar productos" />
+            <button type="button" class="tx-btn tx-btn-sm kx-btn-pdf" id="kx-gpdf">⬇️ PDF</button>
+            <button type="button" class="tx-btn tx-btn-sm kx-btn-xls" id="kx-gxls">⬇️ Excel</button>
+          </div>
+        </section>
+        <label class="kx-check"><input type="checkbox" id="kx-gocultar" checked /> Ocultar productos sin existencia y sin movimientos en el período</label>
+        <div class="kx-progreso" id="kx-gprogreso" hidden><div class="kx-progreso-t" id="kx-gprogreso-t">Calculando…</div><div class="kx-barra"><i id="kx-gbarra"></i></div></div>
+        <section class="kx-resumen" id="kx-gresumen" aria-label="Totales"></section>
+        <section class="kx-mov" aria-label="Kardex general"><div class="kx-tabla-wrap" id="kx-gtabla"></div>
+          <div class="kx-mas" id="kx-gmas" hidden><button type="button" class="tx-btn" id="kx-gmas-btn">Ver más productos</button></div></section>
+        <p class="kx-nota">Valores al <b>costo promedio ponderado</b> que calcula el Kardex con tus compras y producción (puede diferir del costo escrito en Productos). Solo consulta.</p>
       </div>
 
       <!-- Detalle de documento -->
@@ -892,6 +941,8 @@
           <p><b>⚠️ Diferencia sin documento</b>: el sistema guarda la existencia en varios momentos (al comprar, ajustar o trasladar). Si en ese momento la existencia no coincide con la suma de los documentos, el Kardex lo muestra en esta línea, en vez de esconderlo. Suele venir de cambios antiguos que no dejaron registro.</p>
           <p><b>Vendido sin existencia</b>: cuando se vende más de lo que hay, el sistema deja la existencia en 0 y no la pone negativa. El Kardex muestra la venta completa y, en la línea siguiente, la parte que no se pudo descontar.</p>
           <p><b>Existencia inicial</b>: lo que tenía el producto antes del primer documento registrado (por ejemplo, al crearlo).</p>
+          <p><b>Valorizado</b>: cada compra y producción entra a su costo y recalcula el <b>costo promedio ponderado</b>; las ventas y demás salidas salen a ese costo promedio. Las devoluciones, traslados y ajustes entran al costo promedio del momento. El valor es existencia × costo promedio.</p>
+          <p><b>Todos los productos</b> muestra, para el período, la existencia y el valor inicial, entradas, salidas y final de cada producto, con totales para tu contador.</p>
           <p>El Kardex es <b>solo de consulta</b>: no cambia existencias, costos ni ningún otro dato.</p>
         </div>
         <div class="tx-pie"><button type="button" class="tx-btn" id="kx-ver-tutorial">Ver el recorrido</button><button type="button" class="tx-btn tx-btn-primary" onclick="TXcerrar('kx-modal-ayuda')">Entendido</button></div>
