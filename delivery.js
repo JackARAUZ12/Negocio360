@@ -405,6 +405,7 @@ function abrirNuevoPedido() {
     document.getElementById('np-venta-metodo').innerHTML = opciones;
   }
 
+  montarPagoSeparadoDelivery('np-venta', 'np-venta-metodo', totalACobrarVentaDelivery);
   openModal('modal-nuevo-pedido');
 }
 
@@ -702,6 +703,31 @@ async function servicioEnvioDelivery() {
    guardarNuevoPedido() necesita para completar el pedido. Si algo
    falla a medio camino, se detiene y reporta el error -- nunca deja
    una venta a medias sin que el usuario se entere. */
+/* ➗ PAGO SEPARADO (pago-separado.js) -- opcional al cobrar la venta del pedido (anticipo o total) y al
+   cobrar el saldo final. Cada parte es su propia entrada a Caja ligada a la venta: al anular la venta se
+   reversa cada una. Si no se usa, todo queda exactamente igual que antes. */
+const _psDel = {};
+function montarPagoSeparadoDelivery(pref, selectId, total) {
+  if (!window.N360PagoSeparado) return null;
+  if (!_psDel[pref]) _psDel[pref] = N360PagoSeparado.crear({ id: 'del-' + pref, select: selectId, verbo: 'entra', total,
+    bancos: cargarBancosDisponiblesDelivery, ancla: pref + '-banco-elegido-wrap', ocultar: [pref + '-banco-elegir-wrap', pref + '-banco-elegido-wrap'] });
+  _psDel[pref].reset(); _psDel[pref].montar();
+  return _psDel[pref];
+}
+async function leerPagoSeparadoDelivery(pref, total) {
+  const ps = _psDel[pref];
+  if (!ps || !ps.activo()) return { lineas: null };
+  const v = await ps.validar(total);
+  if (!v.ok) return { error: v.msg };
+  const eMon = N360PagoSeparado.errorMoneda(v.lineas, STATE.empresaConfig?.moneda);
+  return eMon ? { error: eMon } : { lineas: v.lineas };
+}
+function totalACobrarVentaDelivery() {
+  const total = round2(totalCarritoDelivery() + envioEnVentaDelivery());
+  return STATE.tipoPagoVentaPedido === 'parcial' ? round2(parseFloat(document.getElementById('np-monto-anticipo')?.value) || 0) : total;
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, () => { if (_psDel['np-venta']) setTimeout(() => _psDel['np-venta'].refrescar(), 0); }));
+
 async function crearVentaDesdeDelivery(numeroPedido) {
   const items = STATE.carritoVentaDelivery;
   const envio = envioEnVentaDelivery();
@@ -713,6 +739,9 @@ async function crearVentaDesdeDelivery(numeroPedido) {
   const metodoNombre = metodoSel?.selectedOptions[0]?.dataset.nombre || 'Efectivo';
   const montoAnticipo = esParcial ? round2(parseFloat(document.getElementById('np-monto-anticipo').value) || 0) : total;
   const saldoPendiente = esParcial ? round2(total - montoAnticipo) : 0;
+  // Pago separado: se valida ANTES de crear la venta (si no cuadra, no se crea nada).
+  const psV = await leerPagoSeparadoDelivery('np-venta', esParcial ? montoAnticipo : total);
+  if (psV.error) throw new Error(psV.error);
 
   const { data: numeroVenta } = await sb.rpc('generar_numero_venta', { p_user_id: STATE.userId });
 
@@ -722,7 +751,7 @@ async function crearVentaDesdeDelivery(numeroPedido) {
     auth_user_id: STATE.userId, numero_venta: numeroVenta || `V-${Date.now()}`,
     cliente_nombre: document.getElementById('np-cliente').value.trim() || 'Consumidor Final',
     subtotal: total, total, costo_total: costoTotal, fecha: todayLocalISO(),
-    metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre,
+    metodo_pago_id: psV.lineas ? null : metodoId, metodo_pago_nombre: psV.lineas ? _psDel['np-venta'].nombreMetodo(psV.lineas) : metodoNombre,
     estado: 'completada', estado_pago: esParcial ? 'pendiente' : 'pagado',
     estado_entrega: 'pendiente', observaciones: `Creada desde Delivery ${numeroPedido}`,
     creado_por_nombre: obtenerNombrePerfilActivo(),
@@ -767,6 +796,15 @@ async function crearVentaDesdeDelivery(numeroPedido) {
       const prod = STATE.productosCacheDelivery.find(p => p.id === d.producto_id);
       if (prod) prod.stock_actual = Math.max(0, Number(prod.stock_actual || 0) + d.delta);
     }
+  }
+
+  // Pago separado: una entrada por parte (todo o nada), ligadas a la venta.
+  if (psV.lineas) {
+    const r = await N360PagoSeparado.registrarComoCaja(sb, psV.lineas, { auth_user_id: STATE.userId, tipo_flujo: 'INGRESO', tipo_movimiento: 'VENTA',
+      concepto: esParcial ? `Anticipo venta ${numeroVenta} — Delivery ${numeroPedido}` : `Venta ${numeroVenta} — Delivery ${numeroPedido}`,
+      referencia_tipo: 'venta', referencia_id: venta.id, fecha: todayLocalISO() });
+    if (!r.ok) throw new Error('No se pudo registrar el cobro en Caja (no quedó nada a medias en Caja): ' + r.error);
+    return { ventaId: venta.id, tipoPago: esParcial ? 'parcial' : 'completo', montoAnticipo: esParcial ? montoAnticipo : total, saldoPendiente, movimientoAnticipoId: r.ids[0] };
   }
 
   // Registrar en Caja el anticipo (si es parcial) o el total (si es
@@ -856,6 +894,12 @@ async function guardarNuevoPedido() {
         return;
       }
     }
+  }
+
+  // Pago separado de la venta: se revisa antes de pedir número o crear nada.
+  if (STATE.modoVentaPedido === 'nueva') {
+    const psChk = await leerPagoSeparadoDelivery('np-venta', totalACobrarVentaDelivery());
+    if (psChk.error) { errEl.textContent = psChk.error; return; }
   }
 
   setBtnLoading('btn-guardar-pedido', true);
@@ -1034,6 +1078,7 @@ function abrirConfirmarSaldo(pedidoId) {
     : '<option value="" data-nombre="Efectivo">Efectivo</option>';
   document.getElementById('cs-metodo').innerHTML = opciones;
 
+  montarPagoSeparadoDelivery('cs', 'cs-metodo', () => Number(STATE.pedidos.find(x => x.id === document.getElementById('cs-pedido-id').value)?.saldo_pendiente) || 0);
   openModal('modal-confirmar-saldo');
 }
 
@@ -1098,6 +1143,8 @@ async function confirmarSaldo() {
   const metodoId = metodoSel.value || null;
   const metodoNombre = metodoSel.selectedOptions[0]?.dataset.nombre || 'Efectivo';
   const monto = Number(p.saldo_pendiente);
+  const psS = await leerPagoSeparadoDelivery('cs', monto);
+  if (psS.error) { errEl.textContent = psS.error; return; }
 
   if (_bancoElegidoSaldo) {
     const bancoInfo = (await cargarBancosDisponiblesDelivery()).find(b => b.id === _bancoElegidoSaldo);
@@ -1109,13 +1156,20 @@ async function confirmarSaldo() {
   }
 
   try {
+    let mov;
+    if (psS.lineas) {
+      const r = await N360PagoSeparado.registrarComoCaja(sb, psS.lineas, { auth_user_id: STATE.userId, tipo_flujo: 'INGRESO', tipo_movimiento: 'VENTA',
+        concepto: `Saldo final venta — Delivery ${p.numero}`, referencia_tipo: 'venta', referencia_id: p.venta_id, fecha: todayLocalISO() });
+      if (!r.ok) throw new Error(r.error);
+      mov = { id: r.ids[0] };
+    } else {
     const { data: ultMov } = await sb.from('movimientos_financieros')
       .select('saldo_resultante').eq('auth_user_id', STATE.userId).eq('estado','completado')
       .order('created_at', { ascending:false }).limit(1).maybeSingle();
     const saldoAnterior = ultMov?.saldo_resultante || 0;
     const saldoResultante = saldoAnterior + monto;
 
-    const { data: mov, error: errMov } = await sb.from('movimientos_financieros').insert({
+    const { data: movIns, error: errMov } = await sb.from('movimientos_financieros').insert({
       auth_user_id: STATE.userId, tipo_flujo: 'INGRESO', tipo_movimiento: 'VENTA',
       concepto: `Saldo final venta — Delivery ${p.numero}`,
       monto, saldo_anterior: saldoAnterior, saldo_resultante: saldoResultante,
@@ -1125,6 +1179,8 @@ async function confirmarSaldo() {
       fecha: todayLocalISO(), estado: 'completado',
     }).select('id').single();
     if (errMov) throw errMov;
+    mov = movIns;
+    }
 
     const { error: errPedido } = await sb.from('delivery_pedidos').update({
       saldo_pagado: true, saldo_pagado_en: new Date().toISOString(), movimiento_saldo_id: mov.id,
