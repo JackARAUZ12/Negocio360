@@ -50,6 +50,11 @@ const rpcInit = (suc) => {
         { id: '22222222-2222-4222-8222-222222222222', nombre: 'Arroz 1 lb', sku: 'ARR-1', codigo_barras: '7441000000024', categoria: 'Granos', unidad: 'lb', stock_actual: 7.25, activo: true }];
       return todos.filter(p => !t || p.nombre.toLowerCase().includes(t) || p.sku.toLowerCase() === t || p.codigo_barras === t); },
     kardex_producto: a => window.__KX(a),
+    kardex_lotes: a => a.p_producto.startsWith('1111') ? { producto: { id: a.p_producto, stock_actual: 222 }, suma_lotes: 200, sin_lote: 22, lotes: [
+      { id: 'l1', lote: 'L-<i>1</i>', vence: '2026-12-01', estado: 'vencido', activo: true, creado: '2026-10-01T12:00:00Z', compra: 'C-000007', compra_id: 'aaaaaaaa-0000-4000-8000-000000000007', inicial: 100, vendido: 30, devuelto: 5, otras: 15, actual: 50, costo: 80, valor: 4000,
+        movs: [{ f: '2026-10-01T12:00:00Z', t: 'entrada_lote', dt: 'compra', di: 'aaaaaaaa-0000-4000-8000-000000000007', doc: 'C-000007', e: 100 }, { f: '2026-11-01T12:00:00Z', t: 'venta', dt: 'venta', di: 'cccccccc-0000-4000-8000-000000000009', doc: 'V-000009', det: 'Ana', s: 30 }, { f: '2026-11-05T12:00:00Z', t: 'devolucion_proveedor', det: 'Prov', s: 5 }] },
+      { id: 'l2', lote: 'L2', vence: '2028-01-01', estado: 'vigente', activo: true, creado: '2026-11-01T12:00:00Z', compra: null, inicial: 150, vendido: 0, devuelto: 0, otras: 0, actual: 150, costo: 90, valor: 13500,
+        movs: [{ f: '2026-11-01T12:00:00Z', t: 'entrada_lote', e: 150 }] }] } : { producto: {}, lotes: [], suma_lotes: 0, sin_lote: 0 },
     kardex_general: a => { window.__GEN = (window.__GEN || []).concat([a]); const total = 130; const filas = [];
       for (let i = a.p_desde_fila; i < Math.min(total, a.p_desde_fila + a.p_cantidad); i++) {
         const vacio = i % 10 === 9;
@@ -108,18 +113,25 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   await page.fill('#kx-buscar', 'ace'); await page.waitForSelector('.kx-res');
   ok((await page.$$('.kx-res')).length === 1, 'el buscador muestra resultados');
   ok(await page.evaluate(() => !document.querySelector('#kx-resultados script')), 'nombre con <script> se muestra como texto');
-  await page.click('.kx-res'); await page.waitForSelector('.kx-tabla tbody tr');
+  await page.click('.kx-res'); await page.waitForSelector('#kx-tabla-wrap .kx-tabla tbody tr');
   ok(await page.isVisible('#kx-tarjeta') && !(await page.isVisible('#kx-vacio')), 'abre la tarjeta Kardex');
   await page.screenshot({ path: path.join(LIBS, 'kx-pc.png') });
-  const filasTabla = await page.$$eval('.kx-tabla tbody tr', t => t.length);
+  const filasTabla = await page.$$eval('#kx-tabla-wrap .kx-tabla tbody tr', t => t.length);
   ok(filasTabla === 151, `muestra saldo inicial + 150 movimientos y pagina (hay ${filasTabla})`);
   ok(await page.isVisible('#kx-mas'), 'botón "Ver más movimientos" visible');
-  ok(await page.$eval('.kx-tabla tbody tr', tr => /Saldo inicial/.test(tr.textContent) && /50/.test(tr.textContent)), 'primera fila: saldo inicial del período = 50');
+  await page.waitForSelector('#kx-lotes .kx-lote-fila');
+  ok(await page.$$eval('#kx-lotes .kx-lote-fila', t => t.length) === 2, 'sección de lotes con 2 lotes');
+  ok(/22 und sin lote/.test(await page.textContent('#kx-lotes')), 'avisa las unidades sin lote asignado');
+  ok(await page.evaluate(() => !document.querySelector('#kx-lotes i')), 'número de lote escapado');
+  await page.click('#kx-lotes .kx-lote-fila'); await page.waitForTimeout(100);
+  ok(await page.isVisible('[data-kx-lote-det="0"]') && /Salidas por vencimiento/.test(await page.textContent('[data-kx-lote-det="0"]')), 'detalle del lote con salidas por vencimiento');
+  ok(/Vencido/.test(await page.textContent('#kx-lotes')), 'lote vencido marcado');
+  ok(await page.$eval('#kx-tabla-wrap .kx-tabla tbody tr', tr => /Saldo inicial/.test(tr.textContent) && /50/.test(tr.textContent)), 'primera fila: saldo inicial del período = 50');
   ok(await page.$$eval('.kx-fila-dif', t => t.length) === 1, 'la diferencia sin documento se resalta');
   ok(await page.isVisible('#kx-aviso'), 'aviso de diferencias visible');
   ok(await page.$eval('#kx-resumen', e => /Saldo inicial/.test(e.textContent) && /Entradas/.test(e.textContent) && /Saldo final/.test(e.textContent)), 'resumen del período con 4 cifras');
   for (let i = 0; i < 2; i++) { await page.click('#kx-mas-btn'); await page.waitForTimeout(100); }
-  ok(await page.$$eval('.kx-tabla tbody tr', t => t.length) === 402, 'al ver todo aparece también el saldo final (402 filas)');
+  ok(await page.$$eval('#kx-tabla-wrap .kx-tabla tbody tr', t => t.length) === 402, 'al ver todo aparece también el saldo final (402 filas)');
   ok(!(await page.isVisible('#kx-mas')), '"Ver más" desaparece al terminar');
   const saldoFinalTxt = await page.$eval('.kx-fila-fin', e => e.textContent);
   ok(/Saldo final/.test(saldoFinalTxt), 'fila de saldo final');
@@ -141,9 +153,9 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   ok(ult.p_desde === '2026-12-01' && ult.p_hasta === '2026-12-10', 'rango al revés se corrige solo');
   // filtro
   await page.selectOption('#kx-ver', 'd'); await page.waitForTimeout(150);
-  ok(await page.$$eval('.kx-tabla tbody tr', t => t.length) === 2 + 1, 'filtro "Solo diferencias" (saldo inicial + 1 + saldo final)');
+  ok(await page.$$eval('#kx-tabla-wrap .kx-tabla tbody tr', t => t.length) === 2 + 1, 'filtro "Solo diferencias" (saldo inicial + 1 + saldo final)');
   await page.selectOption('#kx-ver', 'e'); await page.waitForTimeout(150);
-  ok(await page.$$eval('.kx-tabla tbody tr:not(.kx-fila-ini):not(.kx-fila-fin)', t => t.every(r => /\+/.test(r.children[3].textContent))), 'filtro "Solo entradas"');
+  ok(await page.$$eval('#kx-tabla-wrap .kx-tabla tbody tr:not(.kx-fila-ini):not(.kx-fila-fin)', t => t.every(r => /\+/.test(r.children[3].textContent))), 'filtro "Solo entradas"');
   await page.selectOption('#kx-ver', '');
   // Fase 2: valorizado, gráfica y resumen por tipo
   ok(await page.$eval('#kx-resumen', e => /C\$/.test(e.textContent)), 'el resumen muestra valores en córdobas');
@@ -154,19 +166,19 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   ok(await page.isVisible('#kx-tip') && /und/.test(await page.textContent('#kx-tip')), 'la gráfica muestra el dato al pasar el mouse');
   ok(await page.$$eval('#kx-portipo .kx-pt', x => x.length) === 4, 'resumen por tipo con 4 renglones');
   await page.click('.kx-modo-b[data-modo="v"]'); await page.waitForTimeout(150);
-  ok(await page.$$eval('.kx-tabla thead tr:last-child th', t => t.length) === 12, 'modo valorizado: 12 columnas (entrada, salida y saldo con costo y total)');
-  ok(await page.$eval('.kx-tabla tbody tr:nth-child(2)', tr => /C\$ 90/.test(tr.textContent)), 'la compra entra a su costo (C$ 90)');
+  ok(await page.$$eval('#kx-tabla-wrap .kx-tabla thead tr:last-child th', t => t.length) === 12, 'modo valorizado: 12 columnas (entrada, salida y saldo con costo y total)');
+  ok(await page.$eval('#kx-tabla-wrap .kx-tabla tbody tr:nth-child(2)', tr => /C\$ 90/.test(tr.textContent)), 'la compra entra a su costo (C$ 90)');
   ok(await page.evaluate(() => localStorage.getItem('n360_kx_modo') === 'v'), 'recuerda el modo valorizado');
   await page.screenshot({ path: path.join(LIBS, 'kx-pc-valorizado.png') });
   const [dPdfV] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#kx-pdf')]);
   const pdfV = path.join(LIBS, 'kardex-v.pdf'); await dPdfV.saveAs(pdfV); ok(fs.statSync(pdfV).size > 8000, 'PDF valorizado generado');
   await page.click('.kx-modo-b[data-modo="u"]'); await page.waitForTimeout(100);
   // documento
-  await page.click('.kx-tabla [data-kx-doc="venta"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-lineas');
+  await page.click('#kx-tabla-wrap .kx-tabla [data-kx-doc="venta"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-lineas');
   ok(await page.$eval('#kx-doc-cuerpo', e => /Venta/.test(e.textContent) && /Efectivo/.test(e.textContent)), 'abre el detalle de la venta');
   ok(await page.evaluate(() => !document.querySelector('#kx-doc-cuerpo i, #kx-doc-cuerpo script')), 'detalle del documento escapado');
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
-  await page.click('.kx-tabla [data-kx-doc="movimiento"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-datos');
+  await page.click('#kx-tabla-wrap .kx-tabla [data-kx-doc="movimiento"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-datos');
   ok(await page.$eval('#kx-doc-cuerpo', e => /Traslado/.test(e.textContent) && /Nota/.test(e.textContent)) && await page.evaluate(() => !window.__xss && !document.querySelector('#kx-doc-cuerpo svg')), 'detalle de traslado con nota escapada');
   await page.keyboard.press('Escape');
   // lector: código exacto + Enter abre directo
@@ -215,18 +227,18 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   const anchoVacio = await page.evaluate(() => document.documentElement.scrollWidth);
   ok(anchoVacio <= 360, 'pantalla inicial sin desborde horizontal (' + anchoVacio + ')');
   await page.screenshot({ path: path.join(LIBS, 'kx-movil-vacio.png') });
-  await page.goto(base + '/kardex.html?producto=' + P1); await page.waitForSelector('.kx-card'); await page.waitForTimeout(300);
+  await page.goto(base + '/kardex.html?producto=' + P1); await page.waitForSelector('#kx-tabla-wrap .kx-card'); await page.waitForTimeout(300);
   const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
   ok(ancho <= 360, 'tarjeta Kardex sin desborde horizontal (' + ancho + ')');
-  ok(!(await page.isVisible('.kx-tabla')) && await page.isVisible('.kx-cards'), 'en celular se ven tarjetas, no la tabla');
-  ok(await page.$eval('.kx-card:nth-child(2) .kx-card-saldo', e => /Saldo/.test(e.textContent)), 'cada tarjeta muestra el saldo');
+  ok(!(await page.isVisible('#kx-tabla-wrap .kx-tabla')) && await page.isVisible('#kx-tabla-wrap .kx-cards'), 'en celular se ven tarjetas, no la tabla');
+  ok(await page.$eval('#kx-tabla-wrap .kx-card:nth-child(2) .kx-card-saldo', e => /Saldo/.test(e.textContent)), 'cada tarjeta muestra el saldo');
   const desbordados = await page.evaluate(() => [...document.querySelectorAll('#content *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > 361 && getComputedStyle(e).position !== 'fixed'; }).map(e => e.className || e.tagName).slice(0, 5));
   ok(!desbordados.length, 'ningún elemento se sale del ancho ' + JSON.stringify(desbordados));
   await page.screenshot({ path: path.join(LIBS, 'kx-movil-tarjeta.png'), fullPage: false });
   await page.evaluate(() => window.scrollTo(0, document.querySelector('#kx-resumen').getBoundingClientRect().top + window.scrollY - 70));
   await page.screenshot({ path: path.join(LIBS, 'kx-movil-movs.png') });
   ok(!(await page.isVisible('#kx-rango')), 'celular: fechas del rango ocultas');
-  await page.click('.kx-cards [data-kx-doc="venta"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-lineas');
+  await page.click('#kx-tabla-wrap .kx-cards [data-kx-doc="venta"]'); await page.waitForSelector('#kx-modal-doc.open .kx-doc-lineas');
   ok(await page.evaluate(() => document.querySelector('#kx-modal-doc .tx-box').getBoundingClientRect().right <= 360), 'detalle del documento cabe en el celular');
   await page.screenshot({ path: path.join(LIBS, 'kx-movil-doc.png') });
   await page.keyboard.press('Escape'); await page.click('.kx-modo-b[data-modo="v"]'); await page.waitForTimeout(150);
@@ -247,6 +259,14 @@ const navItems = page => page.evaluate(() => [...document.querySelectorAll('.sid
   ok(await page.evaluate(s => window.__BUSQ[window.__BUSQ.length - 1].p_cuenta === s, SUC), 'busca en la sucursal elegida');
   await page.click('.kx-res'); await page.waitForTimeout(400);
   ok(await page.evaluate(s => window.__LLAMADAS[window.__LLAMADAS.length - 1].p_cuenta === s, SUC), 'el Kardex se pide de la sucursal elegida');
+  await page.click('.kx-vista[data-vista="general"]'); await page.waitForTimeout(300);
+  await page.selectOption('#kx-cuenta', '__todas'); await page.waitForSelector('#kx-gcuentas:not([hidden]) .kx-fila-tot', { timeout: 20000 });
+  ok(await page.$$eval('#kx-gcuentas tbody tr', t => t.length) === 3, 'consolidado: una fila por sucursal + total del grupo');
+  ok(/28,080/.test(await page.textContent('#kx-gresumen')), 'consolidado suma el valor de las 2 cuentas (2 × 14,040)');
+  await page.click('[data-kx-gid^="n:producto 002"]'); await page.waitForSelector('#kx-modal-doc.open [data-kx-abrir]');
+  ok(await page.$$eval('#kx-modal-doc [data-kx-abrir]', t => t.length) === 2, 'producto consolidado muestra su existencia en cada sucursal');
+  await page.click('#kx-modal-doc [data-kx-abrir][data-kx-cta]:not([data-kx-cta=""])'); await page.waitForTimeout(500);
+  ok(await page.evaluate(s => { const u = window.__LLAMADAS[window.__LLAMADAS.length - 1]; return u.p_cuenta === s && u.p_producto.endsWith('000000000002'); }, SUC), '"Ver Kardex" abre el producto en esa sucursal');
   ok(errs.length === 0, 'sin errores de JS (sucursales) ' + errs.join(' | '));
   await ctx.close();
   // usuario restringido sin permiso de Sucursales: no ve el selector

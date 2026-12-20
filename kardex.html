@@ -890,6 +890,8 @@
           </div>
         </section>
 
+        <section class="kx-lotes" id="kx-lotes" aria-label="Lotes" hidden></section>
+
         <section class="kx-mov" aria-label="Movimientos">
           <div class="kx-tabla-wrap" id="kx-tabla-wrap"></div>
           <div class="kx-mas" id="kx-mas" hidden><button type="button" class="tx-btn" id="kx-mas-btn">Ver más movimientos</button></div>
@@ -920,6 +922,7 @@
         <label class="kx-check"><input type="checkbox" id="kx-gocultar" checked /> Ocultar productos sin existencia y sin movimientos en el período</label>
         <div class="kx-progreso" id="kx-gprogreso" hidden><div class="kx-progreso-t" id="kx-gprogreso-t">Calculando…</div><div class="kx-barra"><i id="kx-gbarra"></i></div></div>
         <section class="kx-resumen" id="kx-gresumen" aria-label="Totales"></section>
+        <section class="kx-mov kx-porcuenta" id="kx-gcuentas" aria-label="Por sucursal o bodega" hidden></section>
         <section class="kx-mov" aria-label="Kardex general"><div class="kx-tabla-wrap" id="kx-gtabla"></div>
           <div class="kx-mas" id="kx-gmas" hidden><button type="button" class="tx-btn" id="kx-gmas-btn">Ver más productos</button></div></section>
         <p class="kx-nota">Valores al <b>costo promedio ponderado</b> que calcula el Kardex con tus compras y producción (puede diferir del costo escrito en Productos). Solo consulta.</p>
@@ -942,6 +945,8 @@
           <p><b>Vendido sin existencia</b>: cuando se vende más de lo que hay, el sistema deja la existencia en 0 y no la pone negativa. El Kardex muestra la venta completa y, en la línea siguiente, la parte que no se pudo descontar.</p>
           <p><b>Existencia inicial</b>: lo que tenía el producto antes del primer documento registrado (por ejemplo, al crearlo).</p>
           <p><b>Valorizado</b>: cada compra y producción entra a su costo y recalcula el <b>costo promedio ponderado</b>; las ventas y demás salidas salen a ese costo promedio. Las devoluciones, traslados y ajustes entran al costo promedio del momento. El valor es existencia × costo promedio.</p>
+          <p><b>Lotes</b>: si el producto maneja lotes, ves cada lote con su vencimiento, lo que entró, lo vendido con ese lote, lo devuelto al proveedor y lo que hay. El sistema descuenta los lotes por vencimiento sin anotar de cuál salió cada unidad; esa parte aparece como <b>"salidas por vencimiento"</b>, para que cada lote cuadre con su existencia real.</p>
+          <p><b>Consolidado</b>: la central puede elegir "Todas las sucursales y bodegas" en Todos los productos y ver el inventario sumado, con el detalle por sucursal. Los traslados entre tus sucursales salen de una y entran en otra, así que en el total se compensan.</p>
           <p><b>Todos los productos</b> muestra, para el período, la existencia y el valor inicial, entradas, salidas y final de cada producto, con totales para tu contador.</p>
           <p>El Kardex es <b>solo de consulta</b>: no cambia existencias, costos ni ningún otro dato.</p>
         </div>

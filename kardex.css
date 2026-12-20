@@ -238,3 +238,17 @@
 .kx-tabla.kx-val-t tbody td{padding:8px 7px}
 .kx-tabla.kx-val-t .kx-tipo{min-width:150px}
 .kx-tabla.kx-val-t .kx-tipo-t small{max-width:260px}
+
+/* ---- Fase 3: lotes y consolidado ---- */
+.kx-lotes{background:var(--bg-surface);border:1px solid var(--border);border-radius:16px;margin-bottom:12px;overflow:hidden}
+.kx-lotes-cab{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--border)}
+.kx-lotes-cab b{font-size:14px}
+.kx-lotes-cab small{font-size:12px;color:var(--text-secondary)}
+.kx-lote-fila{cursor:pointer}
+.kx-lote-det td{background:var(--bg-surface-2);padding:8px 14px!important}
+.kx-lote-movs{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.kx-lote-movs div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.kx-lote-movs span.f{color:var(--text-muted);min-width:86px}
+.kx-lote-movs span.c{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums}
+.kx-porcuenta{margin-bottom:12px}
+.kx-porcuenta .kx-panel-t{padding:12px 16px 0}

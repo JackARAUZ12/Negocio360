@@ -121,10 +121,12 @@
       if (pf && pf.tipo !== 'admin' && !(pf.modulos || []).includes('sucursales')) ST.cuentas = ST.cuentas.filter(c => c.propia);
     } catch (_) {}
     if (ST.cuentas.length > 1) {
-      $('kx-cuenta').innerHTML = ST.cuentas.map(c => `<option value="${esc(c.propia ? '' : c.cuenta)}">${esc(c.propia ? (c.nombre || 'Mi negocio') + ' (este negocio)' : (c.nombre || 'Sucursal') + (c.tipo === 'bodega' ? ' · bodega' : ''))}</option>`).join('');
+      $('kx-cuenta').innerHTML = ST.cuentas.map(c => `<option value="${esc(c.propia ? '' : c.cuenta)}">${esc(nombreCuenta(c))}</option>`).join('') +
+        `<option value="__todas" id="kx-op-todas" hidden>Todas las sucursales y bodegas (consolidado)</option>`;
       $('kx-cuenta-wrap').hidden = false;
     }
   }
+  const nombreCuenta = c => c.propia ? (c.nombre || 'Mi negocio') + ' (este negocio)' : (c.nombre || 'Sucursal') + (c.tipo === 'bodega' ? ' · bodega' : '');
   const pCuenta = () => (ST.cuenta && UUID_RE.test(ST.cuenta) ? ST.cuenta : null);
 
   /* ---------- buscador ---------- */
@@ -203,6 +205,39 @@
     if (pedido !== ST.pedido) return;
     ST.datos = data; ST.mostrar = POR_PAGINA;
     pintarTodo();
+    cargarLotes(pedido);
+  }
+
+  /* ---------- lotes ---------- */
+  async function cargarLotes(pedido) {
+    const box = $('kx-lotes'); box.hidden = true; box.innerHTML = '';
+    let d;
+    try { d = await rpc('kardex_lotes', { p_producto: ST.producto, p_cuenta: pCuenta() }); } catch (e) { console.warn('kardex lotes:', e); return; }
+    if (pedido !== ST.pedido || !d || !(d.lotes || []).length) return;
+    ST.lotes = d; pintarLotes(); box.hidden = false;
+  }
+  const ESTADO_LOTE = { vencido: ['rojo', 'Vencido'], por_vencer: ['ambar', 'Vence pronto'], vigente: ['verde', 'Vigente'], sin_fecha: ['', 'Sin fecha'] };
+  function pintarLotes() {
+    const d = ST.lotes, M = n => esc(TX.fmtMoneda(n)), u = unidad();
+    const chip = l => { const e = ESTADO_LOTE[l.estado] || ESTADO_LOTE.sin_fecha; return `<span class="kx-chip ${e[0]}">${e[1]}${l.vence ? ' · ' + esc(fCorta(l.vence)) : ''}</span>${l.activo ? '' : ' <span class="kx-chip">Inactivo</span>'}`; };
+    const otras = n => n > 0.0005 ? `<span class="kx-s">−${esc(fmtCant(n))}</span>` : n < -0.0005 ? `<span class="kx-e">+${esc(fmtCant(-n))}</span>` : '<span class="kx-cero">—</span>';
+    const movs = l => `<div class="kx-lote-movs">${(l.movs || []).map(m => {
+        const t = m.t === 'entrada_lote' ? '📥 Entró al lote' + (m.doc ? '' : ' (ingreso manual)') : m.t === 'venta' ? '🛒 Venta' : m.t === 'venta_anulada' ? '↩️ Venta anulada (el sistema no repuso el lote)' : '📤 Devolución al proveedor';
+        const doc = m.dt && m.di && UUID_RE.test(m.di) ? `<button type="button" class="kx-doc" data-kx-doc="${esc(m.dt)}" data-kx-docid="${esc(m.di)}">${esc(m.doc || 'Ver')}</button>` : (m.doc ? `<span class="kx-doc sin">${esc(m.doc)}</span>` : '');
+        return `<div><span class="f">${esc(fFecha(m.f))}</span>${doc}<span>${esc(t)}${m.det ? ' · ' + esc(m.det) : ''}</span><span class="c ${m.e ? 'kx-e' : 'kx-s'}">${m.e ? '+' + esc(fmtCant(m.e)) : '−' + esc(fmtCant(m.s))}</span></div>`; }).join('')}
+        ${Math.abs(num(l.otras)) > 0.0005 ? `<div><span class="f"></span><span>${num(l.otras) > 0 ? '📦 Salidas por vencimiento (el sistema no anotó de qué lote salieron)' : '✏️ Ajuste a favor (sin documento por lote)'}</span><span class="c ${num(l.otras) > 0 ? 'kx-s' : 'kx-e'}">${num(l.otras) > 0 ? '−' : '+'}${esc(fmtCant(Math.abs(num(l.otras))))}</span></div>` : ''}
+        <div><span class="f"></span><b>Existencia del lote</b><span class="c">${esc(fmtCant(l.actual))}</span></div></div>`;
+    const filas = d.lotes.map((l, i) => `<tr class="kx-lote-fila" data-kx-lote="${i}"><td><b>${esc(l.lote || 'Sin número')}</b><small style="display:block;color:var(--text-muted);font-size:11.5px">${l.compra ? 'Compra ' + esc(l.compra) : 'Entró el ' + esc(fFecha(l.creado))}</small></td>
+      <td>${chip(l)}</td><td class="n">${esc(fmtCant(l.inicial))}</td><td class="n">${num(l.vendido) ? `<span class="kx-s">−${esc(fmtCant(l.vendido))}</span>` : '<span class="kx-cero">—</span>'}</td>
+      <td class="n">${num(l.devuelto) ? `<span class="kx-s">−${esc(fmtCant(l.devuelto))}</span>` : '<span class="kx-cero">—</span>'}</td><td class="n">${otras(num(l.otras))}</td>
+      <td class="n kx-saldo">${esc(fmtCant(l.actual))}</td><td class="n">${M(l.valor)}</td></tr>
+      <tr class="kx-lote-det" data-kx-lote-det="${i}" hidden><td colspan="8">${movs(l)}</td></tr>`).join('');
+    const cards = d.lotes.map((l, i) => `<div class="kx-card"><div class="kx-card-top"><div class="kx-tipo-t"><b>Lote ${esc(l.lote || 'sin número')}</b><small>${chip(l)}</small></div><div class="kx-card-fecha"><b style="color:var(--text-primary);font-size:15px">${esc(fmtCant(l.actual))}</b><br>${M(l.valor)}</div></div>
+      <div class="kx-card-val"><span>Entró <b>${esc(fmtCant(l.inicial))}</b></span><span>Vendido <b>${esc(fmtCant(l.vendido))}</b></span>${num(l.devuelto) ? `<span>Devuelto <b>${esc(fmtCant(l.devuelto))}</b></span>` : ''}${Math.abs(num(l.otras)) > 0.0005 ? `<span>Por vencimiento <b>${esc(fmtCant(l.otras))}</b></span>` : ''}</div>
+      <details><summary style="font-size:12.5px;color:var(--accent);cursor:pointer">Ver movimientos del lote</summary>${movs(l)}</details></div>`).join('');
+    const sinLote = num(d.sin_lote);
+    $('kx-lotes').innerHTML = `<div class="kx-lotes-cab"><div><b>💊 Lotes (${d.lotes.length})</b><br><small>En lotes: ${esc(fmtCant(d.suma_lotes))}${esc(u)} · ${Math.abs(sinLote) < 0.0005 ? 'cuadra con la existencia del producto' : sinLote > 0 ? `${esc(fmtCant(sinLote))}${esc(u)} sin lote asignado` : `los lotes tienen ${esc(fmtCant(-sinLote))}${esc(u)} más que la existencia`}</small></div><small>Toca un lote para ver sus movimientos</small></div>
+      <div class="kx-tabla-wrap"><table class="kx-tabla"><thead><tr><th>Lote</th><th>Vencimiento</th><th class="n">Entró</th><th class="n">Vendido</th><th class="n">Devuelto</th><th class="n">Por vencimiento</th><th class="n">Existencia</th><th class="n">Valor</th></tr></thead><tbody>${filas}</tbody></table><div class="kx-cards">${cards}</div></div>`;
   }
 
   function filasVisibles() {
@@ -648,7 +683,10 @@
     }
   }
   const textoPeriodoG = () => (!G.desde && !G.hasta) ? 'Todo el historial' : `${fCorta(G.desde)} al ${fCorta(G.hasta)}`;
+  const consolidado = () => ST.cuenta === '__todas';
   async function cargarGeneral() {
+    if (consolidado()) return cargarConsolidado();
+    $('kx-gcuentas').hidden = true;
     periodoG();
     const pedido = ++G.pedido; G.filas = []; G.listo = false; G.mostrar = 200;
     $('kx-gprogreso').hidden = false; $('kx-gbarra').style.width = '0%'; $('kx-gprogreso-t').textContent = 'Calculando el Kardex de tus productos…';
@@ -695,6 +733,71 @@
     return l.reduce((a, f) => ({ vini: a.vini + num(f.vini), vent: a.vent + num(f.vent), vsal: a.vsal + num(f.vsal), vfin: a.vfin + num(f.vfin), dif: a.dif + (num(f.dif) > 0 ? 1 : 0), mov: a.mov + (num(f.ent) || num(f.sal) ? 1 : 0) }),
       { vini: 0, vent: 0, vsal: 0, vfin: 0, dif: 0, mov: 0 });
   }
+  async function paginasCuenta(cuenta, pedido, alLote) {
+    let desde = 0, total = null, filas = [];
+    while (total === null || desde < total) {
+      let data, intentos = 0;
+      for (;;) {
+        try { data = await rpc('kardex_general', { p_desde: G.desde, p_hasta: G.hasta, p_cuenta: cuenta, p_desde_fila: desde, p_cantidad: LOTE_G }); break; }
+        catch (e) { if (++intentos >= 3 || /autorizado|sesi/i.test(String(e && e.message))) throw e; await new Promise(r => setTimeout(r, 1200 * intentos)); }
+      }
+      if (pedido !== G.pedido) return null;
+      total = num(data && data.total); const lote = (data && data.filas) || [];
+      filas = filas.concat(lote); desde += LOTE_G; alLote(filas.length, total);
+      if (!lote.length) break;
+    }
+    return filas;
+  }
+  async function cargarConsolidado() {
+    periodoG();
+    const pedido = ++G.pedido; G.filas = []; G.listo = false; G.mostrar = 200; G.porCuenta = [];
+    $('kx-gprogreso').hidden = false; $('kx-gbarra').style.width = '0%';
+    $('kx-gtabla').innerHTML = ''; $('kx-gresumen').innerHTML = ''; $('kx-gmas').hidden = true; $('kx-gcuentas').hidden = true;
+    const mapa = new Map();
+    try {
+      for (let i = 0; i < ST.cuentas.length; i++) {
+        const c = ST.cuentas[i], nom = nombreCuenta(c);
+        const filas = await paginasCuenta(c.propia ? null : c.cuenta, pedido, (n, t) => {
+          $('kx-gprogreso-t').textContent = `Calculando ${nom} (${i + 1} de ${ST.cuentas.length})… ${n} de ${t} productos`;
+          $('kx-gbarra').style.width = Math.round((i + (t ? n / t : 1)) / ST.cuentas.length * 100) + '%';
+        });
+        if (filas === null) return;
+        const tot = totalesG(filas);
+        G.porCuenta.push({ cuenta: c.propia ? '' : c.cuenta, nombre: nom, productos: filas.filter(f => num(f.fin) || num(f.ent) || num(f.sal)).length, ...tot });
+        filas.forEach(f => {
+          const k = quitarTildes(f.nombre).replace(/\s+/g, ' ').trim();
+          const a = mapa.get(k) || { id: 'n:' + k, nombre: f.nombre, sku: f.sku, categoria: f.categoria, unidad: f.unidad, ini: 0, ent: 0, sal: 0, fin: 0, vini: 0, vent: 0, vsal: 0, vfin: 0, dif: 0, partes: [] };
+          ['ini', 'ent', 'sal', 'fin', 'vini', 'vent', 'vsal', 'vfin', 'dif'].forEach(x => { a[x] += num(f[x]); });
+          a.partes.push({ cuenta: c.propia ? '' : c.cuenta, nombreCuenta: nom, id: f.id, fin: num(f.fin), vfin: num(f.vfin) });
+          mapa.set(k, a);
+        });
+      }
+      G.filas = [...mapa.values()].map(a => ({ ...a, cp: a.fin > 0.0005 ? a.vfin / a.fin : null })).sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
+      G.listo = true; $('kx-gprogreso').hidden = true;
+      pintarPorCuenta(); pintarGeneral(false);
+    } catch (e) {
+      if (pedido !== G.pedido) return;
+      $('kx-gprogreso').hidden = true;
+      $('kx-gtabla').innerHTML = `<div class="kx-sinmov">${esc(msgError(e))}<br><br><button type="button" class="tx-btn" id="kx-greintentar">Reintentar</button></div>`;
+      $('kx-greintentar').onclick = cargarGeneral;
+    }
+  }
+  function pintarPorCuenta() {
+    const M = n => esc(TX.fmtMoneda(n)), l = G.porCuenta || [];
+    const t = l.reduce((a, c) => ({ vini: a.vini + c.vini, vent: a.vent + c.vent, vsal: a.vsal + c.vsal, vfin: a.vfin + c.vfin }), { vini: 0, vent: 0, vsal: 0, vfin: 0 });
+    $('kx-gcuentas').innerHTML = `<div class="kx-panel-t">Por sucursal o bodega</div><div class="kx-tabla-wrap"><table class="kx-tabla" style="display:table"><thead><tr><th>Sucursal / bodega</th><th class="n">Valor inicial</th><th class="n">Entradas</th><th class="n">Salidas</th><th class="n">Valor final</th></tr></thead><tbody>
+      ${l.map(c => `<tr><td><b>${esc(c.nombre)}</b><small style="display:block;color:var(--text-muted);font-size:11.5px">${c.productos} producto(s) con existencia o movimiento</small></td><td class="n">${M(c.vini)}</td><td class="n kx-e">${M(c.vent)}</td><td class="n kx-s">${M(c.vsal)}</td><td class="n kx-saldo">${M(c.vfin)}</td></tr>`).join('')}
+      <tr class="kx-fila-tot"><td>Total del grupo</td><td class="n">${M(t.vini)}</td><td class="n kx-e">${M(t.vent)}</td><td class="n kx-s">${M(t.vsal)}</td><td class="n">${M(t.vfin)}</td></tr></tbody></table></div>`;
+    $('kx-gcuentas').hidden = false;
+  }
+  function abrirPartes(f) {
+    const M = n => esc(TX.fmtMoneda(n));
+    $('kx-doc-cuerpo').innerHTML = `<div class="kx-doc-cab"><h3>📊 ${esc(f.nombre)}</h3></div><p style="font-size:13px;color:var(--text-secondary)">Existencia y valor en cada sucursal o bodega (${esc(textoPeriodoG())}).</p>
+      <div class="tx-scroll"><table class="kx-doc-lineas"><thead><tr><th>Sucursal / bodega</th><th class="n">Existencia</th><th class="n">Valor</th><th></th></tr></thead><tbody>
+      ${f.partes.map(p => `<tr><td>${esc(p.nombreCuenta)}</td><td class="n">${esc(fmtCant(p.fin))}</td><td class="n">${M(p.vfin)}</td><td class="n"><button type="button" class="tx-btn tx-btn-sm" data-kx-abrir="${esc(p.id)}" data-kx-cta="${esc(p.cuenta)}">Ver Kardex</button></td></tr>`).join('')}
+      </tbody></table></div>`;
+    TX.abrir('kx-modal-doc');
+  }
   function pintarGeneral(parcial) {
     const l = filasG(), t = totalesG(l), M = n => esc(TX.fmtMoneda(n));
     $('kx-gresumen').innerHTML = `
@@ -737,7 +840,7 @@
       doc.setFont(undefined, 'normal'); doc.setFontSize(10.5); doc.text('Kardex general valorizado (costo promedio ponderado)', tx, 19.5);
       doc.setFontSize(8.5); const ah = new Date(); doc.text(san(`Generado: ${fFecha(ah)} ${fHora(ah)}`), W - M, 11, { align: 'right' }); doc.text(san(`Período: ${textoPeriodoG()}`), W - M, 17, { align: 'right' });
       const l = filasG(), t = totalesG(l);
-      const cuentaNom = pCuenta() ? (ST.cuentas.find(c => c.cuenta === pCuenta()) || {}).nombre : '';
+      const cuentaNom = consolidado() ? 'Todas (consolidado)' : pCuenta() ? (ST.cuentas.find(c => c.cuenta === pCuenta()) || {}).nombre : '';
       let y = 33; doc.setTextColor(90, 90, 110); doc.setFontSize(9);
       doc.text(san(`${l.length} productos${cuentaNom ? '   ·   Sucursal: ' + cuentaNom : ''}${$('kx-gbuscar').value.trim() ? '   ·   Filtro: ' + $('kx-gbuscar').value.trim() : ''}`), M, y); y += 4;
       const tarj = [['Valor inicial', din(t.vini)], ['Entradas', din(t.vent)], ['Salidas (costo)', din(t.vsal)], ['Valor final', din(t.vfin)]], aw = (W - 2 * M - 9) / 4;
@@ -774,7 +877,7 @@
       const color = (await colorMarca()).replace('#', '').toUpperCase();
       ws.mergeCells('A1:N1'); ws.getCell('A1').value = nombreNegocio(); ws.getCell('A1').font = { bold: true, size: 15 };
       ws.mergeCells('A2:N2'); ws.getCell('A2').value = 'Kardex general valorizado (costo promedio ponderado) — solo consulta';
-      ws.mergeCells('A3:N3'); ws.getCell('A3').value = `Período: ${textoPeriodoG()}    ·    Generado: ${fFecha(new Date())} ${fHora(new Date())}`;
+      ws.mergeCells('A3:N3'); ws.getCell('A3').value = `${consolidado() ? 'Consolidado de todas las sucursales y bodegas    ·    ' : ''}Período: ${textoPeriodoG()}    ·    Generado: ${fFecha(new Date())} ${fHora(new Date())}`;
       const H = 5;
       ws.getRow(H).values = ['Producto', 'SKU', 'Categoría', 'Unidad', 'Inicial', 'Valor inicial', 'Entradas', 'Valor entradas', 'Salidas', 'Valor salidas', 'Final', 'Costo promedio', 'Valor final', 'Diferencias'];
       ws.getRow(H).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color } }; });
@@ -797,6 +900,8 @@
     document.querySelectorAll('.kx-vista').forEach(b => b.classList.toggle('on', b.getAttribute('data-vista') === ST.vista));
     const gen = ST.vista === 'general';
     $('kx-general').hidden = !gen;
+    const opT = $('kx-op-todas'); if (opT) opT.hidden = !gen;
+    if (!gen && ST.cuenta === '__todas') { ST.cuenta = null; $('kx-cuenta').value = ''; G.listo = false; G.pedido++; }
     document.querySelector('.kx-buscar-wrap').hidden = gen;
     document.querySelector('.kx-buscador').hidden = gen && $('kx-cuenta-wrap').hidden;
     if (gen) { $('kx-vacio').hidden = true; $('kx-tarjeta').hidden = true; }
@@ -896,7 +1001,18 @@
     $('kx-gbuscar').addEventListener('input', () => { clearTimeout(tG); tG = setTimeout(() => { G.mostrar = 200; pintarGeneral(!G.listo); }, 200); });
     $('kx-gocultar').addEventListener('change', () => { G.mostrar = 200; pintarGeneral(!G.listo); });
     $('kx-gmas-btn').addEventListener('click', () => { G.mostrar += 200; pintarGeneral(false); });
-    $('kx-gtabla').addEventListener('click', e => { const b = e.target.closest('[data-kx-gid]'); if (!b) return; cambiarVista('producto', false); abrirProducto(b.getAttribute('data-kx-gid')); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    $('kx-gtabla').addEventListener('click', e => { const b = e.target.closest('[data-kx-gid]'); if (!b) return;
+      const id = b.getAttribute('data-kx-gid');
+      if (consolidado()) { const f = G.filas.find(x => x.id === id); if (f) abrirPartes(f); return; }
+      cambiarVista('producto', false); abrirProducto(id); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    $('kx-doc-cuerpo').addEventListener('click', e => { const b = e.target.closest('[data-kx-abrir]'); if (!b) return;
+      TX.cerrar('kx-modal-doc'); const c = b.getAttribute('data-kx-cta') || null;
+      ST.cuenta = c; $('kx-cuenta').value = c || ''; ST.datos = null;
+      cambiarVista('producto', false); abrirProducto(b.getAttribute('data-kx-abrir')); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    $('kx-lotes').addEventListener('click', e => {
+      const d = e.target.closest('[data-kx-doc]'); if (d) { abrirDocumento(d.getAttribute('data-kx-doc'), d.getAttribute('data-kx-docid')); return; }
+      const f = e.target.closest('[data-kx-lote]'); if (!f) return;
+      const det = $('kx-lotes').querySelector(`[data-kx-lote-det="${f.getAttribute('data-kx-lote')}"]`); if (det) det.hidden = !det.hidden; });
     $('kx-gpdf').addEventListener('click', exportarGeneralPDF);
     $('kx-gxls').addEventListener('click', exportarGeneralExcel);
     let tR = null; window.addEventListener('resize', () => { clearTimeout(tR); tR = setTimeout(() => { if (ST.datos && ST.vista === 'producto') pintarGrafica(); }, 200); });

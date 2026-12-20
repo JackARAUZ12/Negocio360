@@ -3,8 +3,8 @@
 | Fase | Estado | Integrada a main | Notas |
 |---|---|---|---|
 | 1 — Kardex por producto en unidades | Terminada y probada | Sí (c32874b, integrada desde la sesión principal) | Reglas y cuadre en PLAN.md |
-| 2 — Valorizado | Terminada y probada | Pendiente (la integra la sesión principal) | Valuación en PLAN.md |
-| 3 — Lotes y sucursales | Pendiente | | |
+| 2 — Valorizado | Terminada y probada | Sí (2db27fc) | Valuación en PLAN.md |
+| 3 — Lotes y sucursales | Terminada y probada | Pendiente (la integra la sesión principal) | Informe final en INFORME_CUADRE.md |
 
 ## Bitácora
 - 2026-12-19: creada la rama `modulo-kardex` con el plan (`PLAN.md`).
@@ -19,3 +19,9 @@
   - Base de datos (solo funciones `kardex_*`): `kardex_fuentes` ahora da el costo neto de compras; nueva `kardex_calcular` (interna, sin acceso desde la app) con costo promedio ponderado; `kardex_producto` la usa (misma firma); nueva `kardex_general` (por páginas, máx. 100). Probado primero en transacción revertida; migración `kardex_fase2_valorizado`.
   - Pantalla: botón Unidades/Valorizado (se recuerda); tabla valorizada (entrada, salida y saldo con costo y total); valores en el resumen; costo promedio y valor del inventario del Kardex en el encabezado; gráfica de existencia del período (con dato al pasar el dedo/mouse); entradas y salidas por tipo; vista "Todos los productos" (inicial, entradas, salidas, final, costo y valor por producto, totales, filtro, ocultar vacíos, barra de avance) con PDF y Excel; PDF y Excel del producto con valores.
   - Pruebas: SQL revertido (400 productos, invariantes 100%), cuenta grande, permisos (`kardex_calcular` sin acceso; general de otra cuenta bloqueado), Playwright ampliado (gráfica, valorizado, general, exportes, celular 360 px): todo pasa.
+- 2026-12-20 — Fase 2 integrada a `main` (2db27fc).
+- 2026-12-20 — **Fase 3 (lotes, sucursales e informe final)**:
+  - Base de datos: nueva `kardex_lotes` (solo lectura, mismos permisos). Por cada lote muestra la entrada con su compra, las ventas con ese lote, las devoluciones al proveedor y las "salidas por vencimiento" sin documento por lote. Probada en transacción revertida; migración `kardex_fase3_lotes`.
+  - Pantalla: sección **Lotes** en la tarjeta del producto (vencimiento con estado, detalle por lote, aviso de unidades sin lote). En "Todos los productos", la central puede elegir **Todas las sucursales y bodegas (consolidado)**: ve la tabla por sucursal con total del grupo y los productos sumados por nombre; al tocar uno ve su existencia en cada sucursal y puede abrir su Kardex. Los PDF y Excel indican "consolidado".
+  - Cuadre a gran escala: 5,017 productos (30% al azar), 97.8% sin diferencias. Ver `INFORME_CUADRE.md`.
+  - Pruebas Playwright ampliadas (lotes, consolidado, "Ver Kardex" por sucursal): todo pasa. No se tocaron archivos compartidos en esta fase.
