@@ -40,3 +40,12 @@
   transacciones revertidas: 2 partes = 2 certificados + 2 entradas a Caja; tope del total; banco inexistente en la 2ª
   parte = no queda ninguna; proforma no aprobada = se rechaza. El componente ahora dice "cobrar" y "entra a Caja" cuando es
   un ingreso. Pruebas: `pago-separado/pruebas/proformas.js` (computadora y celular 360 px) — todo pasa.
+- 2026-12-20 — **Corrección Fase 2 (Cuentas por pagar)**, aprobada por Jack. Al probar contra la base real se vio que la
+  regla `cxp_pago_anular_desde_caja` (se dispara al anular un pago a proveedor) busca el pago por monto exacto. Con pago
+  separado no lo encontraba, así que una parte fallida no se podía revertir y el abono no se podía anular desde Caja.
+  Ajuste mínimo (migración `20261220b_pago_separado_cxp_anular.sql`, respaldo del original en
+  `respaldo_correcciones_20261015/pago_separado_20261220/`): si el movimiento es "parte" de un pago separado, el pago se
+  identifica por su comprobante. Si el pago aún no existe, no hace nada; si existe, lo devuelve completo y anula las
+  demás partes. Probado en la base real en transacción revertida: abono separado; anular la parte 2 desde Caja anula la 1
+  y la deuda vuelve exacta; reversión a mitad sin error; pago normal se anula igual que antes; pago normal sin coincidencia
+  sigue bloqueado con el mismo mensaje.

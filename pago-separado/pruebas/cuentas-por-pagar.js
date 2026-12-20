@@ -87,6 +87,8 @@ const pagar = (page, id, monto, partes, ret) => page.evaluate(async ([id, monto,
   let pg = db.cuentas_por_pagar_pagos.slice(-1)[0];
   ok(pg && pg.monto === 600 && pg.metodo_pago_nombre === 'Pago separado (Efectivo + Transferencia)' && pg.metodo_pago_id == null && /Pago separado:/.test(pg.observaciones || ''), 'el historial de pagos dice "Pago separado (Efectivo + Transferencia)" con el detalle');
   ok(eg.every(m => m.concepto.includes(pg.comprobante_numero)), 'cada parte lleva el número del comprobante (para ubicarlas)');
+  // La regla de la base (cxp_pago_anular_desde_caja) reconoce las partes por este formato exacto.
+  ok(eg.every(m => { const r = / · (PAG-[^ ]+) · parte [0-9]+ de [0-9]+/.exec(m.concepto); return r && r[1] === pg.comprobante_numero; }), 'el concepto de cada parte tiene el formato que reconoce la base al anular desde Caja');
   ok(await page.evaluate(() => window.__TOASTS.some(t => /2 partes/.test(t[0]))), 'avisa: "salió de Caja en 2 partes"');
 
   console.log('— Un solo método: igual que antes');
