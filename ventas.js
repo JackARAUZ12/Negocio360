@@ -5492,6 +5492,10 @@ function renderMetodosPagoModal() {
     <div class="metodo-card ${S.metodoPagoId==='fiado' ? 'selected' : ''}" onclick="seleccionarFiado()" title="El cliente se lleva lo comprado y paga después">
       <span class="mc-icon">📒</span>
       <span class="mc-name">Fiado</span>
+    </div>` : '') + ((window.N360CreditoVentas && N360CreditoVentas.disponible() && !S._motorClinica) ? `
+    <div class="metodo-card" onclick="N360CreditoVentas.desdeCarrito()" title="El cliente paga en cuotas o en una fecha: se abre el formulario de Créditos con estos productos">
+      <span class="mc-icon">💳</span>
+      <span class="mc-name">A crédito</span>
     </div>` : '');
   if (window.N360Vuelto) N360Vuelto.refrescar('nv');   // "¿Con cuánto paga?" (solo Efectivo)
 }

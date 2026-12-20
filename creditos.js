@@ -1778,6 +1778,7 @@
     document.getElementById('btn-crear-credito').textContent = 'Crear crédito';
     const selTipo = document.getElementById('nc-tipo');
     if (selTipo) selTipo.disabled = false;
+    ['tipo-credito-venta-btn', 'tipo-credito-financiero-btn'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = ''; });
     CS.ncItems = [];
     CS.escalaPendiente = null;
     renderNCItems();
@@ -1800,6 +1801,19 @@
     openModal('modal-nuevo-credito');
   }
   window.abrirNuevoCredito = abrirNuevoCredito;
+
+  // Créditos queda para SEGUIMIENTO: aquí se crean los préstamos de dinero; las ventas a crédito se hacen
+  // desde Ventas (botón "💳 Nuevo crédito" o "A crédito" al cobrar), donde quedan con su número V- en orden.
+  function abrirNuevoPrestamo() {
+    abrirNuevoCredito();
+    setTipoCredito('financiero');
+    const bVenta = document.getElementById('tipo-credito-venta-btn'); if (bVenta) bVenta.style.display = 'none';
+    document.getElementById('nc-modal-titulo').textContent = 'Nuevo préstamo';
+    document.getElementById('btn-crear-credito').textContent = 'Crear préstamo';
+  }
+  window.abrirNuevoPrestamo = abrirNuevoPrestamo;
+  function irACreditoPorVenta() { location.href = 'ventas.html?credito=1'; }
+  window.irACreditoPorVenta = irACreditoPorVenta;
 
   // Abre "Nuevo crédito" prellenado con el cliente y los productos de
   // una proforma — el usuario solo decide cuánto le están dando ahora
@@ -1826,6 +1840,31 @@
     if (aviso) { aviso.style.display = ''; aviso.textContent = `📋 Creando este crédito a partir de la proforma ${payload.numeroProforma || ''} — el pago que registres ahora será la prima inicial.`; }
   }
   window.abrirNuevoCreditoDesdeProforma = abrirNuevoCreditoDesdeProforma;
+
+  // Abre "Nuevo crédito" desde VENTAS (botón "💳 Nuevo crédito" u opción "A crédito" al cobrar), ya con el
+  // cliente y los productos del carrito. Es el MISMO formulario y la misma función de siempre
+  // (confirmarNuevoCredito): la venta a crédito queda en Ventas con su número V- en orden.
+  CS.desdeVentas = false;
+  function abrirNuevoCreditoDesdeVentas(payload) {
+    abrirNuevoCredito();
+    CS.desdeVentas = true;
+    // Desde Ventas solo se venden productos a crédito; los préstamos de dinero se crean en Créditos.
+    const btnFin = document.getElementById('tipo-credito-financiero-btn'); if (btnFin) btnFin.style.display = 'none';
+    if (!payload) return;
+    if (payload.clienteId) document.getElementById('nc-cliente').value = payload.clienteId;
+    CS.ncItems = (payload.items || []).map(it => ({
+      producto_id: it.producto_id, nombre: it.nombre, tipo_item: it.tipo_item,
+      precio: Number(it.precio) || 0, costo: Number(it.costo) || 0, cantidad: Number(it.cantidad) || 1,
+      escala_id: it.escala_id || null, escala_nombre: it.escala_nombre || null,
+      esCombo: !!it.combo_id,
+      origen_stock_id: it.origen_stock_id || null, origen_stock_nombre: it.origen_stock_nombre || null,
+    }));
+    renderNCItems();
+    recalcularCredito();
+    const aviso = document.getElementById('nc-aviso-proforma');
+    if (aviso && CS.ncItems.length) { aviso.style.display = ''; aviso.textContent = '🛒 Creando el crédito con los productos de la venta. Lo que el cliente pague hoy será la prima inicial.'; }
+  }
+  window.abrirNuevoCreditoDesdeVentas = abrirNuevoCreditoDesdeVentas;
 
   function abrirCreditoExistente() {
     document.getElementById('ce-fecha-original').value = todayISO();
@@ -2191,6 +2230,10 @@
       // existiera completa y correcta.
       if (CS.proformaOrigenId && window.self !== window.top) {
         try { window.parent.postMessage({ tipo: 'n360_credito_desde_proforma', creditoId: credito.id, proformaId: CS.proformaOrigenId, ventaId: ventaId || null }, '*'); } catch(e) {}
+      }
+      // Abierto desde Ventas: se le avisa a Ventas que el crédito (y su venta) ya quedaron guardados.
+      if (CS.desdeVentas && window.self !== window.top) {
+        try { window.parent.postMessage({ tipo: 'n360_credito_desde_ventas', creditoId: credito.id, ventaId: ventaId || null }, '*'); } catch(e) {}
       }
 
       await refrescarTodo();
@@ -4075,6 +4118,14 @@
       // También por el número de la proforma de la que nació el crédito (PR-…)
       const idsPorProforma = window.N360ProformaCredito ? await N360ProformaCredito.buscarCreditos(_sb, CS.userId, CS.creditosSearch) : [];
       if (idsPorProforma.length) filtroOr += `,id.in.(${idsPorProforma.join(',')})`;
+      // También por el número de la factura (V-…): la venta a crédito es una venta normal.
+      if (/^\s*v-?\d+/i.test(CS.creditosSearch)) {
+        try {
+          const { data: vs } = await _sb.from('ventas').select('id').eq('auth_user_id', CS.userId).ilike('numero_venta', `%${CS.creditosSearch.trim()}%`).limit(200);
+          const idsV = (vs || []).map(v => v.id);
+          if (idsV.length) filtroOr += `,venta_id.in.(${idsV.join(',')})`;
+        } catch (_) { /* sin esto, la búsqueda sigue igual que antes */ }
+      }
       q = q.or(filtroOr);
     }
 
@@ -4097,6 +4148,12 @@
     ]);
     const clienteMap = new Map((clientesData||[]).map(c=>[c.id,c]));
     const prMap = window.N360ProformaCredito ? await N360ProformaCredito.mapa(_sb, CS.userId, CS.creditos) : new Map();
+    // Factura (V-…) de cada venta a crédito: es el número principal (la venta a crédito es una venta normal).
+    const ventaNumMap = new Map();
+    try {
+      const vIds = [...new Set(CS.creditos.map(c => c.venta_id).filter(Boolean))];
+      if (vIds.length) { const { data: vs } = await _sb.from('ventas').select('id, numero_venta').in('id', vIds); (vs || []).forEach(v => ventaNumMap.set(v.id, v.numero_venta)); }
+    } catch (_) { /* sin esto se muestra el número de siempre */ }
     const proxMap = new Map();
     (proxCuotas||[]).forEach(c => { if (!proxMap.has(c.credito_id)) proxMap.set(c.credito_id, c); });
 
@@ -4104,7 +4161,9 @@
       const cli = clienteMap.get(c.cliente_id);
       const prox = proxMap.get(c.id);
       return `<tr>
-        <td class="td-num">${window.N360ProformaCredito ? N360ProformaCredito.etiquetaHTML(c.numero_credito, prMap.get(c.id), esc) : `<span style="font-family:var(--font-mono);font-weight:700">${esc(c.numero_credito)}</span>`}</td>
+        <td class="td-num">${ventaNumMap.get(c.venta_id)
+          ? `<span style="font-family:var(--font-mono);font-weight:700" title="Factura de la venta a crédito">${esc(ventaNumMap.get(c.venta_id))}</span><div style="font-size:10.5px;color:var(--text-muted);font-family:var(--font-mono);white-space:nowrap">crédito ${esc(c.numero_credito)}${prMap.get(c.id) ? ' · ' + esc(prMap.get(c.id)) : ''}</div>`
+          : (window.N360ProformaCredito ? N360ProformaCredito.etiquetaHTML(c.numero_credito, prMap.get(c.id), esc) : `<span style="font-family:var(--font-mono);font-weight:700">${esc(c.numero_credito)}</span>`)}</td>
         <td>${esc(cli ? cli.nombre+' '+(cli.apellido||'') : '—')}</td>
         <td>${badgeTipo(c.tipo)}</td>
         <td>${fmt(c.capital_financiado)}</td>
@@ -4268,6 +4327,14 @@
       // Nuevo Crédito ya con el cliente y los productos de la proforma
       // cargados, usando el MISMO formulario de siempre. Nunca se crea
       // el crédito con una lógica aparte.
+      // Deep link desde Ventas ("💳 Nuevo crédito" / "A crédito" al cobrar).
+      if (params.get('desde') === 'ventas') {
+        let payloadVentas = null;
+        const claveV = params.get('desde_venta_clave');
+        if (claveV) { try { payloadVentas = JSON.parse(sessionStorage.getItem(claveV) || 'null'); sessionStorage.removeItem(claveV); } catch (_) {} }
+        abrirNuevoCreditoDesdeVentas(payloadVentas);
+      }
+
       const claveSesion = params.get('desde_proforma_clave');
       if (claveSesion) {
         try {

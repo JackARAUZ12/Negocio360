@@ -3,8 +3,8 @@
 | Fase | Estado |
 |---|---|
 | 1 — El número lo pone la base al guardar | Base aplicada y probada; páginas listas en la rama (falta integrar a main) |
-| 2 — "Nuevo crédito" desde Ventas | Pendiente |
-| 3 — Créditos para seguimiento | Pendiente |
+| 2 — "Nuevo crédito" desde Ventas | Lista y probada en la rama |
+| 3 — Créditos para seguimiento | Lista y probada en la rama |
 
 ## Bitácora
 - 2026-12-20 — **Fase 1, base** (migración `20261220d_ventas_numero_al_guardar.sql`, respaldo de `venta_registrar_atomica`
@@ -23,3 +23,15 @@
   Pruebas: `numeracion-ventas/pruebas/navegador.js` (POS en orden, reintento sin duplicar, Caja, Fiados, Clientes) — todo
   pasa. El simulador de pruebas imita el disparador. En la regresión general, las comparaciones "cuadre" ignoran la
   clave del intento (cambia en cada venta).
+- 2026-12-20 — **Fase 2** (`ventas-credito.js`): botón "💳 Nuevo crédito" en Ventas y opción "💳 A crédito" entre las
+  formas de pago de Nueva venta. Abren, dentro de Ventas, el MISMO formulario de Créditos (`creditos.html?desde=ventas`,
+  igual que Proformas); con "A crédito" llegan el cliente y los productos del carrito (el descuento de una línea queda
+  en su precio; con promociones, certificado o descuento general se pide quitarlos). Créditos avisa a Ventas al crear el
+  crédito (`n360_credito_desde_ventas`): se cierra solo, muestra "venta V-… a crédito" y la venta del carrito no se
+  guarda dos veces. Desde Ventas no se ofrecen préstamos. Si el módulo de Créditos está apagado o Ventas está incrustada
+  (cobro de Transporte/Clínica), no aparece nada.
+- 2026-12-20 — **Fase 3** (Créditos para seguimiento): en Créditos los botones ahora son "🛒 Crédito por venta" (lleva a
+  Ventas y abre ahí el crédito nuevo) y "Nuevo préstamo" (solo préstamo de dinero). "Registrar crédito existente",
+  abonos, cuotas, estados de cuenta y cobranza siguen igual. La lista muestra primero la factura V- de cada venta a
+  crédito (debajo "crédito CR-…" y la proforma si la hay) y se puede buscar por el número V-.
+  Pruebas: `numeracion-ventas/pruebas/credito-ventas.js` (19 verificaciones, computadora y celular) — todo pasa.
