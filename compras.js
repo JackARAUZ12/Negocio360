@@ -885,6 +885,7 @@ function abrirNuevaCompra() {
   resetFormProductoNuevo();
   mostrarPasoSeleccion();
   montarComisionTarjetaCompra('nc', 'nc-banco-elegido-wrap', 'nc-metodo-pago', () => calcularTotales().total);
+  montarPagoSeparadoCompra('nc', () => totalAPagarNuevaCompra(), ['nc-banco-elegir-wrap', 'nc-banco-elegido-wrap']);
   openModal('modal-nueva-compra');
 
   hayCajaChicaAbiertaHoy().then(abierta => {
@@ -904,8 +905,18 @@ async function hayCajaChicaAbiertaHoy() {
     return !!data;
   } catch (e) { return false; }
 }
+// Lo que sale de Caja en la compra nueva: total menos la retención de IR (si se marcó).
+function totalAPagarNuevaCompra() {
+  const { subtotal, descTotal, total } = calcularTotales();
+  const estado = document.getElementById('nc-estado')?.value || 'completada';
+  const retChk = document.getElementById('nc-ret-chk')?.checked;
+  const retPct = Math.min(100, Math.max(0, parseFloat(document.getElementById('nc-ret-pct')?.value) || 0));
+  const retMonto = (retChk && estado === 'completada') ? Math.round(Math.max(subtotal - descTotal, 0) * retPct) / 100 : 0;
+  return Math.round((total - retMonto) * 100) / 100;
+}
 function toggleOrigenCajaCompra() {
   const estado = document.getElementById('nc-estado')?.value || 'completada';
+  mostrarPagoSeparadoCompra('nc', estado === 'completada' && !STATE.modoOrden);
   const wrap = document.getElementById('nc-origen-caja-wrap');
   if (!wrap) return;
   const mostrar = !!STATE.cajaChicaAbiertaHoy && estado === 'completada';
@@ -1667,6 +1678,84 @@ function actualizarResumen() {
 /* =====================================================
    GUARDAR COMPRA — TRANSACCIÓN COMPLETA
 ===================================================== */
+
+/* ============================================================
+   ➗ PAGO SEPARADO EN COMPRAS (pago-separado.js · pago-separado/PLAN.md)
+   Una compra pagada con varios métodos: cada parte es su propio EGRESO
+   en Caja (con su método, banco y caja). Si una parte falla, se anulan las
+   que ya entraron. Anular la compra anula TODAS sus partes.
+   Si no se usa, cada pantalla funciona exactamente igual que antes.
+   ============================================================ */
+const _psCompras = {};
+function montarPagoSeparadoCompra(pref, total, ocultar) {
+  if (!window.N360PagoSeparado) return null;
+  if (!_psCompras[pref]) {
+    _psCompras[pref] = N360PagoSeparado.crear({
+      id: 'compra-' + pref, select: pref + '-metodo-pago', total, verbo: 'sale',
+      bancos: cargarBancosDisponiblesCompra,
+      ocultar: (ocultar || []).concat([pref + '-comision-tarjeta-wrap']),
+    });
+  }
+  _psCompras[pref].reset(); _psCompras[pref].montar();
+  return _psCompras[pref];
+}
+function pagoSeparadoCompraActivo(pref) { return !!(_psCompras[pref] && _psCompras[pref].activo()); }
+function mostrarPagoSeparadoCompra(pref, mostrar) {
+  const z = document.getElementById(`ps-compra-${pref}-zona`); if (!z) return;
+  if (!mostrar && _psCompras[pref]) _psCompras[pref].desactivar();
+  z.style.display = mostrar ? '' : 'none';
+}
+// Valida las partes: suma exacta, bancos en la moneda principal, saldo de cada banco y aviso de efectivo.
+async function validarPagoSeparadoCompra(pref, monto, origenCaja) {
+  const ps = _psCompras[pref];
+  const v = await ps.validar(monto);
+  if (!v.ok) return { error: v.msg };
+  const lineas = v.lineas;
+  const monedaBase = STATE.empresaConfig?.moneda === 'USD' ? 'USD' : 'NIO';
+  if (lineas.some(l => l.bancoId && (l.bancoMoneda || 'NIO') !== monedaBase)) return { error: `En el pago separado usa bancos en ${monedaBase === 'USD' ? 'dólares' : 'córdobas'} (tu moneda principal). Para pagar desde un banco en otra moneda, usa un solo método.` };
+  const porBanco = {};
+  lineas.filter(l => l.bancoId).forEach(l => { porBanco[l.bancoId] = Math.round(((porBanco[l.bancoId] || 0) + l.monto) * 100) / 100; });
+  for (const [bid, m] of Object.entries(porBanco)) {
+    const saldo = await saldoActualBanco(bid);
+    if (m > saldo + 0.01) { const b = lineas.find(l => l.bancoId === bid); return { error: `Saldo insuficiente en ${b?.bancoNombre || 'ese banco'} — tiene ${saldo.toLocaleString('es-NI', { minimumFractionDigits: 2 })} disponible` }; }
+  }
+  const efectivo = Math.round(lineas.filter(l => l.efectivo).reduce((a, l) => a + l.monto, 0) * 100) / 100;
+  if (efectivo > 0 && window.AvisoEfectivo) {
+    const seguir = await window.AvisoEfectivo.verificar({ sb: sbClient, userId: STATE.userId, monto: efectivo, origenCaja });
+    if (!seguir) return { cancelado: true };
+  }
+  return { lineas };
+}
+// Registra una salida de Caja por parte. Todo o nada: si una falla, anula las anteriores.
+async function registrarEgresosPagoSeparadoCompra(lineas, d) {
+  const ids = [];
+  let saldoAnt = null;
+  for (let i = 0; i < lineas.length; i++) {
+    const l = lineas[i];
+    if (saldoAnt === null) {   // el saldo se lee una vez y cada parte sigue desde la anterior
+      const { data: ult } = await sbClient.from('movimientos_financieros').select('saldo_resultante')
+        .eq('auth_user_id', STATE.userId).eq('estado', 'completado').order('created_at', { ascending: false }).limit(1).maybeSingle();
+      saldoAnt = ult ? Number(ult.saldo_resultante) : 0;
+    }
+    const origen = d.origenCaja === 'chica' && l.efectivo ? 'chica' : (d.origenCaja ? 'general' : null);
+    const { data: mov, error } = await sbClient.from('movimientos_financieros').insert({
+      auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'COMPRA',
+      concepto: `${d.concepto} · parte ${i + 1} de ${lineas.length}: ${l.metodoNombre}${l.bancoNombre ? ' (' + l.bancoNombre + ')' : ''}`,
+      monto: l.monto, saldo_anterior: saldoAnt, saldo_resultante: Math.round((saldoAnt - l.monto) * 100) / 100,
+      metodo_pago_id: l.metodoId || null, metodo_pago_nombre: l.metodoNombre, banco_id: l.bancoId || null, monto_moneda_banco: null,
+      origen_caja: origen, referencia_tipo: 'compra', referencia_id: d.compraId, observaciones: d.observaciones || null, fecha: d.fecha, estado: 'completado',
+    }).select('id').single();
+    if (error || !mov) {
+      if (ids.length) await sbClient.from('movimientos_financieros').update({ estado: 'anulado', anulado_en: new Date().toISOString(), anulado_motivo: 'Pago separado incompleto: se revirtió' })
+        .in('id', ids).eq('auth_user_id', STATE.userId);
+      return { ok: false, error: error ? error.message : 'sin respuesta' };
+    }
+    ids.push(mov.id);
+    saldoAnt = Math.round((saldoAnt - l.monto) * 100) / 100;
+  }
+  return { ok: true, ids };
+}
+
 async function cargarBancosDisponiblesCompra() {
   if (_bancosCacheCompra) return _bancosCacheCompra;
   try {
@@ -1850,6 +1939,12 @@ function abrirCompraDirecta() {
   STATE.proveedorSeleccionadoDirectaCompra = null;
   populateMetodosSelect();
   montarComisionTarjetaCompra('cd', 'cd-wrap-banco', 'cd-metodo-pago', 'cd-monto');
+  montarPagoSeparadoCompra('cd', () => {
+    const m = parseDecimalLocal(document.getElementById('cd-monto')?.value) || 0;
+    const pct = document.getElementById('cd-ret-chk')?.checked ? Math.min(100, Math.max(0, parseFloat(document.getElementById('cd-ret-pct')?.value) || 0)) : 0;
+    return Math.round((m - Math.round(m * pct) / 100) * 100) / 100;
+  }, ['cd-wrap-banco']);
+  ['cd-monto', 'cd-ret-pct', 'cd-ret-chk'].forEach(id => { const e = document.getElementById(id); if (e && !e._psCd) { e._psCd = true; e.addEventListener('input', () => _psCompras.cd && _psCompras.cd.refrescar()); e.addEventListener('change', () => _psCompras.cd && _psCompras.cd.refrescar()); } });
   openModal('modal-compra-directa');
 
   hayCajaChicaAbiertaHoy().then(abierta => {
@@ -1939,13 +2034,23 @@ async function _guardarCompraDirectaInterno() {
   const cdRet = cdRetOn ? Math.round(monto * cdRetPct) / 100 : 0;
   const cdNeto = Math.round((monto - cdRet) * 100) / 100;
 
-  if (!bancoPagoId && /efectivo/i.test(metodoPagoNombre) && window.AvisoEfectivo) {
+  // ➗ Pago separado (opcional)
+  let psLineas = null;
+  if (pagoSeparadoCompraActivo('cd')) {
+    if (origenCaja === 'chica' && fecha !== todayISO()) origenCaja = 'general';
+    const r = await validarPagoSeparadoCompra('cd', cdNeto, origenCaja);
+    if (r.cancelado) return;
+    if (r.error) { errEl.textContent = r.error; return; }
+    psLineas = r.lineas;
+  }
+
+  if (!psLineas && !bancoPagoId && /efectivo/i.test(metodoPagoNombre) && window.AvisoEfectivo) {
     const seguir = await window.AvisoEfectivo.verificar({ sb: sbClient, userId: STATE.userId, monto: cdNeto, origenCaja });
     if (!seguir) return;
   }
 
   let comision = null;
-  try { comision = leerComisionTarjetaCompra('cd'); } catch (eCom) { errEl.textContent = eCom.message; return; }
+  if (!psLineas) { try { comision = leerComisionTarjetaCompra('cd'); } catch (eCom) { errEl.textContent = eCom.message; return; } }
 
   setBtnLoading('cd-btn-guardar', true);
   try {
@@ -1959,7 +2064,7 @@ async function _guardarCompraDirectaInterno() {
       auth_user_id: STATE.userId, numero,
       proveedor_id: proveedor?.id || null, proveedor_nombre: proveedor?.nombre || null,
       fecha, subtotal: monto, descuento_total: 0, iva_porcentaje: 0, iva_monto: 0, total: monto,
-      metodo_pago_id: metodoPagoId, metodo_pago_nombre: metodoPagoNombre,
+      metodo_pago_id: psLineas ? null : metodoPagoId, metodo_pago_nombre: psLineas ? _psCompras.cd.nombreMetodo(psLineas) : metodoPagoNombre,
       estado: 'completada', es_directa: true, concepto, observaciones,
       ...(cdRet > 0 ? { retencion_ir_monto: cdRet, retencion_ir_porcentaje: cdRetPct } : {}),
       clase_costo: document.getElementById('cd-clase')?.value === 'servicio' ? 'servicio' : 'inventario',
@@ -1970,25 +2075,35 @@ async function _guardarCompraDirectaInterno() {
     // Registrar el EGRESO en Caja -- mismo mecanismo exacto que una
     // compra normal completada (saldo encadenado real, no solo un
     // monto suelto).
-    const { data: movResult } = await sbClient.from('movimientos_financieros')
-      .select('saldo_resultante').eq('auth_user_id', STATE.userId).eq('estado', 'completado')
-      .order('created_at', { ascending: false }).limit(1).maybeSingle();
-    const saldoAnt = movResult ? Number(movResult.saldo_resultante) : 0;
-    const saldoRes = saldoAnt - cdNeto;
+    if (psLineas) {
+      const rps = await registrarEgresosPagoSeparadoCompra(psLineas, {
+        concepto: `Compra directa ${numero} — ${concepto}${cdRet > 0 ? ` (neto de retención IR ${cdRetPct}%)` : ''}`,
+        compraId: compra.id, fecha, origenCaja, observaciones: `Proveedor: ${proveedor?.nombre || 'Sin proveedor'}`,
+      });
+      if (rps.ok) await sbClient.from('compras').update({ movimiento_caja_id: rps.ids[0] }).eq('id', compra.id);
+      else showToast('La compra se guardó, pero el pago separado no se pudo registrar en Caja (no quedó nada a medias). Anula la compra y vuelve a hacerla. ' + rps.error, 'error');
+    }
+    if (!psLineas) {
+      const { data: movResult } = await sbClient.from('movimientos_financieros')
+        .select('saldo_resultante').eq('auth_user_id', STATE.userId).eq('estado', 'completado')
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      const saldoAnt = movResult ? Number(movResult.saldo_resultante) : 0;
+      const saldoRes = saldoAnt - cdNeto;
 
-    const { data: mov, error: errMov } = await sbClient.from('movimientos_financieros').insert({
-      auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'COMPRA',
-      concepto: `Compra directa ${numero} — ${concepto}${cdRet > 0 ? ` (neto de retención IR ${cdRetPct}%)` : ''}`, monto: cdNeto,
-      saldo_anterior: saldoAnt, saldo_resultante: saldoRes,
-      metodo_pago_id: metodoPagoId, metodo_pago_nombre: metodoPagoNombre, banco_id: bancoPagoId,
-      origen_caja: origenCaja || null, referencia_tipo: 'compra', referencia_id: compra.id,
-      observaciones: `Proveedor: ${proveedor?.nombre || 'Sin proveedor'}`, fecha,
-    }).select().single();
-    if (errMov) showToast('La compra se guardó, pero no se pudo registrar en Caja: ' + errMov.message, 'error');
-    else {
-      await sbClient.from('compras').update({ movimiento_caja_id: mov.id }).eq('id', compra.id);
-      await registrarComisionTarjetaCompra(comision, { fecha, metodoId: metodoPagoId, metodoNombre: metodoPagoNombre, bancoId: bancoPagoId,
-        origenCaja, descripcion: `Compra directa ${numero} — ${concepto}`, origenId: compra.id });
+      const { data: mov, error: errMov } = await sbClient.from('movimientos_financieros').insert({
+        auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'COMPRA',
+        concepto: `Compra directa ${numero} — ${concepto}${cdRet > 0 ? ` (neto de retención IR ${cdRetPct}%)` : ''}`, monto: cdNeto,
+        saldo_anterior: saldoAnt, saldo_resultante: saldoRes,
+        metodo_pago_id: metodoPagoId, metodo_pago_nombre: metodoPagoNombre, banco_id: bancoPagoId,
+        origen_caja: origenCaja || null, referencia_tipo: 'compra', referencia_id: compra.id,
+        observaciones: `Proveedor: ${proveedor?.nombre || 'Sin proveedor'}`, fecha,
+      }).select().single();
+      if (errMov) showToast('La compra se guardó, pero no se pudo registrar en Caja: ' + errMov.message, 'error');
+      else {
+        await sbClient.from('compras').update({ movimiento_caja_id: mov.id }).eq('id', compra.id);
+        await registrarComisionTarjetaCompra(comision, { fecha, metodoId: metodoPagoId, metodoNombre: metodoPagoNombre, bancoId: bancoPagoId,
+          origenCaja, descripcion: `Compra directa ${numero} — ${concepto}`, origenId: compra.id });
+      }
     }
 
     if (cdRet > 0) {
@@ -2083,12 +2198,23 @@ async function _guardarCompraInterno() {
   }
 
   // 🔒 Solo el EFECTIVO pagado HOY puede salir de Caja Chica (ver compra directa).
-  if (origenCaja === 'chica' && (_bancoElegidoIdCompra || !/efectivo/i.test(metodoPagoNombre || '') || fecha !== todayISO())) origenCaja = 'general';
+  const psActivo = estado === 'completada' && pagoSeparadoCompraActivo('nc');
+  if (origenCaja === 'chica' && !psActivo && (_bancoElegidoIdCompra || !/efectivo/i.test(metodoPagoNombre || '') || fecha !== todayISO())) origenCaja = 'general';
+  if (origenCaja === 'chica' && psActivo && fecha !== todayISO()) origenCaja = 'general';
+
+  // ➗ Pago separado: valida las partes (suma = lo que sale de Caja, bancos y efectivo).
+  let psLineas = null;
+  if (psActivo) {
+    const r = await validarPagoSeparadoCompra('nc', retNeto, origenCaja);
+    if (r.cancelado) return;
+    if (r.error) { showToast(r.error, 'error'); return; }
+    psLineas = r.lineas;
+  }
 
   // Si se eligió un banco para este egreso, se valida que tenga saldo
   // suficiente ANTES de guardar nada — a diferencia de un ingreso, un
   // banco específico nunca debería poder quedar en negativo.
-  if (_bancoElegidoIdCompra && estado === 'completada') {
+  if (!psLineas && _bancoElegidoIdCompra && estado === 'completada') {
     const bancoInfo = (await cargarBancosDisponiblesCompra()).find(b => b.id === _bancoElegidoIdCompra);
     const monedaBase = STATE.empresaConfig?.moneda === 'USD' ? 'USD' : 'NIO';
     const esOtraMoneda = bancoInfo && (bancoInfo.moneda||'NIO') !== monedaBase;
@@ -2106,13 +2232,13 @@ async function _guardarCompraInterno() {
   }
 
   // Aviso (no bloqueante): pago en efectivo mayor al efectivo disponible.
-  if (estado === 'completada' && !_bancoElegidoIdCompra && /efectivo/i.test(metodoPagoNombre) && window.AvisoEfectivo) {
+  if (!psLineas && estado === 'completada' && !_bancoElegidoIdCompra && /efectivo/i.test(metodoPagoNombre) && window.AvisoEfectivo) {
     const seguir = await window.AvisoEfectivo.verificar({ sb: sbClient, userId: STATE.userId, monto: retNeto, origenCaja });
     if (!seguir) return;
   }
 
   let comision = null;
-  if (estado === 'completada') {
+  if (estado === 'completada' && !psLineas) {
     try { comision = leerComisionTarjetaCompra('nc'); } catch (eCom) { showToast(eCom.message, 'error'); return; }
   }
 
@@ -2138,8 +2264,8 @@ async function _guardarCompraInterno() {
         iva_porcentaje:     STATE.ivaActivo ? STATE.ivaPorcentaje : 0,
         iva_monto:          ivaTotal,
         total,
-        metodo_pago_id:     metodoPagoId  || null,
-        metodo_pago_nombre: metodoPagoNombre,
+        metodo_pago_id:     psLineas ? null : (metodoPagoId  || null),
+        metodo_pago_nombre: psLineas ? _psCompras.nc.nombreMetodo(psLineas) : metodoPagoNombre,
         estado,
         observaciones,
         usuario_nombre:     STATE.currentUser?.nombre || STATE.userEmail?.split('@')[0] || 'Usuario',
@@ -2264,7 +2390,16 @@ async function _guardarCompraInterno() {
     // Compras → Caja (la arquitectura correcta)
     // Una compra transforma Dinero → Inventario
     // Resultado: Capital disponible disminuye. Ingresos NO cambian.
-    if (estado === 'completada') {
+    if (estado === 'completada' && psLineas) {
+      // ➗ Pago separado: una salida de Caja por cada parte (todo o nada).
+      const rps = await registrarEgresosPagoSeparadoCompra(psLineas, {
+        concepto: retMonto > 0 ? `Compra ${numero} (neto de retención IR ${retPct}%)` : `Compra ${numero}`,
+        compraId: compra.id, fecha, origenCaja,
+        observaciones: `Proveedor: ${STATE.proveedorSeleccionado?.nombre || 'Sin proveedor'}`,
+      });
+      if (rps.ok) await sbClient.from('compras').update({ movimiento_caja_id: rps.ids[0] }).eq('id', compra.id);
+      else showToast('La compra se guardó, pero el pago separado no se pudo registrar en Caja (no quedó nada a medias). Anula la compra y vuelve a hacerla. ' + rps.error, 'error');
+    } else if (estado === 'completada') {
       const { data: movResult } = await sbClient
         .from('movimientos_financieros')
         .select('saldo_resultante')
@@ -2825,6 +2960,7 @@ function abrirCompletarCompra(id) {
     : '<option value="" data-nombre="Efectivo">Efectivo</option>';
   document.getElementById('cc-metodo-pago').innerHTML = opciones;
   montarComisionTarjetaCompra('cc', 'cc-banco-elegido-wrap', 'cc-metodo-pago', () => Number((STATE.compras.find(c => c.id === compraToCompletar) || {}).total) || 0);
+  montarPagoSeparadoCompra('cc', () => Number((STATE.compras.find(c => c.id === compraToCompletar) || {}).total) || 0, ['cc-banco-elegir-wrap', 'cc-banco-elegido-wrap']);
 
   openModal('modal-completar-compra');
 }
@@ -2902,6 +3038,35 @@ async function completarCompra() {
   const metodoSel = document.getElementById('cc-metodo-pago');
   const metodoPagoId = metodoSel.value || null;
   const metodoPagoNombre = metodoSel.selectedOptions[0]?.dataset.nombre || 'Efectivo';
+
+  // ➗ Pago separado (opcional)
+  if (pagoSeparadoCompraActivo('cc')) {
+    const r = await validarPagoSeparadoCompra('cc', Number(compra.total), null);
+    if (r.cancelado) return;
+    if (r.error) { errEl.textContent = r.error; return; }
+    setBtnLoading('btn-confirmar-completar', true);
+    try {
+      const rps = await registrarEgresosPagoSeparadoCompra(r.lineas, {
+        concepto: `Compra ${compra.numero}${compra.proveedor_nombre ? ' — ' + compra.proveedor_nombre : ''}`, compraId: compra.id, fecha: todayISO(), origenCaja: null,
+      });
+      if (!rps.ok) throw new Error(rps.error);
+      const { error: errUpdate } = await sbClient.from('compras').update({
+        estado: 'completada', movimiento_caja_id: rps.ids[0], metodo_pago_id: null, metodo_pago_nombre: _psCompras.cc.nombreMetodo(r.lineas),
+      }).eq('id', compra.id).eq('auth_user_id', STATE.userId);
+      if (errUpdate) {
+        await sbClient.from('movimientos_financieros').update({ estado: 'anulado', anulado_en: new Date().toISOString(), anulado_motivo: 'Pago separado incompleto: se revirtió' }).in('id', rps.ids).eq('auth_user_id', STATE.userId);
+        throw errUpdate;
+      }
+      showToast('Compra completada — se descontó de Caja en ' + r.lineas.length + ' partes');
+      closeModal('modal-completar-compra');
+      compraToCompletar = null;
+      await Promise.allSettled([loadKPIs(), loadCompras()]);
+    } catch (e) {
+      console.error('completarCompra (pago separado):', e);
+      errEl.textContent = 'No se pudo completar la compra. No se descontó nada de Caja. Intenta de nuevo.';
+    } finally { setBtnLoading('btn-confirmar-completar', false); }
+    return;
+  }
 
   // Mismo candado de saldo insuficiente que ya usa la compra nueva.
   if (_bancoElegidoIdCompletar) {
@@ -3038,6 +3203,12 @@ async function anularCompra() {
         .eq('id', compra.movimiento_caja_id)
         .eq('auth_user_id', STATE.userId);
     }
+    // 3a. ➗ Pago separado: anula también las demás partes (salidas de Caja de esta compra).
+    //     Con un solo método no hay otras, así que no cambia nada.
+    await sbClient.from('movimientos_financieros')
+      .update({ estado: 'anulado', anulado_en: new Date().toISOString(), anulado_motivo: `Compra ${compra.numero} anulada` })
+      .eq('auth_user_id', STATE.userId).eq('referencia_tipo', 'compra').eq('referencia_id', compra.id)
+      .eq('tipo_flujo', 'EGRESO').eq('tipo_movimiento', 'COMPRA').eq('estado', 'completado');
 
     // 3b. Si al pagarla con tarjeta el proveedor cobró comisión, se anula también (gasto + egreso).
     if (window.N360ComisionPago) {
