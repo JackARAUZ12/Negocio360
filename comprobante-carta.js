@@ -145,7 +145,8 @@ async function generarComprobanteCartaPDF(tipo, datos, items) {
   const M = 14;
 
   const cfg  = await _cc_cargarConfigDocumentos(datos.userId);
-  const mensajeTicket = await _cc_mensajePieTicket(datos.userId);
+  // datos.sinMensajeTicket (opcional): documentos que no son una venta (p. ej. Nota de crédito) no llevan el "gracias por su compra".
+  const mensajeTicket = datos.sinMensajeTicket ? '' : await _cc_mensajePieTicket(datos.userId);
   const logo = await _cc_cargarLogo(datos.userId);
 
   // El codigo de barras NO se guarda en el historico de la venta (solo
@@ -446,6 +447,22 @@ async function generarComprobanteCartaPDF(tipo, datos, items) {
       doc.text(ln, M, finalY); finalY += 5;
     });
     finalY += 4;
+  }
+
+  // Líneas de firma opcionales (datos.firmas = ['Entregó', 'Recibí conforme']). Si no se mandan, no se dibuja nada.
+  if (Array.isArray(datos.firmas) && datos.firmas.length) {
+    const altoHojaF = doc.internal.pageSize.getHeight();
+    if (finalY + 26 > altoHojaF - 20) { doc.addPage(); finalY = 20; }
+    finalY += 16;
+    const n = datos.firmas.length, anchoF = (W - M*2 - (n - 1) * 14) / n;
+    doc.setDrawColor(60,60,70); doc.setFontSize(9); doc.setFont(undefined, 'normal'); doc.setTextColor(60,60,70);
+    datos.firmas.forEach((t, i) => {
+      const x = M + i * (anchoF + 14);
+      doc.line(x, finalY, x + anchoF, finalY);
+      doc.text(String(t), x + anchoF / 2, finalY + 5, { align: 'center' });
+    });
+    finalY += 12;
+    doc.setTextColor(20,20,30);
   }
 
   if (mensajeTicket) {

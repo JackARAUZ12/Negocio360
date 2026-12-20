@@ -313,6 +313,8 @@
       (hayDinero ? `\n• Se le devuelven ${fmt(D.sim.monto_dinero)} en dinero (${met.nombre}).` : '') +
       `\n\nNo se puede deshacer.` + aviso;
     if (!confirm(resumen)) return;
+    // Nota de crédito: la ventana del ticket se abre ya (pegada al clic) para que el navegador no la bloquee.
+    let ventanaNC = window.N360NotaCredito ? N360NotaCredito.preabrirVentana() : undefined;
 
     D.guardando = true;
     const btn = $('dv-btn'); btn.disabled = true; const txt = btn.textContent; btn.textContent = 'Guardando…';
@@ -324,8 +326,10 @@
       const ventaId = D.venta.id;
       try { await Promise.allSettled([loadVentas(), loadKPIs(), typeof loadProductosCache === 'function' ? loadProductosCache() : null]); } catch (_) {}
       try { if (typeof abrirDetalle === 'function' && (S.ventas || []).some(v => v.id === ventaId)) await abrirDetalle(ventaId); } catch (_) {}
-      imprimirComprobante(data.id);
+      if (window.N360NotaCredito) N360NotaCredito.ticket(data.id, ventanaNC); else imprimirComprobante(data.id);
+      ventanaNC = undefined;
     } catch (e) {
+      try { if (ventanaNC && !ventanaNC.closed) ventanaNC.close(); } catch (_) {}
       $('dv-error').textContent = e.message || String(e);
       showToast('No se registró la devolución: ' + (e.message || e), 'error');
     } finally {
@@ -402,7 +406,9 @@ ${Number(d.monto_dinero) > 0 ? `<div class="t b"><span>Devuelto en dinero${d.met
         <div style="font-weight:700;margin-bottom:6px">Devoluciones de esta venta · total ${fmt(totalDev)}</div>
         ${devs.map(d => `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px dashed var(--border);flex-wrap:wrap">
           <span><b style="font-family:var(--font-mono)">${esc(d.numero)}</b> · ${esc(d.fecha)} · ${esc(d.motivo || '')}</span>
-          <span style="white-space:nowrap">${fmt(d.total)} <button class="btn-ghost btn-sm" style="padding:2px 8px" onclick="N360Devolucion.imprimirComprobante('${d.id}')">🖨️</button></span>
+          <span style="white-space:nowrap">${fmt(d.total)} ${window.N360NotaCredito
+            ? `<button class="btn-ghost btn-sm" style="padding:2px 8px" title="Imprimir nota de crédito" onclick="N360NotaCredito.ticket('${d.id}')">🖨️</button><button class="btn-ghost btn-sm" style="padding:2px 8px" title="Descargar nota de crédito (PDF carta)" onclick="N360NotaCredito.descargarPDF('${d.id}')">📄</button><button class="btn-ghost btn-sm" style="padding:2px 8px" title="Enviar nota de crédito por WhatsApp o correo" onclick="N360NotaCredito.enviar('${d.id}')">📤</button>`
+            : `<button class="btn-ghost btn-sm" style="padding:2px 8px" onclick="N360Devolucion.imprimirComprobante('${d.id}')">🖨️</button>`}</span>
         </div>`).join('')}
         <div style="color:var(--text-muted);font-size:11.5px;margin-top:6px">Una venta con devoluciones ya no se puede anular ni corregir (descuadraría lo devuelto).</div>
       </div>` : ''}`;
