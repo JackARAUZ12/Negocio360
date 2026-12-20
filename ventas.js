@@ -6984,6 +6984,8 @@ async function _confirmarVentaInterno(conImpresion) {
     if (reg.error) throw reg.error;
     ventaId = reg.data.venta_id;
     if (reg.data.numero_venta) S.numeroVenta = reg.data.numero_venta;   // el número real que puso la base
+    // El ticket, el PDF y todo lo que sigue se arman con estos objetos: llevan el número REAL, nunca el marcador.
+    ventaPayload.numero_venta = S.numeroVenta; ventaPayloadConIva.numero_venta = S.numeroVenta;
     S.claveGuardado = null;
     if (window.N360Vuelto) N360Vuelto.recordar('nv', S.numeroVenta);
     detallesPayload.forEach(d => { d.venta_id = ventaId; });
@@ -8485,6 +8487,8 @@ async function _confirmarVentaRapidaInterno() {
     if (reg.error) throw reg.error;
     const ventaId = reg.data.venta_id;
     if (reg.data.numero_venta) VR.numeroVenta = reg.data.numero_venta;   // el número real que puso la base
+    // El ticket, el PDF y todo lo que sigue se arman con estos objetos: llevan el número REAL, nunca el marcador.
+    ventaPayload.numero_venta = VR.numeroVenta; ventaPayloadConIva.numero_venta = VR.numeroVenta;
     VR.claveGuardado = null;
     if (window.N360Vuelto) N360Vuelto.recordar('vr', VR.numeroVenta);
     detallesPayload.forEach(d => { d.venta_id = ventaId; });

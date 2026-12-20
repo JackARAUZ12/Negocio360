@@ -55,6 +55,14 @@ const pidioNumero = log => log.some(l => l.tabla === 'generar_numero_venta');
   console.log('— Venta rápida / Caja POS');
   let { ctx, page, errs } = await pagina(browser, base, 'ventas.html');
   const vender = () => page.evaluate(async () => {
+    // Se captura lo que se manda a imprimir (ticket y PDF automático) para revisar el número.
+    window.__IMPRESOS = window.__IMPRESOS || [];
+    if (!window.__envuelto) {
+      window.__envuelto = true;
+      const t = window.imprimirTicketVentaRapida, d = window.descargarReciboDeVenta;
+      window.imprimirTicketVentaRapida = (v, ...r) => { window.__IMPRESOS.push(['ticket', v.numero_venta]); };
+      window.descargarReciboDeVenta = (v, ...r) => { window.__IMPRESOS.push(['pdf', v.numero_venta]); };
+    }
     await abrirVentaRapida('pos'); await new Promise(r => setTimeout(r, 300));
     const prod = (S.productos || S.productosCache || []).find(p => p.id === 'p1') || { id: 'p1', nombre: 'Jabón', tipo: 'producto', precio: 50, costo: 30, stock_actual: 100 };
     agregarAlCarritoVR(prod);
@@ -71,6 +79,8 @@ const pidioNumero = log => log.some(l => l.tabla === 'generar_numero_venta');
   ok(/^V-PEND-/.test(pv.numero_venta || '') && pv.clave_guardado && pv.numero_venta === 'V-PEND-' + pv.clave_guardado, 'manda el marcador "V-PEND-…" con la clave del intento');
   ok((a1.p_caja || []).every(c => /V-PEND-/.test(c.concepto)), 'el concepto de Caja lleva el marcador (la base lo cambia por el número real)');
   ok(db.ventas.length === 1 && db.ventas[0].numero_venta === 'V-00001' && /V-00001/.test(t1), 'la venta queda con el número real y el aviso lo muestra: "' + t1 + '"');
+  const impresos = await page.evaluate(() => window.__IMPRESOS);
+  ok(impresos.length > 0 && impresos.every(x => x[1] === 'V-00001'), 'el ticket / PDF que se entrega al cliente lleva el número REAL (V-00001), nunca el marcador: ' + JSON.stringify(impresos));
   const t2 = await vender();
   db = await DB(page);
   ok(db.ventas.length === 2 && db.ventas[1].numero_venta === 'V-00002' && /V-00002/.test(t2), 'la siguiente venta es la V-00002 (en orden)');
