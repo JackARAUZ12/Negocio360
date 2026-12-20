@@ -822,6 +822,7 @@ function abrirAdelanto(empleadoId) {
   document.getElementById('adel-wrap-banco').style.display = 'none';
   document.getElementById('adel-banco').value = '';
   document.getElementById('adel-error').textContent = '';
+  montarPagoSeparadoSal('adel', () => round2(parseFloat(document.getElementById('adel-monto')?.value) || 0));
   openModal('modal-adelanto');
 }
 async function guardarAdelanto() {
@@ -836,12 +837,14 @@ async function guardarAdelanto() {
   const mb = leerMetodoYBancoSalarios('adel', errEl);
   if (!mb) return;
   const { metodoId, metodoNombre, bancoId } = mb;
+  const ps = await leerPagoSeparadoSal('adel', monto);
+  if (ps.error) { errEl.textContent = ps.error; return; }
 
   setBtnLoading('btn-guardar-adelanto', true);
   try {
     const { data: adel, error } = await sbClient.from('empleados_adelantos').insert({
       auth_user_id: STATE.userId, empleado_id: emp.id, monto, fecha, motivo, estado: 'pendiente',
-      metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre,
+      metodo_pago_id: ps.lineas ? null : metodoId, metodo_pago_nombre: nombreMetodoSal('adel', ps.lineas, metodoNombre),
     }).select().single();
     if (error) throw error;
 
@@ -850,12 +853,12 @@ async function guardarAdelanto() {
     // monto final (eso ya funcionaba); lo que faltaba era registrar
     // ESTA salida real de dinero cuando se entrega el adelanto.
     if (window.CajaAPI) {
-      const cajaRes = await window.CajaAPI.registrarMovimiento({
+      const cajaRes = await cajaSal({
         auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'PAGO_SALARIO',
         metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, banco_id: bancoId,
         concepto: `Adelanto de salario — ${emp.nombre}${motivo ? ': '+motivo : ''}`,
         monto, referencia_tipo: 'empleado', referencia_id: adel.id, fecha,
-      });
+      }, ps.lineas);
       if (!cajaRes.ok) showToast('El adelanto se registró, pero no se pudo descontar de Caja: ' + cajaRes.error, 'error');
     }
 
@@ -929,6 +932,12 @@ async function abrirPagarDesdeTabla(empleadoId) {
   }
 
   recalcularTotalPagoSal();
+  montarPagoSeparadoSal('pg-sal', () => {
+    const e = STATE.empleadoActual; if (!e) return 0;
+    const descontar = document.getElementById('pg-sal-descontar-adelantos')?.checked;
+    return round2(Number(e.salario || 0) + STATE.bonos.reduce((s, b) => s + b.monto, 0) - STATE.deducciones.reduce((s, d) => s + d.monto, 0)
+      - (descontar ? STATE.adelantosPendientes.reduce((s, a) => s + Number(a.monto || 0), 0) : 0));
+  });
   openModal('modal-pagar-sal');
 }
 function populateMetodosSelectSal() {
@@ -1016,6 +1025,7 @@ function recalcularTotalPagoSal() {
   set('pg-sal-resumen-deducciones', totalDeducciones>0?`-${fmt(totalDeducciones)}`:'—');
   set('pg-sal-resumen-adelantos', totalAdelantos>0?`-${fmt(totalAdelantos)}`:'—');
   set('pg-sal-resumen-total', fmt(total));
+  if (_psSal['pg-sal']) _psSal['pg-sal'].refrescar();
 }
 
 async function confirmarPagoSal() {
@@ -1036,6 +1046,8 @@ async function confirmarPagoSal() {
   const mb = leerMetodoYBancoSalarios('pg-sal', errEl);
   if (!mb) return;
   const { metodoId, metodoNombre, bancoId } = mb;
+  const ps = await leerPagoSeparadoSal('pg-sal', total);
+  if (ps.error) { errEl.textContent = ps.error; return; }
   const fecha = document.getElementById('pg-sal-fecha').value || todayISO();
   const observaciones = document.getElementById('pg-sal-observaciones').value.trim() || null;
 
@@ -1060,7 +1072,8 @@ async function confirmarPagoSal() {
       deducciones: totalDeducciones, deducciones_detalle: STATE.deducciones,
       adelantos_descontados: totalAdelantos, total_pagado: total,
       aportes_patronales: totalAportesPatronales, aportes_patronales_detalle: STATE.aportesPatronales||[],
-      metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, observaciones,
+      metodo_pago_id: ps.lineas ? null : metodoId, metodo_pago_nombre: nombreMetodoSal('pg-sal', ps.lineas, metodoNombre),
+      observaciones: ps.lineas ? [_psSal['pg-sal'].descripcion(ps.lineas), observaciones].filter(Boolean).join(' · ') : observaciones,
       estado: 'pagado', comprobante_numero: comprobanteNumero,
       usuario_nombre: STATE.currentUser?.nombre || STATE.userEmail?.split('@')[0] || 'Usuario',
     }).select().single();
@@ -1094,8 +1107,9 @@ async function confirmarPagoSal() {
       metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, banco_id: bancoId,
       referencia_tipo: 'salario', referencia_id: pago.id, observaciones, fecha,
     };
-    let cajaRes = await window.CajaAPI.registrarMovimiento(movCaja);
-    if (!cajaRes.ok) {
+    // Pago separado: una salida por parte, todo o nada (no se reintenta: si falla ya se revirtió).
+    let cajaRes = await cajaSal(movCaja, ps.lineas);
+    if (!cajaRes.ok && !ps.lineas) {
       await new Promise(r => setTimeout(r, 1500));
       const { data: yaEsta } = await sbClient.from('movimientos_financieros').select('id')
         .eq('auth_user_id', STATE.userId).eq('referencia_tipo', 'salario').eq('referencia_id', pago.id).limit(1);
@@ -1113,7 +1127,7 @@ async function confirmarPagoSal() {
       ultimo_pago: fecha, proximo_pago: proximoPago, updated_at: new Date().toISOString(),
     }).eq('id', emp.id);
 
-    showToast('Pago registrado correctamente');
+    showToast(ps.lineas ? `Pago registrado — salió de Caja en ${ps.lineas.length} partes` : 'Pago registrado correctamente');
     closeModal('modal-pagar-sal');
     mostrarComprobanteSal({
       titulo: 'Pago de salario', numero: comprobanteNumero, empleado: emp.nombre, cargo: emp.cargo || '—',
@@ -1802,6 +1816,45 @@ function poblarSelectMetodoPago(selectId) {
 // centraliza la misma validacion ya usada en el pago a freelancer,
 // para los demas formularios de Salarios. Devuelve null si falta
 // elegir banco siendo obligatorio (y ya dejo el mensaje en errEl).
+/* ➗ PAGO SEPARADO (pago-separado.js) -- opcional en: pago de salario, adelanto, comisión de freelancer,
+   bono anual y liquidación. Si no se usa, todo queda exactamente igual que antes (un solo método).
+   Cada parte es su propia salida de Caja con la misma referencia del pago. */
+const _psSal = {};
+function montarPagoSeparadoSal(pref, total, selectId, wrapId) {
+  if (!window.N360PagoSeparado) return null;
+  if (!_psSal[pref]) _psSal[pref] = N360PagoSeparado.crear({ id: 'sal-' + pref, select: selectId || (pref + '-metodo'), verbo: 'sale',
+    total, bancos: cargarBancosDisponiblesFrl, ocultar: [wrapId || (pref + '-wrap-banco')] });
+  _psSal[pref].reset(); _psSal[pref].montar();
+  return _psSal[pref];
+}
+// Devuelve { lineas } (null si no se usa) o { error }.
+async function leerPagoSeparadoSal(pref, total) {
+  const ps = _psSal[pref];
+  if (!ps || !ps.activo()) return { lineas: null };
+  const v = await ps.validar(total);
+  if (!v.ok) return { error: v.msg };
+  const eMon = N360PagoSeparado.errorMoneda(v.lineas, STATE.empresaConfig?.moneda);
+  if (eMon) return { error: eMon };
+  return { lineas: v.lineas };
+}
+// Igual que CajaAPI.registrarMovimiento; con pago separado registra una salida por parte (todo o nada).
+function cajaSal(params, lineas) {
+  return lineas ? N360PagoSeparado.registrarComoCaja(sbClient, lineas, params) : window.CajaAPI.registrarMovimiento(params);
+}
+function nombreMetodoSal(pref, lineas, metodoNombre) { return lineas ? _psSal[pref].nombreMetodo(lineas) : metodoNombre; }
+function totalFreelancerActual() {
+  const f = (STATE.freelancers || []).find(x => x.id === document.getElementById('pfl-freelancer-id')?.value);
+  if (!f) return 0;
+  if (f.tipo_comision === 'fijo') return Math.max(0, parseFloat(document.getElementById('pfl-monto-fijo')?.value) || 0);
+  if (f.perfil_vendedor_id) return Number(STATE._calculoFreelancerActual?.monto) || 0;
+  return Number(STATE._seleccionManualFreelancer?.monto) || 0;
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  const id = e.target && e.target.id; if (!id) return;
+  const m = { 'adel-monto': 'adel', 'pb-monto': 'pb', 'pfl-monto-fijo': 'pfl', 'liq-otros-monto': 'liq', 'liq-dias-por-anio': 'liq' }[id] || (id.startsWith('pg-sal-') ? 'pg-sal' : null);
+  if (m && _psSal[m]) setTimeout(() => _psSal[m].refrescar(), 0);
+}));
+
 function leerMetodoYBancoSalarios(prefijo, errEl) {
   const metodoSel = document.getElementById(`${prefijo}-metodo`);
   const metodoId = metodoSel?.value || null;
@@ -1857,6 +1910,7 @@ async function abrirPagoFreelancer(id) {
       (STATE.metodosPago || []).filter(m => m.id).map(m => `<option value="${m.id}" data-nombre="${esc(m.nombre)}">${esc(m.nombre)}</option>`).join('');
   }
 
+  montarPagoSeparadoSal('pfl', totalFreelancerActual, 'pfl-metodo-pago', 'pfl-wrap-banco');
   openModal('modal-pagar-freelancer');
 }
 
@@ -2042,6 +2096,8 @@ async function confirmarPagoFreelancer() {
     bancoId = document.getElementById('pfl-banco').value || null;
     if (!bancoId) { errEl.textContent = 'Elige de qué banco sale este pago.'; return; }
   }
+  const ps = await leerPagoSeparadoSal('pfl', monto);
+  if (ps.error) { errEl.textContent = ps.error; return; }
 
   setBtnLoading('pfl-btn-pagar', true);
   try {
@@ -2050,18 +2106,19 @@ async function confirmarPagoFreelancer() {
       periodo_inicio: periodoInicio, periodo_fin: periodoFin,
       monto_ventas_base: baseCalculo, porcentaje_aplicado: pctAplicado, ventas_ids: ventasIds,
       monto_pagado: monto, fecha_pago: fecha,
-      metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, observaciones,
+      metodo_pago_id: ps.lineas ? null : metodoId, metodo_pago_nombre: nombreMetodoSal('pfl', ps.lineas, metodoNombre),
+      observaciones: ps.lineas ? [_psSal.pfl.descripcion(ps.lineas), observaciones].filter(Boolean).join(' · ') : observaciones,
     }).select().single();
     if (errPago) throw errPago;
 
     // Egreso en Caja -- mismo mecanismo compartido que ya usa el pago
     // de salario a empleados normales, nunca se omite.
-    const cajaRes = await window.CajaAPI.registrarMovimiento({
+    const cajaRes = await cajaSal({
       auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'PAGO_COMISION',
       concepto: `Comisión a ${f.nombre}${esFijo ? '' : ` (${periodoInicio} al ${periodoFin})`}`,
       monto, metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, banco_id: bancoId,
       referencia_tipo: 'freelancer', referencia_id: pago.id, observaciones, fecha,
-    });
+    }, ps.lineas);
     if (!cajaRes.ok) showToast('El pago se guardó, pero no se pudo registrar en Caja: ' + cajaRes.error, 'error');
 
     showToast('Comisión pagada correctamente');
@@ -2365,6 +2422,7 @@ async function abrirPagarBonoAnual(empleadoId) {
   document.getElementById('pb-wrap-banco').style.display = 'none';
   document.getElementById('pb-banco').value = '';
   document.getElementById('pb-error').textContent = '';
+  montarPagoSeparadoSal('pb', () => round2(parseFloat(document.getElementById('pb-monto')?.value) || 0));
   openModal('modal-pagar-bono');
 }
 async function confirmarPagoBonoAnual() {
@@ -2378,12 +2436,14 @@ async function confirmarPagoBonoAnual() {
   const mb = leerMetodoYBancoSalarios('pb', errEl);
   if (!mb) return;
   const { metodoId, metodoNombre, bancoId } = mb;
+  const ps = await leerPagoSeparadoSal('pb', monto);
+  if (ps.error) { errEl.textContent = ps.error; return; }
 
   setBtnLoading('btn-confirmar-bono', true);
   try {
     const { data: bonoRow, error } = await sbClient.from('empleados_bono_anual_pagos').insert({
       auth_user_id: STATE.userId, empleado_id: emp.id, fecha, periodo_desde: desde, periodo_hasta: hasta,
-      monto, cuota_numero: cuotaNumero, metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre,
+      monto, cuota_numero: cuotaNumero, metodo_pago_id: ps.lineas ? null : metodoId, metodo_pago_nombre: nombreMetodoSal('pb', ps.lineas, metodoNombre),
       observaciones: document.getElementById('pb-observaciones').value.trim() || null,
       comprobante_numero: `BON-${Date.now().toString().slice(-8)}`,
       usuario_nombre: STATE.currentUser?.nombre || STATE.userEmail,
@@ -2391,12 +2451,12 @@ async function confirmarPagoBonoAnual() {
     if (error) throw error;
 
     if (window.CajaAPI) {
-      const cajaRes = await window.CajaAPI.registrarMovimiento({
+      const cajaRes = await cajaSal({
         auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'PAGO_SALARIO',
         concepto: `${STATE.bonoAnualConfig?.nombre || 'Bono anual'} — ${emp.nombre} (cuota ${cuotaNumero})`,
         monto, metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, banco_id: bancoId,
         referencia_tipo: 'salario', referencia_id: bonoRow.id, fecha,
-      });
+      }, ps.lineas);
       if (!cajaRes.ok) showToast('El bono se registró, pero no se pudo descontar de Caja: ' + cajaRes.error, 'error');
     }
 
@@ -2719,6 +2779,7 @@ async function abrirLiquidar(empleadoId) {
   document.getElementById('liq-error').textContent = '';
 
   await recalcularLiquidacion();
+  montarPagoSeparadoSal('liq', () => Number(LIQ_EMPLEADO_ACTUAL?._calculo?.total) || 0);
   openModal('modal-liquidar');
 }
 async function recalcularLiquidacion() {
@@ -2761,6 +2822,8 @@ async function confirmarLiquidacion() {
   const mb = leerMetodoYBancoSalarios('liq', errEl);
   if (!mb) return;
   const { metodoId, metodoNombre, bancoId } = mb;
+  const ps = await leerPagoSeparadoSal('liq', round2(emp._calculo.total));
+  if (ps.error) { errEl.textContent = ps.error; return; }
 
   setBtnLoading('btn-confirmar-liquidacion', true);
   try {
@@ -2774,17 +2837,17 @@ async function confirmarLiquidacion() {
       otros_montos: c.otros, otros_detalle: document.getElementById('liq-otros-detalle').value.trim() || null,
       total_pagado: c.total, observaciones: document.getElementById('liq-observaciones').value.trim() || null,
       comprobante_numero: comprobanteNumero, usuario_nombre: STATE.currentUser?.nombre || STATE.userEmail,
-      metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre,
+      metodo_pago_id: ps.lineas ? null : metodoId, metodo_pago_nombre: nombreMetodoSal('liq', ps.lineas, metodoNombre),
     }).select().single();
     if (error) throw error;
 
     if (window.CajaAPI) {
-      const cajaRes = await window.CajaAPI.registrarMovimiento({
+      const cajaRes = await cajaSal({
         auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'PAGO_SALARIO',
         concepto: `Liquidación final — ${emp.nombre}`, monto: c.total,
         metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, banco_id: bancoId,
         referencia_tipo: 'salario', referencia_id: liq.id, fecha,
-      });
+      }, ps.lineas);
       if (!cajaRes.ok) showToast('La liquidación se registró, pero no se pudo descontar de Caja: ' + cajaRes.error, 'error');
     }
 

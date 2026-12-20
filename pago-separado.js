@@ -208,5 +208,20 @@
     return { ok: true, ids };
   }
 
-  window.N360PagoSeparado = { crear, registrar, _i: id => instancias[id], esEfectivo, necesitaBanco };
+  // Igual que CajaAPI.registrarMovimiento, pero una entrada/salida por parte (todo o nada).
+  // params: los mismos que se le pasan a CajaAPI (auth_user_id, tipo_flujo, tipo_movimiento, concepto,
+  // referencia_tipo, referencia_id, observaciones, fecha, origen_caja). Devuelve { ok, ids } o { ok:false, error }.
+  function registrarComoCaja(sb, lineas, params) {
+    return window.N360PagoSeparado.registrar(sb, { userId: params.auth_user_id, lineas, flujo: params.tipo_flujo, tipo: params.tipo_movimiento,
+      concepto: params.concepto, referenciaTipo: params.referencia_tipo, referenciaId: params.referencia_id,
+      origenCaja: params.origen_caja || null, fecha: params.fecha, observaciones: params.observaciones });
+  }
+  // Mensaje si alguna parte usa un banco en otra moneda (solo se permite con un método); si no, null.
+  function errorMoneda(lineas, moneda) {
+    const base = moneda === 'USD' ? 'USD' : 'NIO';
+    return lineas.some(l => l.bancoId && (l.bancoMoneda || 'NIO') !== base)
+      ? `En el pago separado usa bancos en ${base === 'USD' ? 'dólares' : 'córdobas'} (tu moneda principal). Para un banco en otra moneda usa un solo método.` : null;
+  }
+
+  window.N360PagoSeparado = { crear, registrar, registrarComoCaja, errorMoneda, _i: id => instancias[id], esEfectivo, necesitaBanco };
 })();
