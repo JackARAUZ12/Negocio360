@@ -112,7 +112,9 @@ function abrirViaje(ordenId) {
   $('sv-sub').innerHTML = SC.subs.filter(s => s.activo).map(s => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join('');
   $('sv-metodo').innerHTML = SC.metodos.map(m => `<option value="${esc(m.id)}">${esc(m.nombre)}</option>`).join('');
   $('sv-monto').value = ''; $('sv-fecha').value = TX.hoyISO(); $('sv-placa').value = ''; $('sv-placa-furgon').value = ''; $('sv-conductor').value = ''; $('sv-tipo').innerHTML = tiposOpc('motriz'); $('sv-tipo-furgon').innerHTML = tiposOpc('arrastre'); $('sv-notas').value = ''; $('sv-error').textContent = '';
-  cambiaSub(); cambiaForma(); TX.abrir('sc-modal-viaje');
+  cambiaSub(); cambiaForma();
+  TX.psMontar('sv', () => { const m = num($('sv-monto').value) || 0, pc = num($('sv-ret').value) || 0; return r2(m - r2(m * pc / 100)); });
+  TX.abrir('sc-modal-viaje');
 }
 function cambiaSub() {
   const s = subDe($('sv-sub').value), o = ordDe($('sv-orden').value);
@@ -178,6 +180,8 @@ async function guardarViaje() {
     metodo = SC.metodos.find(m => m.id === $('sv-metodo').value); if (!metodo) return err('Elige el método de pago.');
     if ($('sv-banco-wrap').style.display !== 'none') { bancoId = $('sv-banco').value; if (!bancoId) return err('Selecciona de qué banco sale el dinero.'); }
   } else if (!$('sv-venc').value) return err('Indica la fecha de pago acordada.');
+  const ps = contado ? await TX.psLeer('sv', neto) : { lineas: null };
+  if (ps.error) return err(ps.error);
   const btn = $('sv-guardar'); btn.disabled = true;
   let gastoId = null, cxpId = null, movId = null, subId = null;
   const estadoPrevio = o.estado;
@@ -186,18 +190,18 @@ async function guardarViaje() {
     const obs = `Orden de transporte ${o.numero} (${o.cliente_nombre || 'cliente'}) · transportista externo ${s.nombre}`;
     if (contado) {
       const { data: g, error: eg } = await sb.from('gastos').insert({
-        auth_user_id: TX.userId, tipo: 'inmediato', concepto, categoria: 'Transporte subcontratado', monto, fecha, metodo_pago_id: metodo.id, metodo_pago_nombre: metodo.nombre,
+        auth_user_id: TX.userId, tipo: 'inmediato', concepto, categoria: 'Transporte subcontratado', monto, fecha, metodo_pago_id: ps.lineas ? null : metodo.id, metodo_pago_nombre: TX.psNombre('sv', ps.lineas, metodo.nombre),
         impuesto: 0, observaciones: obs, estado: 'activo', retencion_ir_monto: ret, retencion_ir_porcentaje: pct,
       }).select().single();
       if (eg) throw eg;
       gastoId = g.id;
-      const mov = await window.CajaAPI.registrarMovimiento({
+      const mov = await TX.psCaja({
         auth_user_id: TX.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'GASTO', concepto: `Transporte subcontratado: ${concepto}`, monto: neto,
         metodo_pago_id: metodo.id, metodo_pago_nombre: metodo.nombre, origen_caja: null, banco_id: bancoId || null,
         referencia_tipo: 'gasto', referencia_id: g.id, observaciones: obs, fecha,
-      });
+      }, ps.lineas);
       if (!mov.ok) { await sb.from('gastos').delete().eq('id', g.id).eq('auth_user_id', TX.userId); gastoId = null; throw new Error('Caja: ' + mov.error); }
-      movId = await ultimoMovimientoId();
+      movId = mov.ids ? mov.ids[0] : await ultimoMovimientoId();
       if (movId) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
       if (ret > 0) {
         const { error: er } = await sb.from('retenciones_ir').insert({
@@ -220,7 +224,7 @@ async function guardarViaje() {
     const { data: sv, error: e2 } = await sb.from('transporte_subcontrataciones').insert({
       auth_user_id: TX.userId, orden_id: o.id, subcontratista_id: s.id, subcontratista_nombre: s.nombre, fecha, monto, forma_pago: contado ? 'contado' : 'credito',
       fecha_vencimiento: contado ? null : $('sv-venc').value, retencion_ir_porcentaje: pct, retencion_ir_monto: ret, placa: $('sv-placa').value.trim() || null, placa_furgon: $('sv-placa-furgon').value.trim() || null, tipo_unidad: $('sv-tipo').value || null, tipo_furgon: $('sv-tipo-furgon').value || null, conductor_nombre: $('sv-conductor').value.trim() || null,
-      notas: $('sv-notas').value.trim() || null, metodo_pago_nombre: contado ? metodo.nombre : null, gasto_id: gastoId, movimiento_caja_id: movId, cuenta_pagar_id: cxpId, estado: 'activa',
+      notas: $('sv-notas').value.trim() || null, metodo_pago_nombre: contado ? TX.psNombre('sv', ps.lineas, metodo.nombre) : null, gasto_id: gastoId, movimiento_caja_id: movId, cuenta_pagar_id: cxpId, estado: 'activa',
     }).select().single();
     if (e2) throw e2;
     subId = sv.id;

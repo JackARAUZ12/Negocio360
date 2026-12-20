@@ -264,7 +264,7 @@ function abrirCerrar(id) {
   $('mc-mano').value = Number(o.mano_obra) || ''; $('mc-rep').value = Number(o.repuestos) || ''; $('mc-odo').value = o.odometro_km ?? uni(o.unidad_id)?.odometro_km ?? ''; $('mc-fecha').value = TX.hoyISO(); $('mc-error').textContent = '';
   $('mc-metodo').innerHTML = MT.metodos.map(m => `<option value="${esc(m.id)}">${esc(m.nombre)}</option>`).join('');
   $('mc-caja-wrap').style.display = MT.metodos.length > 0 && !!window.CajaAPI ? '' : 'none'; $('mc-caja').checked = false; $('mc-metodo-wrap').style.display = 'none';
-  cambiaMetodo(); TX.abrir('mm-modal-cerrar');
+  cambiaMetodo(); TX.psMontar('mc', () => r2((num($('mc-mano').value) || 0) + (num($('mc-rep').value) || 0))); TX.abrir('mm-modal-cerrar');
 }
 function cambiaMetodo() {
   const n = ($('mc-metodo').selectedOptions[0]?.textContent || '').toLowerCase();
@@ -285,23 +285,25 @@ async function guardarCierre() {
     metodo = MT.metodos.find(m => m.id === $('mc-metodo').value); if (!metodo) return err('Elige el método de pago.');
     if ($('mc-banco-wrap').style.display !== 'none') { bancoId = $('mc-banco').value; if (!bancoId) return err('Selecciona de qué banco sale el dinero.'); }
   }
+  const ps = caja ? await TX.psLeer('mc', total) : { lineas: null };
+  if (ps.error) return err(ps.error);
   const btn = $('mc-guardar'); btn.disabled = true;
   let gastoId = null, movId = null, cerrada = false;
   try {
     if (caja) {
       const concepto = `Mantenimiento ${o.numero} · ${o.descripcion}`, obs = `Orden de trabajo ${o.numero} · ${nomU(o.unidad_id)}${o.taller ? ' · ' + o.taller : ''}`;
       const { data: g, error: eg } = await sb.from('gastos').insert({
-        auth_user_id: TX.userId, tipo: 'inmediato', concepto, categoria: 'Mantenimiento', monto: total, fecha, metodo_pago_id: metodo.id, metodo_pago_nombre: metodo.nombre,
+        auth_user_id: TX.userId, tipo: 'inmediato', concepto, categoria: 'Mantenimiento', monto: total, fecha, metodo_pago_id: ps.lineas ? null : metodo.id, metodo_pago_nombre: TX.psNombre('mc', ps.lineas, metodo.nombre),
         impuesto: 0, observaciones: obs, estado: 'activo',
       }).select().single();
       if (eg) throw eg; gastoId = g.id;
-      const mov = await window.CajaAPI.registrarMovimiento({
+      const mov = await TX.psCaja({
         auth_user_id: TX.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'GASTO', concepto: `Mantenimiento: ${concepto}`, monto: total,
         metodo_pago_id: metodo.id, metodo_pago_nombre: metodo.nombre, origen_caja: null, banco_id: bancoId || null,
         referencia_tipo: 'gasto', referencia_id: g.id, observaciones: obs, fecha,
-      });
+      }, ps.lineas);
       if (!mov.ok) { await sb.from('gastos').delete().eq('id', g.id).eq('auth_user_id', TX.userId); gastoId = null; throw new Error('Caja: ' + mov.error); }
-      movId = await ultimoMovimientoId();
+      movId = mov.ids ? mov.ids[0] : await ultimoMovimientoId();
       if (movId) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
     }
     const plan = o.plan_id ? MT.planes.find(x => x.id === o.plan_id) : null;

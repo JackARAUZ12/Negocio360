@@ -196,6 +196,34 @@
   }
   TX.confirmar = confirmar;
 
+  // ➗ PAGO SEPARADO (pago-separado.js) -- opcional al pagar desde Caja en Transporte.
+  // Si no se usa, todo queda igual que antes (un solo método). Cada parte es su propia salida de
+  // Caja ligada al mismo Gasto, así que anular/cancelar el gasto anula todas las partes.
+  TX._ps = {};
+  TX._psBancos = null;
+  TX.psBancos = async function () {
+    if (TX._psBancos) return TX._psBancos;
+    try { const { data } = await sb.from('bancos').select('id,nombre,moneda').eq('auth_user_id', TX.userId).eq('activo', true).order('nombre'); TX._psBancos = data || []; }
+    catch (_) { TX._psBancos = []; }
+    return TX._psBancos;
+  };
+  TX.psMontar = function (pref, total) {
+    if (!window.N360PagoSeparado) return null;
+    if (!TX._ps[pref]) TX._ps[pref] = N360PagoSeparado.crear({ id: 'tx-' + pref, select: pref + '-metodo', verbo: 'sale', total, bancos: TX.psBancos, ocultar: [pref + '-banco-wrap'] });
+    TX._ps[pref].reset(); TX._ps[pref].montar();
+    return TX._ps[pref];
+  };
+  TX.psLeer = async function (pref, total) {
+    const ps = TX._ps[pref];
+    if (!ps || !ps.activo()) return { lineas: null };
+    const v = await ps.validar(total);
+    if (!v.ok) return { error: v.msg };
+    const eMon = N360PagoSeparado.errorMoneda(v.lineas, TX.empresaConfig?.moneda);
+    return eMon ? { error: eMon } : { lineas: v.lineas };
+  };
+  TX.psCaja = (params, lineas) => lineas ? N360PagoSeparado.registrarComoCaja(sb, lineas, params) : window.CajaAPI.registrarMovimiento(params);
+  TX.psNombre = (pref, lineas, nombre) => lineas ? TX._ps[pref].nombreMetodo(lineas) : nombre;
+
   /* ---------- empresa / perfil ---------- */
   function nombrePerfilActivo() {
     try { const p = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); if (p?.nombre) return p.nombre; } catch (_) {}

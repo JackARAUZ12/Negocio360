@@ -711,6 +711,7 @@ function abrirCosto(ordenId, costoId) {
   $('oc2-caja-wrap').style.display = puedeCaja ? '' : 'none';
   $('oc2-caja').checked = puedeCaja && !c; $('oc2-metodo-wrap').style.display = $('oc2-caja').checked ? '' : 'none';
   cambiaMetodo(); $('oc2-error').textContent = '';
+  TX.psMontar('oc2', () => num($('oc2-monto').value) || 0);
   TX.abrir('ot-modal-costo');
 }
 function cambiaMetodo() {
@@ -740,6 +741,8 @@ async function guardarCosto() {
     metodo = OT.metodos.find(m => m.id === $('oc2-metodo').value); if (!metodo) return err('Elige el método de pago.');
     if ($('oc2-banco-wrap').style.display !== 'none') { bancoId = $('oc2-banco').value; if (!bancoId) return err('Selecciona de qué banco sale el dinero.'); }
   }
+  const ps = caja ? await TX.psLeer('oc2', monto) : { lineas: null };
+  if (ps.error) return err(ps.error);
   const btn = $('oc2-guardar'); btn.disabled = true;
   let gastoId = null, movId = null;
   try {
@@ -747,18 +750,18 @@ async function guardarCosto() {
       const concepto = `Transporte ${o.numero} · ${k.t}${desc ? ': ' + desc : ''}`;
       const obs = `Orden de transporte ${o.numero} (${nombreCliente(o)})`;
       const { data: g, error: eg } = await sb.from('gastos').insert({
-        auth_user_id: TX.userId, tipo: 'inmediato', concepto, categoria: k.gasto, monto, fecha, metodo_pago_id: metodo.id, metodo_pago_nombre: metodo.nombre,
+        auth_user_id: TX.userId, tipo: 'inmediato', concepto, categoria: k.gasto, monto, fecha, metodo_pago_id: ps.lineas ? null : metodo.id, metodo_pago_nombre: TX.psNombre('oc2', ps.lineas, metodo.nombre),
         impuesto: 0, observaciones: obs, estado: 'activo',
       }).select().single();
       if (eg) throw eg;
       gastoId = g.id;
-      const mov = await window.CajaAPI.registrarMovimiento({
+      const mov = await TX.psCaja({
         auth_user_id: TX.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'GASTO', concepto: `${k.gasto}: ${concepto}`, monto,
         metodo_pago_id: metodo.id, metodo_pago_nombre: metodo.nombre, origen_caja: null, banco_id: bancoId || null,
         referencia_tipo: 'gasto', referencia_id: g.id, observaciones: obs, fecha,
-      });
+      }, ps.lineas);
       if (!mov.ok) { await sb.from('gastos').delete().eq('id', g.id).eq('auth_user_id', TX.userId); gastoId = null; throw new Error('Caja: ' + mov.error); }
-      movId = await ultimoMovimientoId();
+      movId = mov.ids ? mov.ids[0] : await ultimoMovimientoId();
       if (movId) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
     }
     const p = { categoria: cat, descripcion: desc || null, monto, fecha };
