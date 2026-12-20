@@ -172,5 +172,41 @@
     return inst;
   }
 
-  window.N360PagoSeparado = { crear, _i: id => instancias[id], esEfectivo, necesitaBanco };
+  // Registra un movimiento de Caja por parte, con el saldo encadenado. TODO O NADA:
+  // si una parte falla, anula las que ya entraron y devuelve { ok:false, error }.
+  // d = { userId, lineas, flujo:'EGRESO'|'INGRESO', tipo, concepto, referenciaTipo, referenciaId,
+  //       origenCaja ('chica'|'general'|null), fecha, observaciones }
+  async function registrar(sb, d) {
+    const ids = []; let saldo = null; const n = d.lineas.length; const signo = d.flujo === 'INGRESO' ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const l = d.lineas[i];
+      if (saldo === null) {   // el saldo se lee una vez y cada parte sigue desde la anterior
+        const { data: ult } = await sb.from('movimientos_financieros').select('saldo_resultante')
+          .eq('auth_user_id', d.userId).eq('estado', 'completado').order('created_at', { ascending: false }).limit(1).maybeSingle();
+        saldo = ult ? Number(ult.saldo_resultante) : 0;
+      }
+      const nuevo = r2(saldo + signo * l.monto);
+      let mov = null, error = null;
+      try {
+        ({ data: mov, error } = await sb.from('movimientos_financieros').insert({
+          auth_user_id: d.userId, tipo_flujo: d.flujo, tipo_movimiento: d.tipo,
+          concepto: `${d.concepto} · parte ${i + 1} de ${n}: ${l.metodoNombre}${l.bancoNombre ? ' (' + l.bancoNombre + ')' : ''}`,
+          monto: l.monto, saldo_anterior: saldo, saldo_resultante: nuevo,
+          metodo_pago_id: l.metodoId || null, metodo_pago_nombre: l.metodoNombre, banco_id: l.bancoId || null, monto_moneda_banco: null,
+          origen_caja: d.origenCaja === 'chica' && l.efectivo ? 'chica' : (d.origenCaja ? 'general' : null),
+          referencia_tipo: d.referenciaTipo || null, referencia_id: d.referenciaId || null,
+          observaciones: d.observaciones || null, fecha: d.fecha || undefined, estado: 'completado',
+        }).select('id').single());
+      } catch (e) { error = e; }
+      if (error || !mov) {
+        if (ids.length) await sb.from('movimientos_financieros').update({ estado: 'anulado', anulado_en: new Date().toISOString(), anulado_motivo: 'Pago separado incompleto: se revirtió' })
+          .in('id', ids).eq('auth_user_id', d.userId);
+        return { ok: false, error: (error && error.message) || 'sin respuesta' };
+      }
+      ids.push(mov.id); saldo = nuevo;
+    }
+    return { ok: true, ids };
+  }
+
+  window.N360PagoSeparado = { crear, registrar, _i: id => instancias[id], esEfectivo, necesitaBanco };
 })();

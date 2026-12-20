@@ -623,6 +623,79 @@
   }
 
   /* ===================================================
+     ➗ PAGO SEPARADO (pago-separado.js) -- opcional. Si no se usa,
+     el gasto queda exactamente igual que siempre (un solo método).
+     Cada parte es su propia salida de Caja ligada al gasto, así que
+     cancelar el gasto anula todas las partes (ya lo hacía por referencia).
+  =================================================== */
+  const _psGastos = {};
+  async function _bancosPS() {
+    try {
+      const { data } = await _sb.from('bancos').select('id, nombre, moneda').eq('auth_user_id', GS.userId).eq('activo', true).order('nombre');
+      return data || [];
+    } catch (e) { return []; }
+  }
+  // Lo que sale de Caja en el gasto nuevo: el monto menos la retención de IR (si aplica).
+  function totalAPagarGasto() {
+    const monto = parseFloat(document.getElementById('gasto-monto')?.value) || 0;
+    const tipo = document.getElementById('gasto-tipo-flujo')?.value;
+    if (tipo !== 'inmediato' || !document.getElementById('gasto-ret-chk')?.checked) return monto;
+    const iva = document.getElementById('gasto-tiene-iva')?.checked ? (parseFloat(document.getElementById('gasto-iva')?.value) || 0) : 0;
+    const pct = Math.min(100, Math.max(0, parseFloat(document.getElementById('gasto-ret-pct')?.value) || 0));
+    const ret = Math.round(Math.max(monto - iva, 0) * pct) / 100;
+    return Math.round((monto - ret) * 100) / 100;
+  }
+  function montarPagoSeparadoGasto(pref, total) {
+    if (!window.N360PagoSeparado) return null;
+    if (!_psGastos[pref]) _psGastos[pref] = N360PagoSeparado.crear({ id: 'gasto-' + pref, select: pref + '-metodo', verbo: 'sale',
+      total, bancos: _bancosPS, ocultar: [pref + '-banco-wrap', pref + '-comision-tarjeta-wrap'] });
+    _psGastos[pref].reset(); _psGastos[pref].montar();
+    return _psGastos[pref];
+  }
+  // En un gasto programado sin "pagar ya" no sale dinero hoy: no se ofrece.
+  function actualizarZonaPagoSeparadoGasto() {
+    const z = document.getElementById('ps-gasto-gasto-zona'); if (!z) return;
+    const tipo = document.getElementById('gasto-tipo-flujo')?.value;
+    const mostrar = tipo === 'inmediato' || !!document.getElementById('gasto-pagar-ya')?.checked;
+    if (!mostrar && _psGastos.gasto) _psGastos.gasto.desactivar();
+    z.style.display = mostrar ? '' : 'none';
+    if (_psGastos.gasto) _psGastos.gasto.refrescar();
+  }
+  ['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+    const id = e.target && e.target.id;
+    if (['gasto-monto', 'gasto-ret-chk', 'gasto-ret-pct', 'gasto-tiene-iva', 'gasto-iva', 'gasto-tipo-flujo', 'gasto-pagar-ya'].includes(id)) actualizarZonaPagoSeparadoGasto();
+  }));
+  // Valida las partes: suma exacta, bancos en la moneda principal y aviso de efectivo.
+  async function validarPagoSeparadoGasto(pref, total, origenCaja) {
+    const ps = _psGastos[pref];
+    if (!ps || !ps.activo()) return { lineas: null };
+    const v = await ps.validar(total);
+    if (!v.ok) return { error: v.msg };
+    const monedaBase = GS.empresaConfig?.moneda === 'USD' ? 'USD' : 'NIO';
+    if (v.lineas.some(l => l.bancoId && (l.bancoMoneda || 'NIO') !== monedaBase))
+      return { error: `En el pago separado usa bancos en ${monedaBase === 'USD' ? 'dólares' : 'córdobas'} (tu moneda principal). Para un banco en otra moneda usa un solo método.` };
+    const efectivo = Math.round(v.lineas.filter(l => l.efectivo).reduce((a, l) => a + l.monto, 0) * 100) / 100;
+    if (efectivo > 0 && window.AvisoEfectivo) {
+      const seguir = await window.AvisoEfectivo.verificar({ sb: _sb, userId: GS.userId, monto: efectivo, origenCaja });
+      if (!seguir) return { cancelado: true };
+    }
+    return { lineas: v.lineas };
+  }
+  // Registra las partes en Caja. Si alguna falla, se revierten y el gasto recién creado
+  // se cancela: no queda nada a medias.
+  async function registrarPartesGasto(psLineas, gastoRow, concepto, origenCaja, observaciones, fecha) {
+    const r = await N360PagoSeparado.registrar(_sb, { userId: GS.userId, lineas: psLineas, flujo: 'EGRESO', tipo: 'GASTO', concepto,
+      referenciaTipo: 'gasto', referenciaId: gastoRow.id, origenCaja, fecha, observaciones });
+    if (!r.ok) {
+      await _sb.from('gastos').update({ estado: 'cancelado', cancelado_en: new Date().toISOString(), cancelado_motivo: 'Pago separado incompleto: se revirtió' })
+        .eq('id', gastoRow.id).eq('auth_user_id', GS.userId);
+      try { await _sb.from('retenciones_ir').update({ estado: 'anulada' }).eq('gasto_id', gastoRow.id).eq('auth_user_id', GS.userId).eq('estado', 'pendiente'); } catch (_) {}
+      throw new Error('no se pudo sacar el dinero de Caja (' + r.error + '). No quedó nada a medias: el gasto no se registró, intenta de nuevo.');
+    }
+    await _sb.from('gastos').update({ movimiento_financiero_id: r.ids[0] }).eq('id', gastoRow.id);
+  }
+
+  /* ===================================================
      MODAL: NUEVO GASTO
   =================================================== */
   async function openNuevoGasto() {
@@ -636,6 +709,8 @@
       N360ComisionPago.montar({ prefijo: 'gasto', despuesDe: 'gasto-banco-wrap', metodo: 'gasto-metodo', monto: 'gasto-monto' });
       N360ComisionPago.limpiar('gasto'); N360ComisionPago.actualizar('gasto');
     }
+    montarPagoSeparadoGasto('gasto', totalAPagarGasto);
+    actualizarZonaPagoSeparadoGasto();
     openModal('modal-gasto');
 
     const abierta = await hayCajaChicaAbiertaHoy();
@@ -649,6 +724,7 @@
     document.getElementById('gasto-checkbox-wrap').style.display   = tipo==='programado' ? 'flex'  : 'none';
     document.getElementById('gasto-fecha-label').textContent = tipo==='programado'
       ? 'Fecha de inicio / próximo vencimiento' : 'Fecha del gasto';
+    actualizarZonaPagoSeparadoGasto();
   }
 
   function toggleCategoriaEspecial() {
@@ -723,11 +799,20 @@
     // Aviso (no bloqueante): pago en efectivo mayor al efectivo disponible.
     const _pagaYa = tipo==='inmediato' || !!document.getElementById('gasto-pagar-ya')?.checked;
 
-    // Comisión opcional por pagar con tarjeta (solo si se paga ahora).
+    // ➗ Pago separado (opcional): las partes deben sumar EXACTO lo que sale de Caja.
+    let psLineas = null;
+    if (_pagaYa) {
+      const vps = await validarPagoSeparadoGasto('gasto', retMonto > 0 ? Math.round((monto - retMonto) * 100) / 100 : monto, origenCaja);
+      if (vps.cancelado) return;
+      if (vps.error) { showToast(vps.error, 'error'); return; }
+      psLineas = vps.lineas;
+    }
+
+    // Comisión opcional por pagar con tarjeta (solo si se paga ahora y con un solo método).
     let comision = null;
-    try { comision = (_pagaYa && window.N360ComisionPago) ? N360ComisionPago.leer('gasto') : null; }
+    try { comision = (_pagaYa && !psLineas && window.N360ComisionPago) ? N360ComisionPago.leer('gasto') : null; }
     catch (eCom) { showToast(eCom.message, 'error'); return; }
-    if (_pagaYa && !bancoId && /efectivo/i.test(metodoNombre) && window.AvisoEfectivo) {
+    if (_pagaYa && !psLineas && !bancoId && /efectivo/i.test(metodoNombre) && window.AvisoEfectivo) {
       const _neto = retMonto > 0 ? Math.round((monto - retMonto) * 100) / 100 : monto;
       const _seguir = await window.AvisoEfectivo.verificar({ sb: _sb, userId: GS.userId, monto: _neto, origenCaja });
       if (!_seguir) return;
@@ -736,14 +821,14 @@
     try {
       setBtnLoading('btn-save-gasto', true);
       if (tipo==='inmediato') {
-        await registrarGastoInmediato({ categoria, concepto, monto, fecha, metodoId, metodoNombre, observaciones, empleado, origenCaja, bancoId, ivaGasto, retMonto, retPct, comision });
+        await registrarGastoInmediato({ categoria, concepto, monto, fecha, metodoId, metodoNombre, observaciones, empleado, origenCaja, bancoId, ivaGasto, retMonto, retPct, comision, psLineas });
       } else {
         const frecuencia = document.getElementById('gasto-frecuencia').value;
         const pagarYa    = document.getElementById('gasto-pagar-ya').checked;
-        await crearGastoProgramado({ categoria, nombre: concepto, monto, fecha, frecuencia, metodoId, metodoNombre, observaciones, empleado, pagarYa, origenCaja, bancoId, comision });
+        await crearGastoProgramado({ categoria, nombre: concepto, monto, fecha, frecuencia, metodoId, metodoNombre, observaciones, empleado, pagarYa, origenCaja, bancoId, comision, psLineas });
       }
       closeModal('modal-gasto');
-      showToast('Gasto registrado correctamente');
+      showToast(psLineas ? `Gasto registrado — salió de Caja en ${psLineas.length} partes` : 'Gasto registrado correctamente');
       await refrescarTodo();
     } catch(e) {
       console.error('saveGasto:', e);
@@ -756,11 +841,12 @@
   /* ===================================================
      GASTO INMEDIATO
   =================================================== */
-  async function registrarGastoInmediato({ categoria, concepto, monto, fecha, metodoId, metodoNombre, observaciones, empleado, origenCaja, bancoId, ivaGasto, retMonto, retPct, comision }) {
+  async function registrarGastoInmediato({ categoria, concepto, monto, fecha, metodoId, metodoNombre, observaciones, empleado, origenCaja, bancoId, ivaGasto, retMonto, retPct, comision, psLineas }) {
+    const ps = psLineas ? _psGastos.gasto : null;
     const { data: gastoRow, error: errGasto } = await _sb.from('gastos').insert({
       auth_user_id: GS.userId, tipo:'inmediato', concepto, categoria, monto, fecha,
-      metodo_pago_id: metodoId||null, metodo_pago_nombre: metodoNombre, impuesto: ivaGasto || 0,
-      observaciones: observaciones||null, empleado: empleado||null, estado:'activo',
+      metodo_pago_id: ps ? null : (metodoId||null), metodo_pago_nombre: ps ? ps.nombreMetodo(psLineas) : metodoNombre, impuesto: ivaGasto || 0,
+      observaciones: (ps ? [ps.descripcion(psLineas), observaciones].filter(Boolean).join(' · ') : observaciones)||null, empleado: empleado||null, estado:'activo',
       ...(retMonto > 0 ? { retencion_ir_monto: retMonto, retencion_ir_porcentaje: retPct } : {}),
     }).select().single();
     if (errGasto) throw errGasto;
@@ -771,6 +857,11 @@
         contraparte_nombre: concepto, fecha, base: Math.round(Math.max(monto - (ivaGasto || 0), 0) * 100) / 100, porcentaje: retPct, monto: retMonto,
       });
       if (eRet) { console.warn('Retención IR no registrada:', eRet); showToast('Gasto guardado, pero no se registró la retención en Impuestos: ' + eRet.message, 'warning'); }
+    }
+
+    if (ps) {
+      await registrarPartesGasto(psLineas, gastoRow, retMonto > 0 ? `${categoria}: ${concepto} (neto de retención IR ${retPct}%)` : `${categoria}: ${concepto}`, origenCaja, observaciones, fecha);
+      return;
     }
 
     const mov = await _registrarEnCaja({
@@ -806,36 +897,43 @@
   /* ===================================================
      GASTO PROGRAMADO
   =================================================== */
-  async function crearGastoProgramado({ categoria, nombre, monto, fecha, frecuencia, metodoId, metodoNombre, observaciones, empleado, pagarYa, origenCaja, bancoId, comision }) {
+  async function crearGastoProgramado({ categoria, nombre, monto, fecha, frecuencia, metodoId, metodoNombre, observaciones, empleado, pagarYa, origenCaja, bancoId, comision, psLineas }) {
     const { data: progRow, error } = await _sb.from('gastos_programados').insert({
       auth_user_id: GS.userId, nombre, categoria, monto, frecuencia,
       fecha_proxima: fecha, empleado: empleado||null, observaciones: observaciones||null, activo: true,
     }).select().single();
     if (error) throw error;
-    if (pagarYa) await ejecutarPagoProgramado(progRow, { fecha, metodoId, metodoNombre, observaciones, origenCaja, bancoId, comision });
+    if (pagarYa) await ejecutarPagoProgramado(progRow, { fecha, metodoId, metodoNombre, observaciones, origenCaja, bancoId, comision, psLineas, ps: _psGastos.gasto });
   }
 
-  async function ejecutarPagoProgramado(programado, { fecha, metodoId, metodoNombre, observaciones, origenCaja, bancoId, comision }) {
+  async function ejecutarPagoProgramado(programado, { fecha, metodoId, metodoNombre, observaciones, origenCaja, bancoId, comision, psLineas, ps }) {
     const fechaPago   = fecha || todayISO();
-    const metodoFinal = metodoNombre || 'Efectivo';
+    const separado    = !!(psLineas && ps);
+    const metodoFinal = separado ? ps.nombreMetodo(psLineas) : (metodoNombre || 'Efectivo');
+    const obsGasto    = separado ? [ps.descripcion(psLineas), observaciones || programado.observaciones].filter(Boolean).join(' · ') : (observaciones||programado.observaciones||null);
 
     const { data: gastoRow, error } = await _sb.from('gastos').insert({
       auth_user_id: GS.userId, tipo:'programado', concepto: programado.nombre,
       categoria: programado.categoria, monto: programado.monto, fecha: fechaPago,
-      metodo_pago_id: metodoId||null, metodo_pago_nombre: metodoFinal,
-      observaciones: observaciones||programado.observaciones||null,
+      metodo_pago_id: separado ? null : (metodoId||null), metodo_pago_nombre: metodoFinal,
+      observaciones: obsGasto,
       empleado: programado.empleado||null, gasto_programado_id: programado.id, estado:'activo',
     }).select().single();
     if (error) throw error;
 
-    const mov = await _registrarEnCaja({
+    // ➗ Pago separado: una salida por parte (si una falla, no queda nada y no avanza la fecha).
+    const mov = separado
+      ? (await registrarPartesGasto(psLineas, gastoRow, `${programado.categoria}: ${programado.nombre}`, origenCaja, observaciones, fechaPago), { ok: true, separado: true })
+      : await _registrarEnCaja({
       auth_user_id: GS.userId, tipo_flujo:'EGRESO', tipo_movimiento:'GASTO',
       concepto: `${programado.categoria}: ${programado.nombre}`, monto: programado.monto,
       metodo_pago_id: metodoId||null, metodo_pago_nombre: metodoFinal, origen_caja: origenCaja || null,
       banco_id: bancoId || null,
       referencia_tipo:'gasto', referencia_id: gastoRow.id, observaciones, fecha: fechaPago,
     });
-    if (mov.ok) {
+    if (mov.separado) {
+      // ya quedó ligado a su primera parte
+    } else if (mov.ok) {
       const movId = await getUltimoMovimientoId();
       if (movId) await _sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', gastoRow.id);
       await registrarComisionTarjeta(comision, { fecha: fechaPago, metodoId, metodoNombre: metodoFinal, bancoId, origenCaja,
@@ -932,6 +1030,7 @@
       N360ComisionPago.montar({ prefijo: 'pago', despuesDe: 'pago-banco-wrap', metodo: 'pago-metodo', monto: () => (_programadoEnPago && _programadoEnPago.monto) || 0 });
       N360ComisionPago.limpiar('pago'); N360ComisionPago.actualizar('pago');
     }
+    montarPagoSeparadoGasto('pago', () => (_programadoEnPago && Number(_programadoEnPago.monto)) || 0);
     openModal('modal-registrar-pago');
 
     const abierta = await hayCajaChicaAbiertaHoy();
@@ -955,18 +1054,22 @@
       bancoId = document.getElementById('pago-banco').value;
       if (!bancoId) { showToast('Indica de qué banco sale este dinero', 'error'); return; }
     }
+    const vps = await validarPagoSeparadoGasto('pago', Number(_programadoEnPago.monto) || 0, origenCaja);
+    if (vps.cancelado) return;
+    if (vps.error) { showToast(vps.error, 'error'); return; }
+    const psLineas = vps.lineas;
     let comision = null;
-    try { comision = window.N360ComisionPago ? N360ComisionPago.leer('pago') : null; }
+    try { comision = (!psLineas && window.N360ComisionPago) ? N360ComisionPago.leer('pago') : null; }
     catch (eCom) { showToast(eCom.message, 'error'); return; }
     try {
       setBtnLoading('btn-confirmar-pago', true);
-      await ejecutarPagoProgramado(_programadoEnPago, { fecha, metodoId, metodoNombre, observaciones, origenCaja, bancoId, comision });
+      await ejecutarPagoProgramado(_programadoEnPago, { fecha, metodoId, metodoNombre, observaciones, origenCaja, bancoId, comision, psLineas, ps: _psGastos.pago });
       closeModal('modal-registrar-pago');
       _programadoEnPago = null;
-      showToast('Pago registrado correctamente');
+      showToast(psLineas ? `Pago registrado — salió de Caja en ${psLineas.length} partes` : 'Pago registrado correctamente');
       await refrescarTodo();
     } catch(e) {
-      showToast('Error al registrar el pago','error');
+      showToast(psLineas ? 'Error al registrar el pago: ' + (e.message || e) : 'Error al registrar el pago','error');
     } finally {
       setBtnLoading('btn-confirmar-pago', false);
     }

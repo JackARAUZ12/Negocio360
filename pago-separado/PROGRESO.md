@@ -4,8 +4,8 @@
 |---|---|---|
 | 1 — Componente común + Compras | Terminada y probada | Compra con productos, compra directa y completar compra pendiente |
 | 2 — Cuentas por pagar | Terminada y probada | Abonos y pago total a proveedores |
-| 3 — Gastos | En curso | |
-| 4 — Proformas y demás pagos | Pendiente | |
+| 3 — Gastos | Terminada y probada | Gasto inmediato, gasto programado (primer pago y "Registrar pago") |
+| 4 — Proformas y demás pagos | En curso | |
 
 ## Bitácora
 - 2026-12-20 — **Fase 1**: `pago-separado.js` (componente común, reutilizable para pagos y cobros).
@@ -23,3 +23,12 @@
   guarda "Pago separado (Efectivo + Transferencia)" con el detalle en observaciones; el comprobante muestra el detalle.
   Otra moneda, comisión de tarjeta y bancos en otra moneda: solo con un método (se explica en pantalla).
   Pruebas: `pago-separado/pruebas/cuentas-por-pagar.js` (computadora y celular 360 px) — todo pasa. Las de Compras siguen pasando.
+- 2026-12-20 — **Fase 3**: Gastos. "➗ Pago separado" en el gasto inmediato, en el gasto programado con primer pago
+  hoy y en "Registrar pago" de un gasto recurrente (en un programado sin pago hoy no se ofrece). El componente común ganó
+  `N360PagoSeparado.registrar(sb, …)`: registra una salida por parte con saldo encadenado y es todo o nada. Si una parte
+  falla, se anulan las que entraron y el gasto recién creado queda cancelado (y su retención anulada); el mensaje lo explica.
+  Caja Chica: solo el efectivo sale de Caja Chica; tarjeta/transferencia salen de Caja General. Cancelar el gasto anula
+  todas sus partes (ya lo hacía por referencia). Retención de IR: las partes suman el neto. Los gastos automáticos por
+  fecha no cambian. Comisión de tarjeta y bancos en otra moneda: solo con un método.
+  Pruebas: `pago-separado/pruebas/gastos.js` (computadora y celular 360 px) — todo pasa; Compras y Cuentas por pagar siguen pasando.
+  Regresión general (`clinica/pruebas/navegador.js`): solo las 4 fallas que ya existían (CRM 8 mensajes, Transporte 11 partes).
