@@ -35,3 +35,26 @@
   abonos, cuotas, estados de cuenta y cobranza siguen igual. La lista muestra primero la factura V- de cada venta a
   crédito (debajo "crédito CR-…" y la proforma si la hay) y se puede buscar por el número V-.
   Pruebas: `numeracion-ventas/pruebas/credito-ventas.js` (19 verificaciones, computadora y celular) — todo pasa.
+
+## Auditoría completa (2026-12-20, a pedido de Jack)
+- **Base real (solo lectura):** las 4 ventas reales hechas después del cambio quedaron consecutivas (226→227→228,
+  2703→2704, 1791→1792) y Caja lleva el número real. Ninguna venta ni movimiento con el marcador "V-PEND".
+  Hallazgos ANTERIORES a este trabajo (no se tocaron): 1 número repetido de octubre (V-000176 de Leon Pharma, dos ventas
+  completadas el 16-oct, antes del candado de duplicados) y 1 venta de "Sustancia controlada" sin número (27-sep, cuenta NEGOCIO360).
+- **Error encontrado y corregido:** el ticket/PDF impreso justo después de vender (Nueva venta y Venta rápida/POS) salía
+  con el marcador "V-PEND-…" en vez del número real (la venta y Caja estaban bien). Afectó 1 venta real (V-001792, Leon
+  Pharma). Commit 3dd08b7; la prueba ahora revisa el número del ticket (falla sin el arreglo, pasa con él).
+- **Descuadre corregido (pago separado, anular desde Caja):** regla nueva `trg_mf_pago_separado_partes` (migración
+  20261220e, solo agrega): anular UNA parte de un adelanto, comisión, bono anual, liquidación o compra/venta de activo
+  anula todas sus partes. Probado en la base real (transacción revertida) y aplicada.
+- **Descuadre corregido (Contabilidad › Ubicación del dinero):** gastos y compras con pago separado ya no se ligan a una
+  sola parte (`movimiento_financiero_id`/`movimiento_caja_id` vacío): la función toma todas sus partes por la referencia
+  (igual que ya hacía con ventas y salarios). Transporte igual.
+  Pago a proveedor separado: requiere un ajuste mínimo a `contabilidad_ubicar_dinero` (migración 20261220f, con archivo
+  para revertir). Probado en la base real (transacción revertida): el pago deja de salir "sin movimiento de Caja" y su
+  parte bancaria sale del banco; lo demás igual. **Pendiente de aprobación para aplicarlo.**
+- Revisado sin problemas: Kardex (usa documentos, no Caja), Contabilidad de asientos (no usa el método de pago), Caja
+  Chica (cada parte lleva su origen), saldos de bancos (por movimiento), anulación de ventas (reversa cada entrada),
+  "Corregir venta", funciones del servidor que crean ventas (piden el número dentro de su misma operación).
+  Reportes por método de pago agrupan por documento: un pago separado sale como su propia línea "Pago separado (…)"
+  (el total cuadra; el detalle por método está en Caja), igual que Ventas desde antes.

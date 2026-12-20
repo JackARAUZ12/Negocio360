@@ -90,7 +90,7 @@ const egresos = (db, compraId) => (db.movimientos_financieros || []).filter(m =>
   ok(eg.length === 2 && eg[0].monto === 400 && eg[1].monto === 600, 'dos salidas de Caja: 400 en efectivo y 600 por transferencia');
   ok(eg[1] && eg[1].banco_id === 'b-bac' && eg[1].metodo_pago_nombre === 'Transferencia' && eg[0].banco_id == null, 'cada parte con su método y banco');
   ok(eg[1] && Math.abs(eg[1].saldo_resultante - (20000 - 1000)) < 0.01, 'saldo de Caja encadenado (20,000 − 1,000)');
-  ok(c1 && c1.movimiento_caja_id === eg[0].id, 'la compra queda ligada a su primera parte');
+  ok(c1 && !c1.movimiento_caja_id, 'la compra NO se liga a una sola parte (Contabilidad toma todas sus partes por la referencia)');
 
   // Un solo método: igual que antes
   await compraNueva(2, null);

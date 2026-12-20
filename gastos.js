@@ -692,7 +692,7 @@
       try { await _sb.from('retenciones_ir').update({ estado: 'anulada' }).eq('gasto_id', gastoRow.id).eq('auth_user_id', GS.userId).eq('estado', 'pendiente'); } catch (_) {}
       throw new Error('no se pudo sacar el dinero de Caja (' + r.error + '). No quedó nada a medias: el gasto no se registró, intenta de nuevo.');
     }
-    await _sb.from('gastos').update({ movimiento_financiero_id: r.ids[0] }).eq('id', gastoRow.id);
+    // Con pago separado el documento NO se liga a una sola parte: así Contabilidad (Ubicación del dinero) toma TODAS sus partes por la referencia.
   }
 
   /* ===================================================
@@ -1295,7 +1295,7 @@
       ${g.empleado ? `<div class="detalle-row"><span>Empleado</span><strong>${escHtml(g.empleado)}</strong></div>` : ''}
       <div class="detalle-row"><span>Estado</span><strong>${g.estado==='activo'?'Pagado':'Cancelado'}</strong></div>
       ${g.observaciones ? `<div class="detalle-row"><span>Observaciones</span><strong>${escHtml(g.observaciones)}</strong></div>` : ''}
-      ${g.movimiento_financiero_id ? `<div class="detalle-row"><span>En Caja</span><strong style="color:var(--accent)">Generado ✓</strong></div>` : ''}
+      ${(g.movimiento_financiero_id || /^Pago separado/.test(g.metodo_pago_nombre || '')) ? `<div class="detalle-row"><span>En Caja</span><strong style="color:var(--accent)">Generado ✓</strong></div>` : ''}
       ${progInfo}
       <div class="detalle-divider"></div>
       <p style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">Historial de pagos</p>

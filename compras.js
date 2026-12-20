@@ -2080,8 +2080,8 @@ async function _guardarCompraDirectaInterno() {
         concepto: `Compra directa ${numero} — ${concepto}${cdRet > 0 ? ` (neto de retención IR ${cdRetPct}%)` : ''}`,
         compraId: compra.id, fecha, origenCaja, observaciones: `Proveedor: ${proveedor?.nombre || 'Sin proveedor'}`,
       });
-      if (rps.ok) await sbClient.from('compras').update({ movimiento_caja_id: rps.ids[0] }).eq('id', compra.id);
-      else showToast('La compra se guardó, pero el pago separado no se pudo registrar en Caja (no quedó nada a medias). Anula la compra y vuelve a hacerla. ' + rps.error, 'error');
+      // Con pago separado el documento NO se liga a una sola parte: así Contabilidad (Ubicación del dinero) toma TODAS sus partes por la referencia.
+      if (!rps.ok) showToast('La compra se guardó, pero el pago separado no se pudo registrar en Caja (no quedó nada a medias). Anula la compra y vuelve a hacerla. ' + rps.error, 'error');
     }
     if (!psLineas) {
       const { data: movResult } = await sbClient.from('movimientos_financieros')
@@ -2397,8 +2397,8 @@ async function _guardarCompraInterno() {
         compraId: compra.id, fecha, origenCaja,
         observaciones: `Proveedor: ${STATE.proveedorSeleccionado?.nombre || 'Sin proveedor'}`,
       });
-      if (rps.ok) await sbClient.from('compras').update({ movimiento_caja_id: rps.ids[0] }).eq('id', compra.id);
-      else showToast('La compra se guardó, pero el pago separado no se pudo registrar en Caja (no quedó nada a medias). Anula la compra y vuelve a hacerla. ' + rps.error, 'error');
+      // Con pago separado el documento NO se liga a una sola parte: así Contabilidad (Ubicación del dinero) toma TODAS sus partes por la referencia.
+      if (!rps.ok) showToast('La compra se guardó, pero el pago separado no se pudo registrar en Caja (no quedó nada a medias). Anula la compra y vuelve a hacerla. ' + rps.error, 'error');
     } else if (estado === 'completada') {
       const { data: movResult } = await sbClient
         .from('movimientos_financieros')
@@ -3051,7 +3051,7 @@ async function completarCompra() {
       });
       if (!rps.ok) throw new Error(rps.error);
       const { error: errUpdate } = await sbClient.from('compras').update({
-        estado: 'completada', movimiento_caja_id: rps.ids[0], metodo_pago_id: null, metodo_pago_nombre: _psCompras.cc.nombreMetodo(r.lineas),
+        estado: 'completada', metodo_pago_id: null, metodo_pago_nombre: _psCompras.cc.nombreMetodo(r.lineas),   // Con pago separado el documento NO se liga a una sola parte: así Contabilidad (Ubicación del dinero) toma TODAS sus partes por la referencia.
       }).eq('id', compra.id).eq('auth_user_id', STATE.userId);
       if (errUpdate) {
         await sbClient.from('movimientos_financieros').update({ estado: 'anulado', anulado_en: new Date().toISOString(), anulado_motivo: 'Pago separado incompleto: se revirtió' }).in('id', rps.ids).eq('auth_user_id', STATE.userId);

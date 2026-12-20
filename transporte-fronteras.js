@@ -197,7 +197,7 @@ async function guardarCruce() {
         }, ps.lineas);
         if (!mov.ok) { await sb.from('gastos').delete().eq('id', g.id).eq('auth_user_id', TX.userId); gastoId = null; throw new Error('Caja: ' + mov.error); }
         movId = mov.ids ? mov.ids[0] : await ultimoMovimientoId();
-        if (movId) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
+        if (movId && !ps.lineas) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
       }
       const { data: k, error: ek } = await sb.from('transporte_costos').insert({
         auth_user_id: TX.userId, orden_id: o.id, categoria: 'frontera', descripcion: desc, monto: costo, fecha, gasto_id: gastoId, movimiento_caja_id: movId,

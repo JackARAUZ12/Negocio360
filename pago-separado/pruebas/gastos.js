@@ -87,7 +87,7 @@ const gastoNuevo = (page, d) => page.evaluate(async ([d, llenarSrc]) => {
   ok(g && g.metodo_pago_nombre === 'Pago separado (Efectivo + Transferencia)' && g.metodo_pago_id == null && /Pago separado:/.test(g.observaciones || ''), 'el gasto guarda "Pago separado (Efectivo + Transferencia)" y el detalle');
   ok(eg.length === 2 && eg[0].monto === 500 && eg[1].monto === 1000 && eg[1].banco_id === 'b-bac' && eg[0].banco_id == null, 'dos salidas de Caja: 500 en efectivo y 1,000 del BAC');
   ok(eg[1] && eg[1].tipo_movimiento === 'GASTO' && Math.abs(eg[1].saldo_resultante - 18500) < 0.01, 'tipo GASTO y saldo encadenado (20,000 − 1,500)');
-  ok(g && g.movimiento_financiero_id === eg[0].id, 'el gasto queda ligado a su primera parte');
+  ok(g && !g.movimiento_financiero_id, 'el gasto NO se liga a una sola parte (Contabilidad toma todas sus partes por la referencia)');
   ok((await ultimoToast(page)).includes('2 partes'), 'avisa: "salió de Caja en 2 partes"');
 
   console.log('— Un solo método: igual que antes');

@@ -202,7 +202,7 @@ async function guardarViaje() {
       }, ps.lineas);
       if (!mov.ok) { await sb.from('gastos').delete().eq('id', g.id).eq('auth_user_id', TX.userId); gastoId = null; throw new Error('Caja: ' + mov.error); }
       movId = mov.ids ? mov.ids[0] : await ultimoMovimientoId();
-      if (movId) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
+      if (movId && !ps.lineas) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
       if (ret > 0) {
         const { error: er } = await sb.from('retenciones_ir').insert({
           auth_user_id: TX.userId, lado: 'por_pagar', origen: 'gasto', gasto_id: g.id, estado: 'pendiente',

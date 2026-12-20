@@ -762,7 +762,7 @@ async function guardarCosto() {
       }, ps.lineas);
       if (!mov.ok) { await sb.from('gastos').delete().eq('id', g.id).eq('auth_user_id', TX.userId); gastoId = null; throw new Error('Caja: ' + mov.error); }
       movId = mov.ids ? mov.ids[0] : await ultimoMovimientoId();
-      if (movId) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
+      if (movId && !ps.lineas) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
     }
     const p = { categoria: cat, descripcion: desc || null, monto, fecha };
     if (c) { const { error } = await sb.from('transporte_costos').update(p).eq('id', c.id).eq('auth_user_id', TX.userId); if (error) throw error; if (gastoId) await sb.from('transporte_costos').update({ gasto_id: gastoId, movimiento_caja_id: movId }).eq('id', c.id); }

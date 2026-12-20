@@ -82,6 +82,7 @@ const llenarSrc = (async (id, sel, partes) => {
   let db = await DB(page); let mo = db.transporte_mant_ordenes.find(o => o.id === 'mo-1'); let g = (db.gastos || []).slice(-1)[0]; let eg = g ? egGasto(db, g.id) : [];
   ok(!err && mo.estado === 'cerrada' && g && g.monto === 4000 && g.metodo_pago_nombre === 'Pago separado (Efectivo + Transferencia)', 'orden cerrada; el gasto de 4,000 dice "Pago separado (Efectivo + Transferencia)" ' + err);
   ok(eg.length === 2 && eg[0].monto === 1000 && eg[1].monto === 3000 && eg[1].banco_id === 'b-bac' && mo.movimiento_caja_id === eg[0].id, 'dos salidas de Caja (1,000 + 3,000 BAC) ligadas a la orden');
+  ok(g && !g.movimiento_financiero_id, 'el gasto NO se liga a una sola parte (Contabilidad toma todas sus partes por la referencia)');
   ok(errs.length === 0, 'sin errores de JS ' + errs.join(' | '));
   await ctx.close();
 

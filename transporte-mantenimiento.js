@@ -304,7 +304,7 @@ async function guardarCierre() {
       }, ps.lineas);
       if (!mov.ok) { await sb.from('gastos').delete().eq('id', g.id).eq('auth_user_id', TX.userId); gastoId = null; throw new Error('Caja: ' + mov.error); }
       movId = mov.ids ? mov.ids[0] : await ultimoMovimientoId();
-      if (movId) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
+      if (movId && !ps.lineas) await sb.from('gastos').update({ movimiento_financiero_id: movId }).eq('id', g.id).eq('auth_user_id', TX.userId);
     }
     const plan = o.plan_id ? MT.planes.find(x => x.id === o.plan_id) : null;
     const { error } = await sb.from('transporte_mant_ordenes').update({
