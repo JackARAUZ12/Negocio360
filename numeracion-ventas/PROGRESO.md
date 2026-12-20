@@ -58,3 +58,5 @@
   "Corregir venta", funciones del servidor que crean ventas (piden el número dentro de su misma operación).
   Reportes por método de pago agrupan por documento: un pago separado sale como su propia línea "Pago separado (…)"
   (el total cuadra; el detalle por método está en Caja), igual que Ventas desde antes.
+
+- 2026-12-20: APLICADA con aprobación de Jack la migración 20261220f_ubicar_dinero_cxp_pago_separado (Contabilidad › Ubicación del dinero liga todas las partes de un pago separado a proveedor). Verificado: marca presente en contabilidad_ubicar_dinero. Revertir con 20261220f_..._REVERTIR.sql.
