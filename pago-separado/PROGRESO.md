@@ -3,8 +3,8 @@
 | Fase | Estado | Notas |
 |---|---|---|
 | 1 — Componente común + Compras | Terminada y probada | Compra con productos, compra directa y completar compra pendiente |
-| 2 — Cuentas por pagar | En curso | |
-| 3 — Gastos | Pendiente | |
+| 2 — Cuentas por pagar | Terminada y probada | Abonos y pago total a proveedores |
+| 3 — Gastos | En curso | |
 | 4 — Proformas y demás pagos | Pendiente | |
 
 ## Bitácora
@@ -16,3 +16,10 @@
   real que hoy cada compra tiene exactamente 1 salida de Caja). Comisión de tarjeta y bancos en otra moneda: solo con un
   método (se explica en pantalla). La compra rápida de "producto nuevo" sigue con un solo método.
   Pruebas: `pago-separado/pruebas/compras.js` (computadora y celular 360 px) — todo pasa.
+- 2026-12-20 — **Fase 2**: Cuentas por pagar. Al registrar un pago a proveedor aparece "➗ Pago separado". Cada parte
+  es su propia salida de Caja (tipo PAGO, ligada a la cuenta) y todas llevan el número de comprobante en el concepto.
+  Con retención de IR las partes suman el neto; la deuda baja el monto completo y la retención va a Impuestos como siempre.
+  Todo o nada: si una parte falla se anulan las que entraron y se devuelve la deuda a como estaba. El historial de pagos
+  guarda "Pago separado (Efectivo + Transferencia)" con el detalle en observaciones; el comprobante muestra el detalle.
+  Otra moneda, comisión de tarjeta y bancos en otra moneda: solo con un método (se explica en pantalla).
+  Pruebas: `pago-separado/pruebas/cuentas-por-pagar.js` (computadora y celular 360 px) — todo pasa. Las de Compras siguen pasando.

@@ -1423,6 +1423,18 @@ async function registrarComisionTarjetaCxP(comision, d) {
   if (!r.ok) { console.error('Comisión por pago con tarjeta:', r.error); showToast('El pago se guardó, pero no se pudo registrar la comisión de la tarjeta. Regístrala en Gastos.', 'warning'); }
 }
 
+// ➗ Pago separado (pago-separado.js): pagar un abono con varios métodos.
+// Las partes suman lo que sale de Caja (el neto si hay retención de IR).
+function montarPagoSeparadoCxP() {
+  if (!window.N360PagoSeparado) return;
+  if (!N360PagoSeparado._i('cxp-pg')) N360PagoSeparado.crear({ id: 'cxp-pg', select: 'pg-metodo', verbo: 'sale',
+    total: () => calcularRetencionCxP().neto, bancos: cargarBancosDisponiblesCxP, ocultar: ['pg-wrap-banco', 'pg-comision-tarjeta-wrap'] });
+  const ps = N360PagoSeparado._i('cxp-pg'); ps.reset(); ps.montar();
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  const ps = window.N360PagoSeparado && N360PagoSeparado._i('cxp-pg');
+  if (ps && e.target && ['pg-monto', 'pg-ret-chk', 'pg-ret-pct'].includes(e.target.id)) ps.refrescar();
+}));
 function abrirPagarGenerico() {
   prepararMonedaAlternaCxP();
   document.getElementById('pg-error').textContent = '';
@@ -1436,6 +1448,7 @@ function abrirPagarGenerico() {
   poblarSelectCuentasPagables(null);
   STATE.cuentaActual = null;
   montarComisionTarjetaCxP('pg', 'pg-wrap-banco', 'pg-metodo', 'pg-monto');
+  montarPagoSeparadoCxP();
   openModal('modal-pagar-cxp');
 }
 function abrirPagarDesdeTabla(id) {
@@ -1449,6 +1462,7 @@ function abrirPagarDesdeTabla(id) {
   poblarSelectCuentasPagables(id);
   onSelectCuentaPagarCxP();
   montarComisionTarjetaCxP('pg', 'pg-wrap-banco', 'pg-metodo', 'pg-monto');
+  montarPagoSeparadoCxP();
   openModal('modal-pagar-cxp');
 }
 function onSelectCuentaPagarCxP() {
@@ -1519,8 +1533,20 @@ async function confirmarPagoCxP() {
     if (bInfo && (bInfo.moneda || 'NIO') === otraMonedaCxP.moneda) montoMonedaBancoCxP = otraMonedaCxP.monto;
   }
 
+  // ➗ Pago separado (opcional): partes que suman EXACTO lo que sale de Caja.
+  const psCxP = window.N360PagoSeparado ? N360PagoSeparado._i('cxp-pg') : null;
+  let psLineas = null;
+  if (psCxP && psCxP.activo()) {
+    if (otraMonedaCxP) { errEl.textContent = 'Para pagar en otra moneda usa un solo método (quita el pago separado).'; return; }
+    const v = await psCxP.validar(calcularRetencionCxP().neto);
+    if (!v.ok) { errEl.textContent = v.msg; return; }
+    const monedaBase = STATE.empresaConfig?.moneda === 'USD' ? 'USD' : 'NIO';
+    if (v.lineas.some(l => l.bancoId && (l.bancoMoneda || 'NIO') !== monedaBase)) { errEl.textContent = `En el pago separado usa bancos en ${monedaBase === 'USD' ? 'dólares' : 'córdobas'} (tu moneda principal). Para un banco en otra moneda usa un solo método.`; return; }
+    psLineas = v.lineas;
+  }
+
   let comision = null;
-  try { comision = window.N360ComisionPago ? N360ComisionPago.leer('pg') : null; } catch (eCom) { errEl.textContent = eCom.message; return; }
+  if (!psLineas) { try { comision = window.N360ComisionPago ? N360ComisionPago.leer('pg') : null; } catch (eCom) { errEl.textContent = eCom.message; return; } }
 
   if (STATE._pagandoCxP) return;   // candado contra doble clic
   STATE._pagandoCxP = true;
@@ -1561,7 +1587,30 @@ async function confirmarPagoCxP() {
     //    la reserva: la deuda no puede bajar sin que el dinero haya salido.
     const retCxP = calcularRetencionCxP();
     let cajaRes;
-    try {
+    // ➗ Pago separado: una salida de Caja por parte. El número de comprobante va en el
+    // concepto de cada parte para poder deshacerlas todas si una falla (todo o nada).
+    const compPS = psLineas ? `PAG-${cuentaFresca.numero}-${Date.now().toString().slice(-7)}` : null;
+    if (psLineas) {
+      cajaRes = { ok: true };
+      for (let i = 0; i < psLineas.length; i++) {
+        const l = psLineas[i];
+        let r;
+        try {
+          r = await window.CajaAPI.registrarMovimiento({
+            auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'PAGO',
+            concepto: `Pago a proveedor — ${cuentaFresca.numero} · ${compPS} · parte ${i + 1} de ${psLineas.length}: ${l.metodoNombre}${l.bancoNombre ? ' (' + l.bancoNombre + ')' : ''}${retCxP.ret > 0 ? ' (neto, retención IR ' + retCxP.pct + '%)' : ''}`,
+            monto: l.monto, metodo_pago_id: l.metodoId || null, metodo_pago_nombre: l.metodoNombre, banco_id: l.bancoId || null,
+            monto_moneda_banco: null, referencia_tipo: 'cuenta_por_pagar', referencia_id: cuentaFresca.id, observaciones,
+          });
+        } catch (eP) { r = { ok: false, error: eP?.message || String(eP) }; }
+        if (!r || !r.ok) {
+          if (i > 0) await sbClient.from('movimientos_financieros').update({ estado: 'anulado', anulado_en: new Date().toISOString(), anulado_motivo: 'Pago separado incompleto: se revirtió' })
+            .eq('auth_user_id', STATE.userId).eq('referencia_tipo', 'cuenta_por_pagar').eq('referencia_id', cuentaFresca.id).ilike('concepto', `%${compPS}%`);
+          cajaRes = { ok: false, error: (r?.error || 'error desconocido') + (i > 0 ? ' (las partes anteriores se revirtieron: no quedó nada a medias)' : '') };
+          break;
+        }
+      }
+    } else try {
       cajaRes = await window.CajaAPI.registrarMovimiento({
         auth_user_id: STATE.userId, tipo_flujo: 'EGRESO', tipo_movimiento: 'PAGO',
         concepto: `Pago a proveedor — ${cuentaFresca.numero}${retCxP.ret > 0 ? ' (neto, retención IR ' + retCxP.pct + '%)' : ''}`, monto: retCxP.ret > 0 ? retCxP.neto : monto,
@@ -1602,10 +1651,12 @@ async function confirmarPagoCxP() {
       await sbClient.from('compras').update({ estado: 'completada' }).eq('id', cuentaFresca.compra_id);
     }
 
-    const comprobanteNumero = `PAG-${cuentaFresca.numero}-${Date.now().toString().slice(-5)}`;
+    const comprobanteNumero = compPS || `PAG-${cuentaFresca.numero}-${Date.now().toString().slice(-5)}`;
+    const metodoFinal = psLineas ? psCxP.nombreMetodo(psLineas) : metodoNombre;
+    const obsFinal = psLineas ? [psCxP.descripcion(psLineas), observaciones].filter(Boolean).join(' · ') : observaciones;
     const { data: pagoIns, error: errPagoIns } = await sbClient.from('cuentas_por_pagar_pagos').insert({
       auth_user_id: STATE.userId, cuenta_id: cuentaFresca.id, proveedor_id: cuentaFresca.proveedor_id,
-      monto, metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre, banco_id: bancoId, observaciones,
+      monto, metodo_pago_id: psLineas ? null : metodoId, metodo_pago_nombre: metodoFinal, banco_id: psLineas ? null : bancoId, observaciones: obsFinal,
       retencion_monto: retCxP.ret, retencion_porcentaje: retCxP.ret > 0 ? retCxP.pct : null,
       saldo_anterior: saldoAnterior, saldo_nuevo: saldoNuevo, comprobante_numero: comprobanteNumero,
       usuario_nombre: STATE.currentUser?.nombre || STATE.userEmail?.split('@')[0] || 'Usuario',
@@ -1625,12 +1676,12 @@ async function confirmarPagoCxP() {
       if (eRetP) { console.warn('retención IR no registrada:', eRetP); showToast('Pago guardado, pero no se registró la retención en Impuestos: ' + eRetP.message, 'warning'); }
     }
 
-    showToast('Pago registrado correctamente');
+    showToast(psLineas ? `Pago registrado — salió de Caja en ${psLineas.length} partes` : 'Pago registrado correctamente');
     closeModal('modal-pagar-cxp');
     mostrarComprobanteCxP({
       titulo: 'Pago a proveedor', numero: comprobanteNumero, cuenta: cuentaFresca.numero,
       proveedor: cuentaFresca.proveedor_nombre || '—', fecha: todayISO(),
-      usuario: STATE.currentUser?.nombre || STATE.userEmail, monto, metodo: metodoNombre, retencion: retCxP.ret, retencionPct: retCxP.pct,
+      usuario: STATE.currentUser?.nombre || STATE.userEmail, monto, metodo: psLineas ? psCxP.descripcion(psLineas) : metodoNombre, retencion: retCxP.ret, retencionPct: retCxP.pct,
       saldoAnterior, saldoNuevo, estado: ESTADO_INFO[nuevoEstado]?.label || nuevoEstado,
     });
     await Promise.allSettled([loadKPIsCxP(), loadCuentasCxP()]);
