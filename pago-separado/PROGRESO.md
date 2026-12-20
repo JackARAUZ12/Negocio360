@@ -6,7 +6,7 @@
 | 2 — Cuentas por pagar | Terminada y probada | Abonos y pago total a proveedores |
 | 3 — Gastos | Terminada y probada | Gasto inmediato, gasto programado (primer pago y "Registrar pago") |
 | 4a — Proformas (anticipo) | Terminada y probada | Cobrar anticipo con varios métodos |
-| 4b — Demás pagos (Salarios, Activos, Producción, Transporte, Delivery, Comisiones…) | Pendiente | Esperando confirmación de Jack |
+| 4b — Demás pagos | Terminada y probada | Salarios, Activos, Transporte, Delivery (ver bitácora: qué no aplica y por qué) |
 
 ## Bitácora
 - 2026-12-20 — **Fase 1**: `pago-separado.js` (componente común, reutilizable para pagos y cobros).
@@ -49,3 +49,22 @@
   demás partes. Probado en la base real en transacción revertida: abono separado; anular la parte 2 desde Caja anula la 1
   y la deuda vuelve exacta; reversión a mitad sin error; pago normal se anula igual que antes; pago normal sin coincidencia
   sigue bloqueado con el mismo mensaje.
+- 2026-12-20 — **Fase 4b** (Jack pidió seguir con todos). El componente ganó `registrarComoCaja` (igual que
+  CajaAPI pero una parte por movimiento, todo o nada) y `errorMoneda`. Además, si la zona de partes queda dentro del
+  mismo recuadro del método único, solo se atenúa el selector (antes se atenuaba todo el recuadro).
+  * **Salarios**: pago de salario, adelanto, comisión de freelancer, bono anual y liquidación. Si una parte del pago de
+    salario falla, se revierten las partes y el pago NO queda guardado (igual que ya hacía con un solo método).
+    Nota: al anular desde Caja UNA parte de un salario, la regla existente `salario_anular_desde_caja` deja el pago como
+    "pagado" hasta que se anulen todas sus partes (no se cambió esa regla).
+    La planilla (varios empleados a la vez) sigue con un solo método.
+  * **Activos**: compra (sale de Caja, revisa el saldo de cada banco) y venta del activo (entra a Caja).
+    Mantenimiento y mejoras siempre se registran en efectivo (no tienen selector de método): no aplica.
+  * **Transporte**: mantenimiento (cerrar orden), trámites de frontera, costos de una orden y flete subcontratado de
+    contado (con retención: las partes suman el neto). Cada parte queda ligada al mismo Gasto; anular/cancelar el gasto
+    anula todas. Ayudantes comunes en `transporte-comun.js` (TX.psMontar/psLeer/psCaja/psNombre).
+    Liquidación de conductores: su ventana se vuelve a dibujar completa, sigue con un solo método por ahora.
+  * **Delivery**: venta del pedido (anticipo o total) y saldo final. Anular la venta ya reversa cada entrada.
+  * **No aplica**: Producción (compra de materia prima siempre en efectivo, sin selector), Comisiones y Mensajería
+    (no registran dinero en Caja), Caja (los movimientos manuales ya son uno por método).
+  Pruebas nuevas: `pago-separado/pruebas/{salarios,activos,transporte,delivery}.js` — todo pasa; las de las fases
+  anteriores siguen pasando.
