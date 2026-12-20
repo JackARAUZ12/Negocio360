@@ -428,7 +428,9 @@ async function regresionVentas(browser, raizMain) {
     if (process.env.DEPURAR) console.log('  ', raiz, page.url(), page.__errores, log.length);
     await ctx.close(); srv.close(); return log;
   };
-  const norm = l => JSON.stringify(l.filter(x => x.op !== 'rpc' || ['venta_registrar_atomica', 'descontar_lote_venta', 'descontar_lote_fefo'].includes(x.tabla)), (k, v) => ['id', 'created_at', 'fecha', 'updated_at', 'referencia_id', 'referencia_caja', 'clave_guardado'].includes(k) ? undefined : (typeof v === 'string' && /^id-[a-z0-9]+-\d+-/.test(v) ? '<id>' : (typeof v === 'string' ? v.replace(/V-PEND-[0-9a-f-]{36}/g, 'V-PEND') : v)));
+  // numero_venta y el número dentro de los conceptos ("Venta V-00001" / "Venta V-PEND-…") se ignoran: desde la numeración
+  // al guardar (20-dic-2026) la página manda un marcador y la base pone el número real, así que ese texto cambia a propósito.
+  const norm = l => JSON.stringify(l.filter(x => x.op !== 'rpc' || ['venta_registrar_atomica', 'descontar_lote_venta', 'descontar_lote_fefo'].includes(x.tabla)), (k, v) => ['id', 'created_at', 'fecha', 'updated_at', 'referencia_id', 'referencia_caja', 'clave_guardado', 'numero_venta'].includes(k) ? undefined : (typeof v === 'string' && /^id-[a-z0-9]+-\d+-/.test(v) ? '<id>' : (typeof v === 'string' ? v.replace(/V-PEND-[0-9a-f-]{36}/g, 'V-#').replace(/\bV-\d{4,9}\b/g, 'V-#') : v)));
   const viejo = await correr(raizMain), nuevo = await correr(RAIZ);
   verificar(viejo.some(x => (x.tabla === 'ventas' && x.op === 'insert') || x.tabla === 'venta_registrar_atomica'), 'regresión: la venta se registra con el código de main');
   verificar(norm(viejo) === norm(nuevo), 'regresión: Ventas escribe EXACTAMENTE lo mismo que antes (caja, inventario, cliente, detalle)');
