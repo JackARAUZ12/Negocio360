@@ -59,6 +59,8 @@
       } else if (st.modo === 'insert') {
         const lista = (Array.isArray(st.datos) ? st.datos : [st.datos]).map(d => {
           const fila = { id: uuid(), created_at: new Date().toISOString(), ...d };
+          // Como el disparador del servidor (numeración al guardar): una venta sin número o con el marcador V-PEND- recibe el siguiente.
+          if (tabla === 'ventas' && (!fila.numero_venta || /^V-PEND-/.test(fila.numero_venta))) fila.numero_venta = 'V-' + String((db.ventas || []).length + 1).padStart(5, '0');
           if (tabla === 'clinica_pacientes' && !fila.numero_expediente) fila.numero_expediente = 'EXP-' + String(db[tabla].length + 1).padStart(6, '0');
           if (tabla.startsWith('clinica_') && fila.activo === undefined && ['clinica_pacientes', 'clinica_consultorios', 'clinica_personal'].includes(tabla)) fila.activo = true;
           if (tabla === 'clientes' && fila.activo === undefined) fila.activo = true;
@@ -689,8 +691,14 @@
         if (nombre === 'generar_numero_venta') { const db = leerDB(); const k = (db.ventas || []).length + 1; return { data: 'V-' + String(k).padStart(5, '0'), error: null }; }
         if (nombre === 'venta_registrar_atomica') {        // guarda la venta como lo haría el servidor (en una sola operación)
           const db = leerDB(); db.ventas = db.ventas || []; const id = uuid(); const num = 'V-' + String(db.ventas.length + 1).padStart(5, '0');
-          db.ventas.push({ id, numero_venta: num, ...args.p_venta, estado: args.p_venta?.estado || 'completada' }); guardarDB(db);
-          return { data: { venta_id: id, numero_venta: num }, error: null };
+          // Como el servidor: si la venta trae número real se respeta; si no (o trae el marcador V-PEND-) se le pone uno.
+          // Un reintento con la misma clave_guardado devuelve la venta ya guardada (no la duplica).
+          const pv = args.p_venta || {};
+          const previa = pv.clave_guardado && db.ventas.find(v => v.clave_guardado === pv.clave_guardado);
+          if (previa) return { data: { venta_id: previa.id, numero_venta: previa.numero_venta, ya_existia: true, caja_ids: [] }, error: null };
+          const real = (pv.numero_venta && !/^V-PEND-/.test(pv.numero_venta)) ? pv.numero_venta : num;
+          db.ventas.push({ id, ...pv, numero_venta: real, estado: pv.estado || 'completada' }); guardarDB(db);
+          return { data: { venta_id: id, numero_venta: real }, error: null };
         }
         if (window.__RPC && window.__RPC[nombre]) return { data: window.__RPC[nombre](args), error: null };
         return { data: null, error: null };

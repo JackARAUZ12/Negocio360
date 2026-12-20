@@ -47,7 +47,6 @@ begin
   return new;
 end $$;
 revoke all on function public._ventas_numero_al_guardar() from public, anon, authenticated;
-drop trigger if exists trg_00_ventas_numero_al_guardar on public.ventas;
 create trigger trg_00_ventas_numero_al_guardar before insert on public.ventas
   for each row execute function public._ventas_numero_al_guardar();
 

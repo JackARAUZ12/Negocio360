@@ -960,13 +960,15 @@ async function saveMovimiento() {
 ===================================================== */
 async function registrarVentaDesdeCaja(d) {
   const uid = STATE.userId;
-  let numero = null;
-  try {
-    const { data: nv, error: eNum } = await sbClient.rpc('generar_numero_venta', { p_user_id: uid });
-    if (eNum || !nv) throw (eNum || new Error('No se pudo generar el número de venta'));
-    numero = nv;
+  // Numeración sin saltos (20-dic-2026): el número lo pone la base al guardar. Se manda un marcador
+  // "V-PEND-<clave>" (la base lo cambia por el número real, también en el concepto de Caja) y la clave
+  // del intento hace que un reintento por corte de internet no duplique la venta.
+  const clave = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
+  const numero = 'V-PEND-' + clave;
+  {
     const ventaPayload = {
-      auth_user_id: uid, numero_venta: numero, cliente_id: null, cliente_nombre: 'Consumidor Final',
+      auth_user_id: uid, numero_venta: numero, clave_guardado: clave, cliente_id: null, cliente_nombre: 'Consumidor Final',
       fecha: d.fecha, subtotal: d.monto, descuento: 0, impuesto: 0, total: d.monto, costo_total: 0,
       metodo_pago_id: d.metodoPagoId || null, metodo_pago_nombre: d.metodoPagoNombre,
       estado: 'completada', categoria: 'venta_caja', iva_activo: false, iva_porcentaje: 0,
@@ -994,10 +996,6 @@ async function registrarVentaDesdeCaja(d) {
       } catch (e) { ultimo = e; }
     }
     if (!ok) throw (ultimo || new Error('No se pudo registrar la venta'));
-  } catch (e) {
-    // Si falló antes de guardar, se devuelve el número para no dejar huecos (si no existe esa función, se ignora).
-    if (numero) { try { await sbClient.rpc('liberar_numero_venta', { p_user_id: uid, p_numero: numero }); } catch (_) {} }
-    throw e;
   }
 }
 

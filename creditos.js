@@ -2003,7 +2003,7 @@
 
       if (tipo === 'venta') {
         // 1) Crear la venta (reutiliza exactamente la lógica de Ventas: descuenta stock, calcula impuesto)
-        const numeroVenta = await generarNumeroVenta();
+        const numeroVenta = null;   // Numeración sin saltos (20-dic-2026): el número de factura lo pone la base AL GUARDAR la venta.
         const ivaActivo = document.getElementById('nc-iva-activo')?.checked || false;
         const ivaPct = ivaActivo ? ivaPctCredito() : 0;
         const subtotal = round2(CS.ncItems.reduce((s,i)=>s+i.precio*i.cantidad,0));

@@ -743,20 +743,21 @@ async function crearVentaDesdeDelivery(numeroPedido) {
   const psV = await leerPagoSeparadoDelivery('np-venta', esParcial ? montoAnticipo : total);
   if (psV.error) throw new Error(psV.error);
 
-  const { data: numeroVenta } = await sb.rpc('generar_numero_venta', { p_user_id: STATE.userId });
+  let numeroVenta = null;   // Numeración sin saltos (20-dic-2026): el número de factura lo pone la base AL GUARDAR la venta.
 
   const costoTotal = round2(items.reduce((s,i) => s + i.costo*i.cantidad, 0));
 
   const { data: venta, error: errVenta } = await sb.from('ventas').insert({
-    auth_user_id: STATE.userId, numero_venta: numeroVenta || `V-${Date.now()}`,
+    auth_user_id: STATE.userId, numero_venta: numeroVenta,
     cliente_nombre: document.getElementById('np-cliente').value.trim() || 'Consumidor Final',
     subtotal: total, total, costo_total: costoTotal, fecha: todayLocalISO(),
     metodo_pago_id: psV.lineas ? null : metodoId, metodo_pago_nombre: psV.lineas ? _psDel['np-venta'].nombreMetodo(psV.lineas) : metodoNombre,
     estado: 'completada', estado_pago: esParcial ? 'pendiente' : 'pagado',
     estado_entrega: 'pendiente', observaciones: `Creada desde Delivery ${numeroPedido}`,
     creado_por_nombre: obtenerNombrePerfilActivo(),
-  }).select('id').single();
+  }).select('id, numero_venta').single();
   if (errVenta) throw errVenta;
+  numeroVenta = venta.numero_venta;
 
   const detallesPayload = items.map(i => ({
     auth_user_id: STATE.userId, venta_id: venta.id, producto_id: i.producto_id,

@@ -1839,11 +1839,8 @@ async function confirmarPagoRecurrente() {
     /* ----------------------------------------------------------
        PASO A: Número de venta
     ---------------------------------------------------------- */
-    let numeroVenta;
-    try {
-      const { data: nv } = await sb.rpc('generar_numero_venta', { p_user_id: S.userId });
-      numeroVenta = nv || `V-${Date.now()}`;
-    } catch { numeroVenta = `V-${Date.now()}`; }
+    // Numeración sin saltos: el número lo pone la base al guardar la venta (abajo se lee el real).
+    let numeroVenta = null;
 
     /* ----------------------------------------------------------
        PASO B: Insertar la venta (el pago SIEMPRE se registra
@@ -1875,12 +1872,13 @@ async function confirmarPagoRecurrente() {
     const ventaPayloadConIva = { ...ventaPayload, iva_activo: ivaActivo, iva_porcentaje: ivaActivo ? ivaPct : 0 };
 
     let ventaNueva, errVenta;
-    ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayloadConIva).select('id').single());
+    ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayloadConIva).select('id, numero_venta').single());
     if (errVenta) {
-      ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayload).select('id').single());
+      ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayload).select('id, numero_venta').single());
     }
     if (errVenta) throw errVenta;
     const ventaId = ventaNueva.id;
+    numeroVenta = ventaNueva.numero_venta;
 
     /* ----------------------------------------------------------
        PASO C: Detalle de venta (un ítem tipo servicio)
@@ -2051,6 +2049,7 @@ async function abrirNuevaVenta() {
   const mg = document.getElementById('metodos-grid'); if (mg) mg.style.display = '';
   S.observaciones = '';
   S.numeroVenta   = '';
+  S.claveGuardado = null;
   if (window.N360Vuelto) N360Vuelto.reset('nv');
   S.ivaActivo     = false;
   S.ivaModo       = 'unica';
@@ -2136,8 +2135,19 @@ function liberarNumeroVentaNormal() {
 // Se pide al servidor en el momento de guardar (confirmarVenta → "PASO B"), así las facturas
 // quedan consecutivas y en el mismo orden en que se hicieron (antes, una venta abierta y no
 // terminada apartaba un número que luego salía en otra venta, desordenando el historial).
+// Numeración SIN SALTOS (20-dic-2026): el número de factura lo pone la BASE en el momento de guardar,
+// dentro de la misma operación (si guardar falla, no se gasta ningún número). La página manda un marcador
+// "V-PEND-<clave>" y una clave del intento: si se corta el internet y se reintenta, la base reconoce la
+// misma venta y no la duplica. Al terminar, la página usa el número real que devuelve la base.
+function nuevaClaveGuardado() {
+  try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (_) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
+}
+const esNumeroPendiente = n => !n || /^V-(TMP|PEND-)/.test(String(n));
+
 async function generarNumeroVenta() {
   S.numeroVenta = '';
+  S.claveGuardado = null;
   S._numeroLiberado = '';
   const el = document.getElementById('mv-num');
   if (el) el.textContent = 'N.º de factura: se asigna al guardar';
@@ -5734,7 +5744,7 @@ function renderResumenFinal() {
       <div><strong>Cliente:</strong> ${esc(S.clienteNombre)}</div>
       <div><strong>Método:</strong> ${esc(S.metodoPagoNombre)}</div>
       <div><strong>Ítems:</strong> ${S.carrito.length}</div>
-      <div><strong>Número:</strong> ${esc(S.numeroVenta && !S.numeroVenta.startsWith('V-TMP') ? S.numeroVenta : 'Se asigna al guardar')}</div>
+      <div><strong>Número:</strong> ${esc(!esNumeroPendiente(S.numeroVenta) ? S.numeroVenta : 'Se asigna al guardar')}</div>
     </div>
     <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
       <div style="display:flex;justify-content:space-between;margin-bottom:4px">
@@ -6788,11 +6798,10 @@ async function _confirmarVentaInterno(conImpresion) {
     /* ----------------------------------------------------------
        PASO B: Asegurar número de venta definitivo
     ---------------------------------------------------------- */
-    if (!S.numeroVenta || S.numeroVenta.startsWith('V-TMP')) {
-      try {
-        const { data: nv } = await sb.rpc('generar_numero_venta', { p_user_id: S.userId });
-        if (nv) S.numeroVenta = nv;
-      } catch { S.numeroVenta = `V-${Date.now()}`; }
+    // Numeración sin saltos: el número real lo pone la base al guardar (ver nuevaClaveGuardado).
+    if (esNumeroPendiente(S.numeroVenta)) {
+      if (!S.claveGuardado) S.claveGuardado = nuevaClaveGuardado();
+      S.numeroVenta = 'V-PEND-' + S.claveGuardado;
     }
 
     /* ----------------------------------------------------------
@@ -6848,6 +6857,7 @@ async function _confirmarVentaInterno(conImpresion) {
     // devolverá error de columna desconocida; en ese caso reintentamos sin ellos)
     const ventaPayloadConIva = {
       ...ventaPayload,
+      ...(S.numeroVenta.startsWith('V-PEND-') ? { clave_guardado: S.claveGuardado } : {}),
       iva_activo:      S.ivaActivo,
       iva_porcentaje:  S.ivaActivo ? (r.ivaEfectivo != null ? r.ivaEfectivo : S.ivaPorcentaje) : 0,
       ...((!esFiado && Number(r.retencionIr) > 0) ? { retencion_ir_monto: r.retencionIr, retencion_ir_porcentaje: r.retencionPct } : {}),
@@ -6969,6 +6979,9 @@ async function _confirmarVentaInterno(conImpresion) {
     const reg = await registrarVentaAtomica(ventaPayloadConIva, detallesPayload, stockPayload, cajaPayload, S.clienteId ? r.total : null, fiadoPayload);
     if (reg.error) throw reg.error;
     ventaId = reg.data.venta_id;
+    if (reg.data.numero_venta) S.numeroVenta = reg.data.numero_venta;   // el número real que puso la base
+    S.claveGuardado = null;
+    if (window.N360Vuelto) N360Vuelto.recordar('nv', S.numeroVenta);
     detallesPayload.forEach(d => { d.venta_id = ventaId; });
     const ultimoMovId = (reg.data.caja_ids || []).slice(-1)[0] || null;
     (reg.data.avisos || []).forEach(a => console.warn('Venta:', a));
@@ -7679,6 +7692,7 @@ function abrirPantallaVentaRapida() {
 // Igual que en Nueva Venta: el número se asigna al guardar (confirmarVentaRapida), no al abrir.
 async function generarNumeroVentaRapida() {
   VR.numeroVenta = '';
+  VR.claveGuardado = null;
   const el = document.getElementById('vr-num');
   if (el) el.textContent = 'N.º de factura: se asigna al guardar';
 }
@@ -8354,11 +8368,10 @@ async function _confirmarVentaRapidaInterno() {
       VR._montoBancoConvertido = (bInfo && (bInfo.moneda || 'NIO') !== mBase && tasaV > 0) ? convertirMonedaExacta(r.total, mBase, tasaV) : null;
     }
 
-    if (!VR.numeroVenta || VR.numeroVenta.startsWith('V-TMP')) {
-      try {
-        const { data: nv } = await sb.rpc('generar_numero_venta', { p_user_id: S.userId });
-        if (nv) VR.numeroVenta = nv;
-      } catch { VR.numeroVenta = `V-${Date.now()}`; }
+    // Numeración sin saltos: el número real lo pone la base al guardar (ver nuevaClaveGuardado).
+    if (esNumeroPendiente(VR.numeroVenta)) {
+      if (!VR.claveGuardado) VR.claveGuardado = nuevaClaveGuardado();
+      VR.numeroVenta = 'V-PEND-' + VR.claveGuardado;
     }
 
     // "separado" no es un UUID real -- se guarda null y un nombre
@@ -8390,6 +8403,7 @@ async function _confirmarVentaRapidaInterno() {
     };
     const ventaPayloadConIva = {
       ...ventaPayload,
+      ...(VR.numeroVenta.startsWith('V-PEND-') ? { clave_guardado: VR.claveGuardado } : {}),
       iva_activo:     r.ivaActivo,
       iva_porcentaje: r.ivaActivo ? r.ivaPct : 0,
     };
@@ -8466,6 +8480,9 @@ async function _confirmarVentaRapidaInterno() {
     const reg = await registrarVentaAtomica(ventaPayloadConIva, detallesPayload, stockPayload, cajaPayload, VR.clienteId ? r.total : null, null);
     if (reg.error) throw reg.error;
     const ventaId = reg.data.venta_id;
+    if (reg.data.numero_venta) VR.numeroVenta = reg.data.numero_venta;   // el número real que puso la base
+    VR.claveGuardado = null;
+    if (window.N360Vuelto) N360Vuelto.recordar('vr', VR.numeroVenta);
     detallesPayload.forEach(d => { d.venta_id = ventaId; });
     const ultimoMovId = (reg.data.caja_ids || []).slice(-1)[0] || null;
     (reg.data.avisos || []).forEach(a => console.warn('Venta rápida:', a));
@@ -8516,6 +8533,7 @@ async function _confirmarVentaRapidaInterno() {
     // funciona una caja registradora real: se sigue escaneando)
     VR.carrito = [];
     VR.numeroVenta = '';
+    VR.claveGuardado = null;
     if (window.N360Vuelto) N360Vuelto.reset('vr');
     if (window.N360VRCliente) N360VRCliente.quitar();   // la siguiente venta vuelve a Consumidor final
     renderCarritoVentaRapida();

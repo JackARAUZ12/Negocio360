@@ -1932,11 +1932,11 @@ async function confirmarConvertirAVenta() {
     const totalAnticipo = certsAnticipo.reduce((t, c) => t + c.monto, 0);
 
     // ---- B: número de venta ----
-    const { data: numeroVenta } = await sbClient.rpc('generar_numero_venta', { p_user_id: STATE.userId });
+    const numeroVenta = null;   // Numeración sin saltos (20-dic-2026): el número de factura lo pone la base AL GUARDAR la venta.
 
     // ---- C: insertar venta (mismas columnas que confirmarVenta) ----
     const ventaPayload = {
-      auth_user_id: STATE.userId, numero_venta: numeroVenta || `V-${Date.now()}`,
+      auth_user_id: STATE.userId, numero_venta: numeroVenta,
       cliente_id: p.cliente_id || null, cliente_nombre: p.cliente_nombre,
       fecha: todayISO(), subtotal: p.subtotal, descuento: p.descuento, impuesto: p.impuesto,
       total: p.total, costo_total: p.costo_total,
@@ -1953,7 +1953,7 @@ async function confirmarConvertirAVenta() {
       creado_por_nombre: obtenerNombrePerfilActivo(),
       ...((window.N360Atendido && N360Atendido.activo() && document.getElementById('cv-atendido') && N360Atendido.leer('cv-atendido').nombre) ? { atendido_por: N360Atendido.leer('cv-atendido').nombre } : {}),
     };
-    const { data: ventaNueva, error: errVenta } = await sbClient.from('ventas').insert(ventaPayload).select('id').single();
+    const { data: ventaNueva, error: errVenta } = await sbClient.from('ventas').insert(ventaPayload).select('id, numero_venta').single();
     if (errVenta) {
       // Candado de la base de datos: ya existe una venta activa de esta proforma.
       if (errVenta.code === '23505' || /proforma/i.test(errVenta.message || '') && /duplic|unique/i.test(errVenta.message || '')) {
@@ -1965,6 +1965,7 @@ async function confirmarConvertirAVenta() {
       throw errVenta;
     }
     const ventaId = ventaNueva.id;
+    ventaPayload.numero_venta = ventaNueva.numero_venta;   // el número real que puso la base al guardar
 
     // ---- D: detalles de venta ----
     // Para marcar qué líneas se están vendiendo por encima de lo

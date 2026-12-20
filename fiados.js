@@ -493,8 +493,7 @@ async function guardarNuevoFiado() {
 
 /* ---- venta + inventario para fiados con productos ---- */
 async function crearVentaDeFiado(n, clienteId, nombreCli, total, fecha) {
-  let numeroVenta = null;
-  try { const { data } = await sb.rpc('generar_numero_venta', { p_user_id: FD.userId }); numeroVenta = data || null; } catch (_) {}
+  const numeroVenta = null;   // Numeración sin saltos (20-dic-2026): el número de factura lo pone la base AL GUARDAR la venta.
   const costoTotal = r2(n.items.reduce((s, i) => s + i.costo * i.cantidad, 0));
   const { data: venta, error: eV } = await sb.from('ventas').insert({
     auth_user_id: FD.userId, cliente_id: clienteId, cliente_nombre: nombreCli, numero_venta: numeroVenta,

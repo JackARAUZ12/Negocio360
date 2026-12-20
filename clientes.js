@@ -1105,11 +1105,7 @@ async function registrarPagoInicialRecurrente({ clienteId, clienteNombre, monto,
     const montoIva  = ivaActivo ? +(monto * (ivaPct / 100)).toFixed(2) : 0;
     const total     = monto + montoIva;
 
-    let numeroVenta;
-    try {
-      const { data: nv } = await sb.rpc('generar_numero_venta', { p_user_id: CS.userId });
-      numeroVenta = nv || `V-${Date.now()}`;
-    } catch { numeroVenta = `V-${Date.now()}`; }
+    let numeroVenta = null;   // Numeración sin saltos (20-dic-2026): el número de factura lo pone la base AL GUARDAR la venta.
 
     const concepto = `Pago recurrente completo — ${clienteNombre} (registrado al guardar cliente)`;
 
@@ -1133,12 +1129,13 @@ async function registrarPagoInicialRecurrente({ clienteId, clienteNombre, monto,
     const ventaPayloadConIva = { ...ventaPayload, iva_activo: ivaActivo, iva_porcentaje: ivaActivo ? ivaPct : 0 };
 
     let ventaNueva, errVenta;
-    ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayloadConIva).select('id').single());
+    ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayloadConIva).select('id, numero_venta').single());
     if (errVenta) {
-      ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayload).select('id').single());
+      ({ data: ventaNueva, error: errVenta } = await sb.from('ventas').insert(ventaPayload).select('id, numero_venta').single());
     }
     if (errVenta) throw errVenta;
     const ventaId = ventaNueva.id;
+    numeroVenta = ventaNueva.numero_venta;
 
     await sb.from('venta_detalles').insert({
       auth_user_id:    CS.userId,
