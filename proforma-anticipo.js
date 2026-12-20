@@ -62,33 +62,74 @@
     $('pfa-info').innerHTML = 'Total de la proforma: <strong>' + money(p.total) + '</strong>' + (ya ? ' · ya cobrado: <strong>' + money(ya) + '</strong>' : '');
     $('pfa-monto').value = ''; $('pfa-error').textContent = ''; $('pfa-ok').disabled = false;
     await cambioMetodo();
+    montarSeparado();
     openModal('modal-pf-anticipo');
   }
 
-  async function cambioMetodo() {
-    var sel = $('pfa-metodo'), wrap = $('pfa-wrap-banco'), b = $('pfa-banco'); if (!sel || !wrap) return;
-    var nombre = ((sel.selectedOptions[0] || {}).dataset || {}).nombre || '';
-    if (!/tarjeta|transferencia/i.test(nombre)) { wrap.style.display = 'none'; b.value = ''; return; }
+  // Bancos activos en la moneda principal (los mismos que ofrece el método único).
+  async function cargarBancos() {
     if (!bancos) {
       var r = await sbClient.from('bancos').select('id,nombre,moneda,activo').eq('auth_user_id', STATE.userId).eq('activo', true).order('created_at');
       var mon = (STATE.empresaConfig || {}).moneda === 'USD' ? 'USD' : 'NIO';
       bancos = (r.data || []).filter(function (x) { return (x.moneda || 'NIO') === mon; });
     }
+    return bancos;
+  }
+  // ➗ Pago separado (pago-separado.js): el anticipo entra en varias partes (p. ej. efectivo + transferencia).
+  function montarSeparado() {
+    if (!window.N360PagoSeparado) return null;
+    var ps = N360PagoSeparado._i('pf-anticipo') || N360PagoSeparado.crear({ id: 'pf-anticipo', select: 'pfa-metodo', verbo: 'entra',
+      total: function () { return Math.round((parseFloat(($('pfa-monto') || {}).value) || 0) * 100) / 100; },
+      bancos: cargarBancos, ocultar: ['pfa-wrap-banco'] });
+    ps.reset(); ps.montar(); return ps;
+  }
+  document.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'pfa-monto' && window.N360PagoSeparado && N360PagoSeparado._i('pf-anticipo')) N360PagoSeparado._i('pf-anticipo').refrescar(); });
+
+  async function cambioMetodo() {
+    var sel = $('pfa-metodo'), wrap = $('pfa-wrap-banco'), b = $('pfa-banco'); if (!sel || !wrap) return;
+    var nombre = ((sel.selectedOptions[0] || {}).dataset || {}).nombre || '';
+    if (!/tarjeta|transferencia/i.test(nombre)) { wrap.style.display = 'none'; b.value = ''; return; }
+    await cargarBancos();
     if (!bancos.length) { wrap.style.display = 'none'; return; }
     b.innerHTML = '<option value="">Sin banco</option>' + bancos.map(function (x) { return '<option value="' + x.id + '">' + e(x.nombre) + '</option>'; }).join('');
     wrap.style.display = '';
   }
 
   var MSG = { desactivado: 'La opción de anticipo está apagada en Configuración.', sin_certificados: 'Activa el módulo de Certificados de regalo en Configuración.',
-    estado: 'Solo las proformas aprobadas reciben anticipo.', monto: 'Escribe el monto del anticipo.', no_existe: 'No se encontró la proforma.' };
+    estado: 'Solo las proformas aprobadas reciben anticipo.', monto: 'Escribe el monto del anticipo.', no_existe: 'No se encontró la proforma.',
+    partes: 'El pago separado necesita al menos 2 partes.' };
   async function cobrar() {
     if (ocupado) return;
     var p = STATE.proformaActual; if (!p) return;
     var monto = Math.round((parseFloat($('pfa-monto').value) || 0) * 100) / 100;
     var err = $('pfa-error'); err.textContent = '';
     if (!(monto > 0)) { err.textContent = MSG.monto; return; }
+    // ➗ Pago separado: las partes deben sumar EXACTO el anticipo.
+    var ps = window.N360PagoSeparado ? N360PagoSeparado._i('pf-anticipo') : null, lineas = null;
+    if (ps && ps.activo()) {
+      var v = await ps.validar(monto);
+      if (!v.ok) { err.textContent = v.msg; return; }
+      lineas = v.lineas;
+    }
     ocupado = true; $('pfa-ok').disabled = true;
     try {
+      var creadoPor = (typeof obtenerNombrePerfilActivo === 'function' && obtenerNombrePerfilActivo()) || null;
+      if (lineas) {
+        // Todo o nada en la base: cada parte es su propio anticipo (certificado) y su entrada a Caja.
+        var rs = await sbClient.rpc('proforma_cobrar_anticipo_separado', { p_proforma_id: p.id, p: {
+          partes: lineas.map(function (l) { return { monto: l.monto, metodo_pago_id: l.metodoId || null, metodo_pago_nombre: l.metodoNombre, banco_id: l.bancoId || null }; }),
+          creado_por: creadoPor } });
+        if (rs.error) throw rs.error;
+        var ds = rs.data || {};
+        if (!ds.ok) {
+          err.textContent = ds.motivo === 'excede' ? 'El anticipo no puede pasar del total de la proforma (ya cobrado: ' + money(ds.ya_cobrado) + ' de ' + money(ds.total) + ').' : (MSG[ds.motivo] || 'No se pudo cobrar el anticipo.');
+          $('pfa-ok').disabled = false; return;
+        }
+        closeModal('modal-pf-anticipo');
+        showToast('Anticipo cobrado en ' + ds.partes + ' partes (' + (ds.codigos || []).join(', ') + '): ' + money(ds.monto) + '. Entró a Caja.');
+        try { verDetalleProf(p.id); } catch (_) { /* nada */ }
+        return;
+      }
       var sel = $('pfa-metodo'), wrap = $('pfa-wrap-banco');
       var args = { monto: monto, metodo_pago_id: sel.value || null, metodo_pago_nombre: ((sel.selectedOptions[0] || {}).dataset || {}).nombre || 'Efectivo',
         banco_id: (wrap.style.display !== 'none' ? $('pfa-banco').value : '') || null,

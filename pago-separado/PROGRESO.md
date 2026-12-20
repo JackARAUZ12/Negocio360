@@ -5,7 +5,8 @@
 | 1 — Componente común + Compras | Terminada y probada | Compra con productos, compra directa y completar compra pendiente |
 | 2 — Cuentas por pagar | Terminada y probada | Abonos y pago total a proveedores |
 | 3 — Gastos | Terminada y probada | Gasto inmediato, gasto programado (primer pago y "Registrar pago") |
-| 4 — Proformas y demás pagos | En curso | |
+| 4a — Proformas (anticipo) | Terminada y probada | Cobrar anticipo con varios métodos |
+| 4b — Demás pagos (Salarios, Activos, Producción, Transporte, Delivery, Comisiones…) | Pendiente | Esperando confirmación de Jack |
 
 ## Bitácora
 - 2026-12-20 — **Fase 1**: `pago-separado.js` (componente común, reutilizable para pagos y cobros).
@@ -32,3 +33,10 @@
   fecha no cambian. Comisión de tarjeta y bancos en otra moneda: solo con un método.
   Pruebas: `pago-separado/pruebas/gastos.js` (computadora y celular 360 px) — todo pasa; Compras y Cuentas por pagar siguen pasando.
   Regresión general (`clinica/pruebas/navegador.js`): solo las 4 fallas que ya existían (CRM 8 mensajes, Transporte 11 partes).
+- 2026-12-20 — **Fase 4a**: Proformas, "💵 Cobrar anticipo". Nueva función en la base (solo se agregó, no se cambió
+  nada): `proforma_cobrar_anticipo_separado` (migración `20261220_pago_separado_anticipo.sql`). Cada parte usa la función
+  de siempre: un anticipo (certificado) y una entrada a Caja por parte con su método y banco. Al convertir la proforma en
+  venta se aplican todos (ya funcionaba así). Todo o nada dentro de la base. Se probó en la base real dentro de
+  transacciones revertidas: 2 partes = 2 certificados + 2 entradas a Caja; tope del total; banco inexistente en la 2ª
+  parte = no queda ninguna; proforma no aprobada = se rechaza. El componente ahora dice "cobrar" y "entra a Caja" cuando es
+  un ingreso. Pruebas: `pago-separado/pruebas/proformas.js` (computadora y celular 360 px) — todo pasa.

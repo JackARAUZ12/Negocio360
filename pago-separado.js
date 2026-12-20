@@ -81,7 +81,7 @@
       const s = sel(); if (!s || $(`ps-${id}-zona`)) return;
       const ancla = (cfg.ancla && $(cfg.ancla)) || s.closest('.form-group') || s.parentElement;
       ancla.insertAdjacentHTML('afterend', `<div id="ps-${id}-zona" class="ps-gen-zona">
-        <button type="button" class="ps-gen-link" id="ps-${id}-link" onclick="${ref}.activar()">➗ Pago separado (pagar con varios métodos)</button>
+        <button type="button" class="ps-gen-link" id="ps-${id}-link" onclick="${ref}.activar()">➗ Pago separado (${verbo === 'sale' ? 'pagar' : 'cobrar'} con varios métodos)</button>
         <div id="ps-${id}-wrap" class="ps-gen-wrap" style="display:none"></div></div>`);
     }
     function filaHTML(l, i, mets, bks) {
@@ -97,7 +97,7 @@
       const mets = metodos(), bks = await bancos();
       w.innerHTML = `<div class="ps-gen-cab"><b>➗ Pago separado</b>
           <button type="button" class="ps-gen-link" onclick="${ref}.desactivar()">Usar un solo método</button></div>
-        <div class="ps-gen-ayuda">Divide el pago en partes. Cada parte ${verbo === 'sale' ? 'sale' : 'entra'} de Caja con su método y su banco.</div>
+        <div class="ps-gen-ayuda">Divide el pago en partes. Cada parte ${verbo === 'sale' ? 'sale de' : 'entra a'} Caja con su método y su banco.</div>
         ${P.lineas.map((l, i) => filaHTML(l, i, mets, bks)).join('')}
         <div class="ps-gen-acc"><button type="button" class="ps-gen-link" onclick="${ref}._agregar()">＋ Agregar otra parte</button>
           <button type="button" class="ps-gen-link" onclick="${ref}._completar()">⇢ Poner lo que falta en la última</button></div>
@@ -149,7 +149,7 @@
         if (!necesitaBanco(l.metodoNombre)) l.bancoId = null;
       }
       const suma = r2(lineas.reduce((s, l) => s + l.monto, 0));
-      if (Math.abs(suma - t) >= 0.005) return { ok: false, msg: `Las partes suman ${fmtN(suma)} y el total a pagar es ${fmtN(t)}: deben ser iguales` };
+      if (Math.abs(suma - t) >= 0.005) return { ok: false, msg: `Las partes suman ${fmtN(suma)} y el total a ${verbo === 'sale' ? 'pagar' : 'cobrar'} es ${fmtN(t)}: deben ser iguales` };
       return { ok: true, lineas: lineas.map(l => { const b = bks.find(x => x.id === l.bancoId) || {}; return { ...l, bancoNombre: b.nombre || null, bancoMoneda: b.moneda || null, efectivo: esEfectivo(l.metodoNombre) && !l.bancoId }; }) };
     }
     const inst = {
