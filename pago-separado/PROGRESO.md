@@ -54,8 +54,7 @@
   mismo recuadro del método único, solo se atenúa el selector (antes se atenuaba todo el recuadro).
   * **Salarios**: pago de salario, adelanto, comisión de freelancer, bono anual y liquidación. Si una parte del pago de
     salario falla, se revierten las partes y el pago NO queda guardado (igual que ya hacía con un solo método).
-    Nota: al anular desde Caja UNA parte de un salario, la regla existente `salario_anular_desde_caja` deja el pago como
-    "pagado" hasta que se anulen todas sus partes (no se cambió esa regla).
+    Al anular desde Caja UNA parte de un pago de salario separado se anula el pago completo (ver corrección abajo).
     La planilla (varios empleados a la vez) sigue con un solo método.
   * **Activos**: compra (sale de Caja, revisa el saldo de cada banco) y venta del activo (entra a Caja).
     Mantenimiento y mejoras siempre se registran en efectivo (no tienen selector de método): no aplica.
@@ -68,3 +67,10 @@
     (no registran dinero en Caja), Caja (los movimientos manuales ya son uno por método).
   Pruebas nuevas: `pago-separado/pruebas/{salarios,activos,transporte,delivery}.js` — todo pasa; las de las fases
   anteriores siguen pasando.
+- 2026-12-20 — **Corrección Salarios**, aprobada por Jack. La regla `salario_anular_desde_caja` dejaba el pago como
+  "pagado" si se anulaba desde Caja solo una de sus partes (Salarios y Caja no cuadraban). Ajuste mínimo (migración
+  `20261220c_pago_separado_salario_anular.sql`, respaldo del original en `respaldo_correcciones_20261015/pago_separado_20261220/`):
+  si el movimiento es "parte" de un pago separado, se anulan también las demás partes y el pago completo (adelantos
+  descontados vuelven a pendiente y se anulan sus asientos, igual que siempre). Probado en la base real en transacción
+  revertida: anular la parte 2 anula la 1 y el pago (una sola nota de anulación); pago de un solo método se anula igual
+  que antes; pago viejo con 2 salidas que no son "partes" se comporta exactamente como antes.
