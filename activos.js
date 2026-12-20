@@ -304,6 +304,40 @@ function renderListaActivos() {
   }).join('');
 }
 
+/* ➗ PAGO SEPARADO (pago-separado.js) -- opcional al comprar un activo (sale de Caja) y al venderlo
+   (entra a Caja). Si no se usa, todo queda exactamente igual que antes. */
+const _psAct = {};
+function montarPagoSeparadoActivo(pref, verbo, total) {
+  if (!window.N360PagoSeparado) return null;
+  if (!_psAct[pref]) _psAct[pref] = N360PagoSeparado.crear({ id: 'act-' + pref, select: pref + '-metodo', verbo, total,
+    bancos: cargarBancosDisponiblesActivos, ancla: pref + '-banco-elegido-wrap', ocultar: [pref + '-banco-elegir-wrap', pref + '-banco-elegido-wrap'] });
+  _psAct[pref].reset(); _psAct[pref].montar();
+  return _psAct[pref];
+}
+// { lineas } (null si no se usa) o { error }. Al salir dinero revisa el saldo de cada banco.
+async function leerPagoSeparadoActivo(pref, total, revisarSaldo) {
+  const ps = _psAct[pref];
+  if (!ps || !ps.activo()) return { lineas: null };
+  const v = await ps.validar(total);
+  if (!v.ok) return { error: v.msg };
+  const eMon = N360PagoSeparado.errorMoneda(v.lineas, STATE.empresaConfig?.moneda);
+  if (eMon) return { error: eMon };
+  if (revisarSaldo) {
+    const porBanco = {};
+    v.lineas.filter(l => l.bancoId).forEach(l => { porBanco[l.bancoId] = round2((porBanco[l.bancoId] || 0) + l.monto); });
+    for (const [bid, m] of Object.entries(porBanco)) {
+      const saldo = await saldoActualBancoActivos(bid);
+      if (m > saldo + 0.01) return { error: `Saldo insuficiente en ${v.lineas.find(l => l.bancoId === bid)?.bancoNombre || 'ese banco'} — tiene ${saldo.toLocaleString('es-NI', { minimumFractionDigits: 2 })} disponible.` };
+    }
+  }
+  return { lineas: v.lineas };
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  const id = e.target && e.target.id;
+  if (id === 'na-costo' && _psAct.na) _psAct.na.refrescar();
+  if (id === 'ba-valor-venta' && _psAct.ba) _psAct.ba.refrescar();
+}));
+
 /* =====================================================
    NUEVO ACTIVO
 ===================================================== */
@@ -330,6 +364,7 @@ function abrirNuevoActivo() {
   _bancoElegidoActivo = null; _montoBancoConvertidoActivo = null;
   document.getElementById('na-banco-elegir-wrap').style.display = 'none';
   document.getElementById('na-banco-elegido-wrap').style.display = 'none';
+  montarPagoSeparadoActivo('na', 'sale', () => round2(parseFloat(document.getElementById('na-costo')?.value) || 0));
   openModal('modal-nuevo-activo');
 }
 
@@ -426,13 +461,16 @@ async function guardarNuevoActivo() {
   if (costo <= 0) { errEl.textContent = 'El costo de adquisición debe ser mayor a cero.'; return; }
   if (vidaUtil <= 0) { errEl.textContent = 'La vida útil debe ser mayor a cero.'; return; }
 
-  let metodoId = null, metodoNombre = null;
+  let metodoId = null, metodoNombre = null, psLineas = null;
   if (descontarCaja) {
     const metodoSel = document.getElementById('na-metodo');
     metodoId = metodoSel.value || null;
     metodoNombre = metodoSel.selectedOptions[0]?.dataset.nombre || 'Efectivo';
+    const ps = await leerPagoSeparadoActivo('na', costo, true);
+    if (ps.error) { errEl.textContent = ps.error; return; }
+    psLineas = ps.lineas;
 
-    if (_bancoElegidoActivo) {
+    if (_bancoElegidoActivo && !psLineas) {
       const bancoInfo = (await cargarBancosDisponiblesActivos()).find(b => b.id === _bancoElegidoActivo);
       const monedaBase = STATE.empresaConfig?.moneda === 'USD' ? 'USD' : 'NIO';
       const esOtraMoneda = bancoInfo && (bancoInfo.moneda||'NIO') !== monedaBase;
@@ -458,7 +496,13 @@ async function guardarNuevoActivo() {
     const cuentaGastoDepreciacion = buscarCuentaPorCodigo('6150'); // Depreciación (gasto)
 
     let movimientoCompraId = null;
-    if (descontarCaja) {
+    if (descontarCaja && psLineas) {
+      // Pago separado: una salida por parte (todo o nada). El activo queda ligado a la primera.
+      const r = await N360PagoSeparado.registrarComoCaja(sb, psLineas, { auth_user_id: STATE.userId, tipo_flujo: 'EGRESO',
+        tipo_movimiento: 'OTRO_EGRESO', concepto: `Compra de activo fijo: ${nombre}`, fecha: todayLocalISO() });
+      if (!r.ok) throw new Error(r.error);
+      movimientoCompraId = r.ids[0];
+    } else if (descontarCaja) {
       const { data: ultMov } = await sb.from('movimientos_financieros')
         .select('saldo_resultante').eq('auth_user_id', STATE.userId).eq('estado','completado')
         .order('created_at', { ascending:false }).limit(1).maybeSingle();
@@ -724,6 +768,7 @@ function abrirBajaActivo(activoId) {
   document.getElementById('ba-banco-elegido-wrap').style.display = 'none';
   cambiarMotivoBaja('venta');
   closeModal('modal-detalle-activo');
+  montarPagoSeparadoActivo('ba', 'entra', () => round2(parseFloat(document.getElementById('ba-valor-venta')?.value) || 0));
   openModal('modal-baja-activo');
 }
 
@@ -790,8 +835,16 @@ async function confirmarBajaActivo() {
     const metodoSel = document.getElementById('ba-metodo');
     const metodoId = metodoSel.value || null;
     const metodoNombre = metodoSel.selectedOptions[0]?.dataset.nombre || 'Efectivo';
+    const ps = await leerPagoSeparadoActivo('ba', valorVenta, false);
+    if (ps.error) { errEl.textContent = ps.error; return; }
 
-    try {
+    if (ps.lineas) {
+      // Pago separado: una entrada por parte (todo o nada). La baja queda ligada a la primera.
+      const r = await N360PagoSeparado.registrarComoCaja(sb, ps.lineas, { auth_user_id: STATE.userId, tipo_flujo: 'INGRESO',
+        tipo_movimiento: 'OTRO_INGRESO', concepto: `Venta de activo fijo: ${a.nombre}`, fecha: todayLocalISO() });
+      if (!r.ok) { errEl.textContent = 'No se pudo registrar la venta (no quedó nada a medias). Intenta de nuevo.'; return; }
+      movimientoVentaId = r.ids[0];
+    } else try {
       const { data: ultMov } = await sb.from('movimientos_financieros')
         .select('saldo_resultante').eq('auth_user_id', STATE.userId).eq('estado','completado')
         .order('created_at', { ascending:false }).limit(1).maybeSingle();

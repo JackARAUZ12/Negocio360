@@ -113,7 +113,7 @@
     }
     function bloquearUnico(si) {
       const s = sel();
-      if (s) { s.disabled = si; const g = s.closest('.form-group') || s.parentElement; if (g) g.style.opacity = si ? '.45' : ''; }
+      if (s) { s.disabled = si; let g = s.closest('.form-group') || s.parentElement; if (g && g.contains($(`ps-${id}-zona`))) g = s; /* si la zona está dentro, solo se atenúa el selector */ if (g) g.style.opacity = si ? '.45' : ''; }
       if (si) (cfg.ocultar || []).forEach(x => { const e = $(x); if (e) { e.dataset.psDisplay = e.style.display; e.style.display = 'none'; } });
     }
     async function activar() {
