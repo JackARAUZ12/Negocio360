@@ -869,6 +869,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
           Gastos
         </div>
+        <div class="main-tab" data-tab="devoluciones" onclick="switchTab('devoluciones')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          Devoluciones
+        </div>
         <div class="main-tab" data-tab="alertas" onclick="switchTab('alertas')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           Alertas
@@ -1680,6 +1684,52 @@
       <!-- =====================================================
            TAB: ALERTAS
       ===================================================== -->
+      <!-- =====================================================
+           TAB: DEVOLUCIONES (reporte-devoluciones-grupo.js)
+           Todas las devoluciones de todas las cuentas del grupo
+           (en el unificado: de todos los negocios). Solo lectura.
+      ===================================================== -->
+      <div class="tab-panel" id="panel-devoluciones">
+        <style>
+          .dvg-barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+          .dvg-sel,.dvg-buscar{border:1px solid var(--border);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px;background:var(--bg-card,var(--bg-surface));color:var(--text-primary);max-width:100%}
+          .dvg-sel{width:auto;flex:0 1 auto;min-width:150px}
+          .dvg-sel:disabled{opacity:.55}
+          .dvg-buscar{flex:1;min-width:180px}
+          .dvg-tabla td{vertical-align:top}
+          .dvg-sub{font-size:11.5px;color:var(--text-muted);margin-top:2px}
+          .dvg-neg{font-weight:600;min-width:120px;max-width:200px;overflow-wrap:anywhere}
+          .dvg-prod{min-width:200px;max-width:320px;font-size:12.5px}
+          .dvg-prod-l{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px dashed var(--border)}
+          .dvg-prod-l:last-child{border-bottom:0}
+          .dvg-dan{font-size:10.5px;font-weight:700;color:#b91c1c;background:#fee2e2;border-radius:999px;padding:0 6px}
+          .dvg-motivo{min-width:150px;max-width:260px;font-size:12.5px;overflow-wrap:anywhere}
+          .dvg-como{min-width:140px;font-size:12.5px}
+          .dvg-badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700}
+          .dvg-badge.tot{background:#fee2e2;color:#b91c1c}.dvg-badge.par{background:#fef3c7;color:#b45309}
+          .dvg-tabla tfoot td{border-top:2px solid var(--border)}
+          .dvg-resumenes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr));gap:16px;margin-bottom:16px}
+          .dvg-mini th,.dvg-mini td,.dvg-tabla th,.dvg-tabla td{padding:10px 12px}
+          .dvg-mini td:first-child{min-width:140px}
+          .dvg-prod-l .dvg-sub{white-space:nowrap}
+          .dvg-tabla td.td-money{white-space:nowrap}
+          .dvg-mini{margin-bottom:0}
+          .dvg-tot td{font-weight:700;border-top:2px solid var(--border)}
+          @media (max-width:600px){.dvg-sel{flex:1 1 calc(50% - 8px);min-width:0}.dvg-buscar{flex-basis:100%}}
+        </style>
+        <div class="dvg-barra">
+          <select id="dvg-mes" class="dvg-sel" onchange="N360DevolucionesGrupo.mes(this.value)" aria-label="Filtrar por mes"><option value="">📅 Todos los meses</option></select>
+          <select id="dvg-semana" class="dvg-sel" onchange="N360DevolucionesGrupo.semana(this.value)" aria-label="Filtrar por semana" disabled><option value="">Semana: elige un mes</option></select>
+          <select id="dvg-cuenta" class="dvg-sel" onchange="N360DevolucionesGrupo.cuenta(this.value)" aria-label="Filtrar por negocio" style="display:none"></select>
+          <input class="dvg-buscar" type="search" placeholder="Buscar devolución, venta, cliente, producto o motivo…" oninput="N360DevolucionesGrupo.buscar(this.value)">
+          <button class="btn-secondary" onclick="N360DevolucionesGrupo.pdf()">📄 PDF</button>
+          <button class="btn-secondary" onclick="N360DevolucionesGrupo.excel()">📊 Excel</button>
+        </div>
+        <div class="dvg-sub" style="margin:-4px 0 12px">Período: <b id="dvg-periodo">—</b> · Por la fecha de la devolución. Usa los botones de período de arriba (semana, mes, año, personalizado) y aquí elige un mes o una semana. Lo que ves es lo que se exporta.</div>
+        <div class="kpi-grid-4 fade-in" id="dvg-kpis"></div>
+        <div id="dvg-contenido"></div>
+      </div><!-- /panel-devoluciones -->
+
       <div class="tab-panel" id="panel-alertas">
 
         <div class="panel-card fade-in" style="margin-bottom:24px">
@@ -1915,7 +1965,9 @@
 <script src="devoluciones-venta.js?v=20261016a"></script>
 <script src="paginar-lectura.js?v=20261029d"></script>
 <script src="intereses-cobrados.js?v=20261110a"></script>
-<script src="general.js?v=20261127a"></script>
+<script src="general.js?v=20261221a"></script>
+<script src="filtro-mes-semana.js?v=20261221a"></script>
+<script src="reporte-devoluciones-grupo.js?v=20261221a"></script>
 <script src="moneda-visualizacion-boton.js?v=20261014c"></script>
 <script src="perfiles-guard.js?v=20261210b"></script>
 <script src="modulos-guard.js?v=20261130l"></script>

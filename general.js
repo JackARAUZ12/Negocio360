@@ -406,6 +406,7 @@ async function loadTab(tab) {
     case 'creditos':    await loadCreditosTab(); break;
     case 'gastos':      await loadGastosTab();   break;
     case 'alertas':     await loadAlertas();     break;
+    case 'devoluciones': if (window.N360DevolucionesGrupo) await N360DevolucionesGrupo.cargar(); break;
     case 'exportar':    renderConfigExportar();  break;
   }
 }

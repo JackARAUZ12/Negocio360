@@ -11,7 +11,13 @@
    ============================================================ */
 (function () {
   'use strict';
-  const A = { datos: null, filtro: 'todo', buscar: '' };
+  const A = { datos: null, filtro: 'todo', buscar: '', mes: '', semana: '' };
+  // Filtro por mes / semana dentro del período (filtro-mes-semana.js). Si no está cargado, no filtra nada.
+  const FMS = () => window.N360FiltroMesSemana;
+  const enMesSemana = f => !FMS() || FMS().dentro(f, A.mes, A.semana);
+  function rangoVis() { return FMS() ? FMS().rango(A.datos.desde, A.datos.hasta, A.mes, A.semana) : { desde: A.datos.desde, hasta: A.datos.hasta }; }
+  function periodoTxt() { const r = rangoVis(), e = FMS() ? FMS().etiqueta(A.mes, A.semana) : ''; return `${r.desde} al ${r.hasta}${e ? ' (' + e + ')' : ''}`; }
+  function pintarSelectsMes() { if (!FMS() || !A.datos) return; const v = FMS().pintarSelects($('an-mes'), $('an-semana'), A.datos.desde, A.datos.hasta, A.mes, A.semana); A.mes = v.mes; A.semana = v.semana; }
   const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
   const suma = (arr, k) => r2(arr.reduce((s, x) => s + (Number(typeof k === 'function' ? k(x) : x[k]) || 0), 0));
   const f10 = x => (x ? String(x).slice(0, 10) : '');
@@ -98,8 +104,8 @@
     const q = A.buscar.trim().toLowerCase();
     const ok = (...c) => !q || c.some(x => String(x || '').toLowerCase().includes(q));
     return {
-      anuladas: A.filtro === 'devoluciones' ? [] : A.datos.anuladas.filter(v => ok(v.numero_venta, v.cliente_nombre, v._motivo, v.anulada_por, v.creado_por_nombre, ...v._productos.map(p => p.producto_nombre))),
-      devs: A.filtro === 'anuladas' ? [] : A.datos.devs.filter(d => ok(d.numero, d._venta.numero_venta, d._venta.cliente_nombre, d.motivo, d.usuario_nombre, ...d._productos.map(p => p.producto_nombre))),
+      anuladas: A.filtro === 'devoluciones' ? [] : A.datos.anuladas.filter(v => enMesSemana(v.fecha) && ok(v.numero_venta, v.cliente_nombre, v._motivo, v.anulada_por, v.creado_por_nombre, ...v._productos.map(p => p.producto_nombre))),
+      devs: A.filtro === 'anuladas' ? [] : A.datos.devs.filter(d => enMesSemana(d.fecha) && ok(d.numero, d._venta.numero_venta, d._venta.cliente_nombre, d.motivo, d.usuario_nombre, ...d._productos.map(p => p.producto_nombre))),
     };
   }
 
@@ -112,6 +118,7 @@
   function pintar() {
     const cont = $('an-contenido'); if (!cont || !A.datos) return;
     const vis = filtrar(), t = totales(vis);
+    { const e = FMS() ? FMS().etiqueta(A.mes, A.semana) : ''; $('an-periodo') && ($('an-periodo').textContent = periodLabel() + (e ? ' · solo ' + e : '')); }
     const kp = (lbl, val, sub, color) => `<div class="kpi-card"><div class="kpi-body"><div class="kpi-label">${lbl}</div><div class="kpi-value" style="${color ? 'color:' + color : ''}">${val}</div><div class="kpi-sub">${sub}</div></div></div>`;
     $('an-kpis').innerHTML =
       kp('Ventas anuladas', fmt(t.totalAn), `${t.nAn} venta${t.nAn !== 1 ? 's' : ''} · ${fmtNum(t.unidAn)} u.`, 'var(--danger)') +
@@ -156,7 +163,7 @@
     $('an-periodo') && ($('an-periodo').textContent = periodLabel());
     cont.innerHTML = '<div class="section-loading"><div class="mini-spinner"></div><br>Leyendo todas las anulaciones y devoluciones…</div>';
     $('an-kpis').innerHTML = '';
-    try { await cargar(); pintar(); }
+    try { await cargar(); pintarSelectsMes(); pintar(); }
     catch (e) {
       console.error('anulaciones:', e); A.datos = null;
       cont.innerHTML = '<div class="empty-cell" style="padding:30px;color:var(--danger)">No se pudo leer todo. Para no mostrar números incompletos, el reporte no se muestra. Revisa tu conexión y vuelve a intentar.</div>';
@@ -164,7 +171,7 @@
   }
 
   /* ---------- Exportar ---------- */
-  function nombreArchivo(ext) { return `anulaciones_devoluciones_${A.datos.desde}_${A.datos.hasta}.${ext}`; }
+  function nombreArchivo(ext) { const r = rangoVis(); return `anulaciones_devoluciones_${r.desde}_${r.hasta}.${ext}`; }
   function negocio() { return (R.empresaConfig && (R.empresaConfig.nombre_comercial || R.empresaConfig.nombre_negocio)) || 'Mi negocio'; }
   const prodTxt = ps => ps.map(p => `${p.producto_nombre} x${Number(p.cantidad).toLocaleString('es-NI', { maximumFractionDigits: 3 })}`).join(', ');
 
@@ -177,7 +184,7 @@
     doc.setFillColor(30, 41, 59); doc.rect(0, 0, W, 64, 'F');
     doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text('Reporte de anulaciones y devoluciones', m, 30);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
-    doc.text(`${negocio()}   ·   Período: ${A.datos.desde} al ${A.datos.hasta}   ·   Generado: ${fechaHora(A.datos.generado)}`, m, 48);
+    doc.text(`${negocio()}   ·   Período: ${periodoTxt()}   ·   Generado: ${fechaHora(A.datos.generado)}`, m, 48);
     // Tarjetas de totales
     const tarjetas = [['Ventas anuladas', money(t.totalAn), `${t.nAn} venta(s)`, [185, 28, 28]], ['Devoluciones', money(t.totalDev), `${t.nDev} devolución(es)`, [180, 83, 9]],
       ['Salió de Caja', money(t.devueltoAn + t.dineroDev), 'anuladas + devoluciones', [30, 41, 59]], ['Total afectado', money(t.totalAn + t.totalDev), `${t.nAn + t.nDev} documento(s)`, [30, 41, 59]]];
@@ -254,7 +261,7 @@
       ws.mergeCells(`A1:${ultima}1`); ws.mergeCells(`A2:${ultima}2`);
       const t1 = ws.getCell('A1'); t1.value = titulo; t1.font = { name: 'Calibri', size: 16, bold: true, color: { argb: C.blanco } }; t1.fill = relleno(color); t1.alignment = { vertical: 'middle', indent: 1 };
       ws.getRow(1).height = 30;
-      const t2 = ws.getCell('A2'); t2.value = `${negocio()}   ·   Período: ${A.datos.desde} al ${A.datos.hasta}   ·   Generado: ${fechaHora(A.datos.generado)}`;
+      const t2 = ws.getCell('A2'); t2.value = `${negocio()}   ·   Período: ${periodoTxt()}   ·   Generado: ${fechaHora(A.datos.generado)}`;
       t2.font = { size: 10, color: { argb: C.sub } }; t2.alignment = { indent: 1 }; ws.getRow(2).height = 18;
       const enc = ws.getRow(4); enc.values = cols.map(c => c.t); enc.height = 22;
       enc.eachCell(c => { c.font = { bold: true, color: { argb: C.blanco }, size: 10.5 }; c.fill = relleno(C.oscuro); c.border = borde; c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; });
@@ -294,7 +301,7 @@
     const UL = 'I';
     const banda = (texto, color, alto, tam) => { const r = wsP.addRow([texto]); wsP.mergeCells(`A${r.number}:${UL}${r.number}`); const c = r.getCell(1); c.font = { size: tam || 13, bold: true, color: { argb: C.blanco } }; c.fill = relleno(color); c.alignment = { vertical: 'middle', indent: 1 }; r.height = alto || 24; return r; };
     banda('Reporte de anulaciones y devoluciones', C.oscuro, 32, 16);
-    { const r = wsP.addRow([`${negocio()}   ·   Período: ${A.datos.desde} al ${A.datos.hasta}   ·   Generado: ${fechaHora(A.datos.generado)}`]); wsP.mergeCells(`A${r.number}:${UL}${r.number}`); r.getCell(1).font = { size: 10, color: { argb: C.sub } }; r.getCell(1).alignment = { indent: 1 }; }
+    { const r = wsP.addRow([`${negocio()}   ·   Período: ${periodoTxt()}   ·   Generado: ${fechaHora(A.datos.generado)}`]); wsP.mergeCells(`A${r.number}:${UL}${r.number}`); r.getCell(1).font = { size: 10, color: { argb: C.sub } }; r.getCell(1).alignment = { indent: 1 }; }
     wsP.addRow([]);
     // Resumen: concepto (A:G) · cantidad (H) · monto (I)
     const filaRes = (concepto, cant, monto, est) => {
@@ -380,6 +387,23 @@
       { k: 'c', t: 'Cantidad', w: 11, f: 'num' }, { k: 'm', t: 'Monto', w: 15, f: 'mon' }, { k: 'r', t: 'Volvió al inventario', w: 18, centro: true },
     ], prods, prods.length ? [`Total (${prods.length} líneas)`, '', '', '', r2(prods.reduce((s, x) => s + x[4], 0)), r2(prods.reduce((s, x) => s + x[5], 0)), ''] : null);
 
+    // POR MES: cuántas anulaciones y devoluciones hubo cada mes del período (con lo filtrado)
+    if (FMS()) {
+      const ga = {}, gd = {};
+      FMS().porMes(vis.anuladas, 'fecha').forEach(g => { ga[g.mes] = g; });
+      FMS().porMes(vis.devs, 'fecha').forEach(g => { gd[g.mes] = g; });
+      const claves = [...new Set([...Object.keys(ga), ...Object.keys(gd)])].sort();
+      const filasMes = claves.map(k => {
+        const a = (ga[k] || {}).filas || [], d = (gd[k] || {}).filas || [];
+        return [(ga[k] || gd[k]).t, a.length, suma(a, 'total'), d.length, suma(d, 'total'), suma(d, 'monto_dinero'), suma(d, 'monto_credito'), r2(suma(a, 'total') + suma(d, 'total'))];
+      });
+      hoja('Por mes', C.oscuro, 'FFE2E8F0', 'Anulaciones y devoluciones por mes', [
+        { k: 'm', t: 'Mes', w: 20 }, { k: 'na', t: '# Anuladas', w: 12, f: 'num' }, { k: 'ta', t: 'Total anuladas', w: 16, f: 'mon' },
+        { k: 'nd', t: '# Devoluciones', w: 14, f: 'num' }, { k: 'td', t: 'Total devoluciones', w: 18, f: 'mon' },
+        { k: 'di', t: 'Dinero devuelto', w: 16, f: 'mon' }, { k: 'cr', t: 'Rebajado crédito', w: 16, f: 'mon' }, { k: 'tt', t: 'Total afectado', w: 16, f: 'mon' },
+      ], filasMes, filasMes.length ? ['TOTAL', t.nAn, t.totalAn, t.nDev, t.totalDev, t.dineroDev, t.creditoDev, r2(t.totalAn + t.totalDev)] : null);
+    }
+
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombreArchivo('xlsx');
@@ -390,6 +414,8 @@
     cargar: loadAnulacionesTab,
     filtro(v) { A.filtro = v; document.querySelectorAll('.an-filtro').forEach(b => b.classList.toggle('active', b.dataset.v === v)); if (A.datos) pintar(); },
     buscar(v) { A.buscar = v || ''; if (A.datos) pintar(); },
+    mes(v) { A.mes = v || ''; A.semana = ''; pintarSelectsMes(); if (A.datos) pintar(); },
+    semana(v) { A.semana = v || ''; pintarSelectsMes(); if (A.datos) pintar(); },
     pdf: exportarPDF, excel: exportarExcel,
   };
 })();
