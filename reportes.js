@@ -446,6 +446,10 @@ async function loadTab(tab) {
     case 'hotel':       await loadHotelTab();    break;
     case 'regalias':    await loadRegaliasTab(); break;
     case 'anulaciones': if (window.N360Anulaciones) await N360Anulaciones.cargar(); break;
+    case 'proformas':   if (window.N360ReporteProformas) await N360ReporteProformas.montar('rpf-host-reportes', {
+                          sb, userId: R.userId, rango: () => { const r = getDateRange(); return { desde: r.from, hasta: r.to }; },
+                          fmt, sym, conv: n => convertirParaMostrar(Number(n || 0), R.moneda),
+                          negocio: () => R.empresaConfig?.nombre_comercial || R.empresaConfig?.nombre_negocio || '' }); break;
     case 'alertas':     await loadAlertas();     break;
     case 'exportar':    renderConfigExportar();  break;
   }

@@ -2554,11 +2554,22 @@ function pedirMotivoPerdida() {
 function setVistaProf(vista) {
   const lista = document.getElementById('prof-vista-lista'), emb = document.getElementById('prof-vista-embudo');
   if (!lista || !emb) return;
-  const esEmbudo = vista === 'embudo';
-  lista.style.display = esEmbudo ? 'none' : '';
+  const esEmbudo = vista === 'embudo', esReporte = vista === 'reporte';
+  const rep = document.getElementById('prof-vista-reporte');
+  lista.style.display = (esEmbudo || esReporte) ? 'none' : '';
   emb.style.display = esEmbudo ? '' : 'none';
-  document.getElementById('vista-btn-lista')?.classList.toggle('active', !esEmbudo);
+  if (rep) rep.style.display = esReporte ? '' : 'none';
+  document.getElementById('vista-btn-lista')?.classList.toggle('active', !esEmbudo && !esReporte);
   document.getElementById('vista-btn-embudo')?.classList.toggle('active', esEmbudo);
+  document.getElementById('vista-btn-reporte')?.classList.toggle('active', esReporte);
+  // Reporte de proformas (reporte-proformas.js): solo lectura, con su propio período
+  if (esReporte && window.N360ReporteProformas) {
+    N360ReporteProformas.montar('prof-vista-reporte', {
+      sb: sbClient, userId: STATE.userId, fmt, sym,
+      conv: n => convertirParaMostrar(Number(n || 0), STATE.empresaConfig?.moneda),
+      negocio: () => STATE.empresaConfig?.nombre_comercial || STATE.empresaConfig?.nombre_negocio || '',
+    });
+  }
   if (esEmbudo && window.N360Embudo) {
     N360Embudo.montar('prof-vista-embudo', {
       sb: sbClient, userId: STATE.userId, fmt,
