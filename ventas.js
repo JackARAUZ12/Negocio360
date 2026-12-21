@@ -5949,7 +5949,7 @@ function dibujarRecibo(doc, venta, items) {
     doc.splitTextToSize(msgPie, W - M*2).forEach((ln, i) => { if (i) linea(4); centrado(ln, 8.5, true); });
   }
   linea(4.5);
-  centrado('Generado por Negocio360', 6.5);
+  centrado((((S.empresaConfig)?.pie_pdf || '').trim() || S.empresaConfig?.nombre_comercial || S.empresaConfig?.nombre_negocio || 'Negocio360'), 6.5);
   linea(5);
 
   return y; // alto total usado (mm)

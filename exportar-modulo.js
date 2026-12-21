@@ -121,6 +121,10 @@
     return '#1b3a8a';
   }
   function hexARgb(hex) { var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); if (!m) return [27, 58, 138]; var n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  // Texto al pie que el cliente escribe en Configuración (vacío = nombre del negocio)
+  async function cargarPiePdf(ctx) {
+    try { var r = await ctx.sb.from('configuracion_empresa').select('pie_pdf').eq('auth_user_id', ctx.userId).maybeSingle(); return String((r && r.data && r.data.pie_pdf) || '').trim(); } catch (e) { return ''; }
+  }
   async function cargarLogo(ctx) {
     try {
       var r = await ctx.sb.from('configuracion_empresa').select('logo_principal_url').eq('auth_user_id', ctx.userId).maybeSingle();
@@ -334,6 +338,7 @@
     var tx = M;
     try {
       var logo = await cargarLogo(ctx);
+      var piePdf = await cargarPiePdf(ctx);
       if (logo) {
         var esc2 = Math.min(30 / logo.w, 18 / logo.h, 1) || 1, lw = logo.w * esc2, lh = logo.h * esc2;
         doc.addImage(logo.dataUrl, logo.formato, M, (28 - lh) / 2, lw, lh); tx = M + lw + 5;
@@ -447,7 +452,7 @@
     var n = doc.getNumberOfPages();
     for (var pg = 1; pg <= n; pg++) {
       doc.setPage(pg); doc.setFont(undefined, 'normal'); doc.setFontSize(7.5); doc.setTextColor(150, 150, 170);
-      doc.text(cfg.titulo + ' · ' + E.nombreNegocio() + ' · generado por Negocio360', M, H - 7);
+      doc.text(cfg.titulo + ' · ' + (piePdf || E.nombreNegocio()), M, H - 7);
       doc.text('Página ' + pg + ' de ' + n, W - M, H - 7, { align: 'right' });
     }
     return doc;

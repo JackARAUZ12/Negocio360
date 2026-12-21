@@ -3250,7 +3250,7 @@ async function exportarPDF(tipo, clienteId, clienteNombre) {
   for (let i=1;i<=pages;i++) {
     doc.setPage(i);
     doc.setFontSize(8); doc.setTextColor(150,150,180);
-    doc.text(`Generado por Negocio360 — Página ${i} de ${pages}`, W/2, doc.internal.pageSize.getHeight()-5, {align:'center'});
+    doc.text(`${(((R.empresaConfig)?.pie_pdf || '').trim() || R.empresaConfig?.nombre_comercial || R.empresaConfig?.nombre_negocio || 'Negocio360')} — Página ${i} de ${pages}`, W/2, doc.internal.pageSize.getHeight()-5, {align:'center'});
   }
 
   const sufijoCliente = tipo === 'creditos' ? `_${slugify(clienteNombre)}` : '';

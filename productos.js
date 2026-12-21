@@ -1715,7 +1715,7 @@ async function exportarInventarioPDF() {
       didDrawPage: () => {
         const pageH = doc.internal.pageSize.getHeight();
         doc.setFontSize(7.5); doc.setTextColor(150,150,170);
-        doc.text('Generado por Negocio360', 10, pageH - 6);
+        doc.text((((STATE.empresa)?.pie_pdf || '').trim() || nombreNegocio), 10, pageH - 6);
       },
     });
 

@@ -504,7 +504,7 @@
     var n = doc.getNumberOfPages();
     for (var p = 1; p <= n; p++) {
       doc.setPage(p); doc.setFont(undefined, 'normal'); doc.setFontSize(7.5); doc.setTextColor(150, 150, 170);
-      doc.text('Cartera de créditos · ' + nombreNegocio() + ' · generado por Negocio360', M, H - 7);
+      doc.text('Cartera de créditos · ' + (String(((window.CS && window.CS.empresaConfig) || {}).pie_pdf || '').trim() || nombreNegocio()), M, H - 7);
       doc.text('Página ' + p + ' de ' + n, W - M, H - 7, { align: 'right' });
     }
     return doc;

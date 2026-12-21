@@ -2641,7 +2641,7 @@ async function exportarPlanilla(formato) {
   });
 
   doc.setFontSize(8); doc.setTextColor(140,140,140);
-  doc.text('Generado por Negocio360 — los montos corresponden exactamente a lo registrado al momento del pago.', 14, doc.internal.pageSize.getHeight() - 8);
+  doc.text(`${(((STATE.empresaConfig)?.pie_pdf || '').trim() || STATE.empresaConfig?.nombre_comercial || STATE.empresaConfig?.nombre_negocio || 'Negocio360')} — los montos corresponden exactamente a lo registrado al momento del pago.`, 14, doc.internal.pageSize.getHeight() - 8);
 
   doc.save(`Planilla_${planilla.nombre.replace(/[^a-zA-Z0-9]/g,'_')}.pdf`);
   showToast('PDF descargado');

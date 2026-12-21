@@ -957,7 +957,7 @@ function ppActualizarVista() {
   document.getElementById('pp-preview-datos').textContent = datos.join(' · ') || '(sin datos de contacto mostrados)';
 
   const mensaje = document.getElementById('pp-mensaje-pie').value.trim();
-  document.getElementById('pp-preview-pie').textContent = (mensaje ? mensaje + ' · ' : '') + 'Generado por Negocio360';
+  document.getElementById('pp-preview-pie').textContent = (mensaje ? mensaje + ' · ' : '') + (((STATE.empresaConfig)?.pie_pdf || '').trim() || bizName);
 }
 
 async function guardarPersonalizarProforma() {
@@ -2453,7 +2453,7 @@ async function generarPDFProforma(p, items, cliente) {
     yPie += 5;
   }
   doc.setFontSize(8.5); doc.setTextColor(150,150,170);
-  doc.text(`Cotización sujeta a disponibilidad · Precios en ${sym()} · Generado por Negocio360`, M, yPie);
+  doc.text(`Cotización sujeta a disponibilidad · Precios en ${sym()} · ${(((STATE.empresaConfig)?.pie_pdf || '').trim() || STATE.empresaConfig?.nombre_comercial || STATE.empresaConfig?.nombre_negocio || 'Negocio360')}`, M, yPie);
 
   return doc;
 }

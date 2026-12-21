@@ -148,6 +148,9 @@ async function generarComprobanteCartaPDF(tipo, datos, items) {
   // datos.sinMensajeTicket (opcional): documentos que no son una venta (p. ej. Nota de crédito) no llevan el "gracias por su compra".
   const mensajeTicket = datos.sinMensajeTicket ? '' : await _cc_mensajePieTicket(datos.userId);
   const logo = await _cc_cargarLogo(datos.userId);
+  // Texto al pie que el cliente escribe en Configuración (vacío = nombre del negocio)
+  let piePdfCarta = '';
+  try { const { data: _p } = await sb.from('configuracion_empresa').select('pie_pdf').eq('auth_user_id', datos.userId).maybeSingle(); piePdfCarta = String(_p?.pie_pdf || '').trim(); } catch (_) {}
 
   // El codigo de barras NO se guarda en el historico de la venta (solo
   // el SKU) -- si esta opcion esta activa, se busca en vivo contra
@@ -504,7 +507,7 @@ async function generarComprobanteCartaPDF(tipo, datos, items) {
     yPie += 5;
   }
   doc.setFontSize(8.5); doc.setTextColor(150,150,170);
-  doc.text(`Comprobante generado por Negocio360 · ${moneda}`, M, yPie);
+  doc.text(`${piePdfCarta || datos.empresaNombre || 'Comprobante'} · ${moneda}`, M, yPie);
 
   return doc;
 }

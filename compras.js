@@ -821,7 +821,7 @@ function pdActualizarVista() {
   if (document.getElementById('pd-mostrar-telefono').checked) datos.push('Tel');
   document.getElementById('pd-preview-datos').textContent = datos.join(' · ') || '(sin datos de contacto mostrados)';
   const mensaje = document.getElementById('pd-mensaje-pie').value.trim();
-  document.getElementById('pd-preview-pie').textContent = (mensaje ? mensaje + ' · ' : '') + 'Generado por Negocio360';
+  document.getElementById('pd-preview-pie').textContent = (mensaje ? mensaje + ' · ' : '') + (((STATE.empresaConfig)?.pie_pdf || '').trim() || bizName);
 }
 
 async function guardarPersonalizarDocumentos() {
