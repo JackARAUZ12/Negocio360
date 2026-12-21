@@ -415,6 +415,12 @@ async function loadTab(tab) {
    REFRESH ALL
    ============================================================ */
 async function refreshAll() {
+  // Igual que en reportes.js: al cambiar el período se vacían las cachés, así
+  // la pantalla y el Excel siempre usan el rango nuevo (antes el Excel podía
+  // salir con datos del período anterior si ya estaban cargados).
+  Object.keys(R.cache).forEach(k => {
+    R.cache[k] = Array.isArray(R.cache[k]) ? [] : {};
+  });
   actualizarPeriodoInfo();
   await loadTab(R.tabActivo);
 }
@@ -564,13 +570,20 @@ function emptyRow(cols, msg) {
    ============================================================ */
 
 /* ---- VENTAS ---- */
+// Día siguiente (AAAA-MM-DD): la fecha de las ventas tiene HORA, así que "hasta el día X"
+// se filtra como "antes del día X+1" (igual que reportes.js y Ventas).
+function diaSiguienteISO(iso) {
+  const d = new Date(String(iso).slice(0, 10) + 'T12:00:00');
+  d.setDate(d.getDate() + 1);
+  return ymd(d);
+}
 async function fetchVentas() {
   const { from, to } = getDateRange();
   const { data } = await N360Leer.todo(() => sb.from('ventas')
     .select('id,numero_venta,fecha,cliente_id,cliente_nombre,total,ganancia,costo_total,subtotal,descuento,impuesto,metodo_pago_nombre,estado')
     .eq('auth_user_id', R.userId)
     .eq('estado', 'completada')
-    .gte('fecha', from).lte('fecha', to)
+    .gte('fecha', from).lt('fecha', diaSiguienteISO(to))   // fecha de venta tiene hora: incluye TODO el último día
     .order('fecha', { ascending:false }), 'ventas');
   // Devoluciones (DEV-…) del período: van como filas en negativo, así todos los totales quedan NETOS.
   const devs = window.N360DevolucionesVenta ? await N360DevolucionesVenta.filasNegativas(sb, R.userId, from, to) : [];
@@ -896,7 +909,7 @@ async function fetchDatosMensuales() {
   const [resV, resC, resG] = await Promise.all([
     N360Leer.todo(() => sb.from('ventas').select('fecha,total,ganancia,impuesto')
       .eq('auth_user_id', R.userId).eq('estado','completada')
-      .gte('fecha', start).lte('fecha', end), 'ventas'),
+      .gte('fecha', start).lt('fecha', diaSiguienteISO(end)), 'ventas'),
     N360Leer.todo(() => sb.from('compras').select('fecha,total')
       .eq('auth_user_id', R.userId).neq('estado','anulada')
       .gte('fecha', start).lte('fecha', end), 'compras'),
@@ -1686,6 +1699,13 @@ async function loadClientesTab() {
         </tr>`).join('') : emptyRow(4,'Sin datos');
     }
 
+    // NUEVO: compras de cada cliente en el período (qué compró, cuándo, cuánto)
+    if (window.N360ReportesDetalle) {
+      if (!R.cache.ventas.length) await fetchVentas();
+      if (!R.cache.ventasDetalles || !R.cache.ventasDetalles.length) R.cache.ventasDetalles = await fetchVentasDetalles();
+      N360ReportesDetalle.panelClientes(ctxDetalle());
+    }
+
   } catch(e) { console.error('loadClientesTab:', e); }
 }
 
@@ -2234,6 +2254,8 @@ async function ensureCaches() {
     R.cache.ventasDetalles = await fetchVentasDetalles();
   }
   if (!R.cache.compras.length)   await fetchCompras();
+  // Detalle de compras (productos de cada compra) para la hoja "Detalle de compras" del Excel
+  if (!R.cache.comprasDetalles || !R.cache.comprasDetalles.length) R.cache.comprasDetalles = await fetchComprasDetalles();
   if (!R.cache.gastos.length)    await fetchGastos();
   if (!R.cache.clientes.length)  await fetchClientes();
   if (!R.cache.productos.length) await fetchProductos();
@@ -2340,7 +2362,7 @@ async function abrirComparacionSucursales() {
     const { from, to } = getDateRange();
     const { data: ventas, error: errVentas } = await N360Leer.todo(() => sb.from('ventas')
       .select('auth_user_id,total,ganancia,fecha')
-      .gte('fecha', from).lte('fecha', to), 'ventas');
+      .gte('fecha', from).lt('fecha', diaSiguienteISO(to)), 'ventas');
     if (errVentas) throw errVentas;
 
     const idsCuentas = await mapearCuentasGrupo();
@@ -3231,7 +3253,9 @@ async function exportarPDF(tipo, clienteId, clienteNombre) {
    formato numérico por columna, ancho autoajustado, fila fija y
    autofiltro. `formatos` es un array paralelo a `headers`: null para
    texto, o un formato numérico de Excel (ej. '#,##0.00') para números. */
-function appendSheetXLSX(wb, nombreHoja, headers, rows, formatos) {
+function appendSheetXLSX(wb, nombreHoja, headers, rows, formatos, opts) {
+  // Columnas Año y Mes al final de toda hoja con fecha (para filtrar por mes en Excel).
+  if (window.N360ReportesDetalle) { const am = N360ReportesDetalle.conAnioMes(headers, rows, formatos, NUM_FECHA); if (am) ({ headers, rows, formatos } = am); }
   const aoa = [headers, ...rows];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
 
@@ -3249,6 +3273,20 @@ function appendSheetXLSX(wb, nombreHoja, headers, rows, formatos) {
     const maxLen = rows.reduce((m, r) => Math.max(m, String(r[ci] ?? '').length), h.length);
     return { wch: Math.min(Math.max(maxLen + 2, 10), 42) };
   });
+
+  // Fila de TOTALES opcional (solo hojas de detalle): fuera del autofiltro, tras
+  // una fila en blanco, con SUBTOTAL(109) para que sume solo lo visible al filtrar.
+  if (opts && opts.sumas && rows.length) {
+    const ult = rows.length + 1, rt = rows.length + 2;
+    opts.sumas.forEach((sm, ci) => {
+      if (!sm) return;
+      const L = XLSX.utils.encode_col(ci);
+      const cache = rows.reduce((a, row) => a + (typeof row[ci] === 'number' ? row[ci] : 0), 0);
+      ws[XLSX.utils.encode_cell({ r: rt, c: ci })] = { t:'n', f:`SUBTOTAL(109,${L}2:${L}${ult})`, v:cache, z: formatos[ci] || undefined };
+    });
+    if (opts.colEtiqueta >= 0 && !opts.sumas[opts.colEtiqueta]) ws[XLSX.utils.encode_cell({ r: rt, c: opts.colEtiqueta })] = { t:'s', v:opts.etiqueta || 'TOTALES' };
+    ws['!ref'] = XLSX.utils.encode_range({ s:{ r:0, c:0 }, e:{ r:rt, c:Math.max(headers.length - 1, 0) } });
+  }
 
   // Fila de encabezado congelada, para desplazarse sin perderla de vista
   ws['!freeze'] = { xSplit: '0', ySplit: '1', topLeftCell: 'A2', activePane: 'bottomLeft', state: 'frozen' };
@@ -3386,9 +3424,28 @@ async function exportarExcel(tipo, clienteId, clienteNombre) {
   if (tipo==='gastos'     || esGeneral) hojaGastosXLSX(wb);
   if (tipo==='creditos')  hojaCreditosXLSX(wb, clienteId, clienteNombre);
   if (esGeneral)          hojaCreditosResumenXLSX(wb);
+  // Detalle por cliente / producto / mes (hojas nuevas; las de arriba no cambian)
+  if ((tipo==='clientes' || tipo==='ventas' || esGeneral) && window.N360ReportesDetalle) {
+    N360ReportesDetalle.hojasExcel(wb, ctxDetalle(), tipo);
+  }
+  if ((tipo==='compras' || esGeneral) && window.N360ReportesDetalle) {
+    N360ReportesDetalle.hojasCompras(wb, Object.assign(ctxDetalle(), { compras: R.cache.compras || [], comprasDetalles: R.cache.comprasDetalles || [] }));
+  }
+  wb.Workbook = wb.Workbook || {}; wb.Workbook.CalcPr = { fullCalcOnLoad: true };
 
   const sufijoCliente = tipo === 'creditos' ? `_${slugify(clienteNombre)}` : '';
   XLSX.writeFile(wb, `negocio360_${esUnificado() ? 'unificado_' : ''}${tipo}${sufijoCliente}_${todayISO()}.xlsx`);
+}
+// Datos que usa reportes-detalle.js (las mismas cachés del período; no consulta nada nuevo)
+function ctxDetalle() {
+  return {
+    ventas: R.cache.ventas || [], detalles: R.cache.ventasDetalles || [], clientes: R.cache.clientes || [],
+    negocio: negocioDe, conNegocio: esUnificado(), parse: parseFechaSegura,
+    append: appendSheetXLSX, moneda: n => convertirParaMostrar(Number(n || 0), R.moneda), sym: sym(),
+    NUM: { MONEDA: NUM_MONEDA, ENTERO: NUM_ENTERO, CANT: NUM_CANT, FECHA: NUM_FECHA },
+    fmt, esc, fmtFecha, desde: getDateRange().from, hasta: getDateRange().to,
+    exportar: () => exportar('clientes', 'xlsx'),
+  };
 }
 function hojaPorNegocioXLSX(wb) {
   const { filas, tot } = resumenPorNegocio();

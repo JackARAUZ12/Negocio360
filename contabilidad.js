@@ -403,14 +403,59 @@ async function guardarCuenta() {
    ASIENTOS CONTABLES
 ===================================================== */
 let ASIENTO_LINEAS = [];
+// FIX 21-dic-2026: antes se leía con UNA consulta y el servidor devuelve máximo
+// 1000 filas: un negocio con miles de asientos (ej. 6.700 en un año) solo veía los
+// 1000 más recientes (≈ el último mes). Ahora se leen TODOS por páginas, y la lista
+// se filtra por mes y con buscador, mostrando de a 300 para no trabar el celular.
+const ASF = { mes: '', q: '', limite: 300 };
 async function cargarAsientos() {
   const tbody = document.getElementById('asientos-tbody');
   try {
-    const { data } = await sbClient.from('asientos_contables').select('*').eq('auth_user_id', STATE.userId).order('fecha', { ascending:false }).order('created_at', { ascending:false });
+    const construir = () => sbClient.from('asientos_contables').select('*').eq('auth_user_id', STATE.userId).order('fecha', { ascending:false }).order('created_at', { ascending:false });
+    const { data, error } = window.N360Leer ? await N360Leer.todo(construir, 'asientos contables') : await construir();
+    if (error) throw error;
     STATE.asientos = data || [];
-    if (!tbody) return;
-    if (!STATE.asientos.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Todavía no has registrado ningún asiento</td></tr>`; return; }
-    tbody.innerHTML = STATE.asientos.map(a => `
+    pintarAsientos();
+  } catch (e) {
+    console.warn('cargarAsientos:', e);
+    if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">No se pudieron leer todos los asientos. Revisa tu conexión y recarga.</td></tr>`;
+  }
+}
+const MESES_AS = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function pintarAsientos() {
+  const tbody = document.getElementById('asientos-tbody');
+  if (!tbody) return;
+  const todos = STATE.asientos || [];
+  // Barra de filtros (se crea una sola vez, arriba de la tabla)
+  let barra = document.getElementById('asientos-filtros');
+  if (!barra) {
+    const wrap = tbody.closest('.table-wrap');
+    if (wrap) {
+      barra = document.createElement('div');
+      barra.id = 'asientos-filtros';
+      barra.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px';
+      barra.innerHTML = `<select id="asientos-mes" style="width:auto;min-width:170px;flex:0 1 auto;height:36px"></select>
+        <input id="asientos-buscar" type="search" placeholder="Buscar N°, concepto o monto…" autocomplete="off" style="flex:1 1 200px;min-width:0;height:36px">
+        <span id="asientos-cuenta" style="font-size:12.5px;color:var(--text-muted)"></span>`;
+      wrap.parentNode.insertBefore(barra, wrap);
+      document.getElementById('asientos-mes').addEventListener('change', e => { ASF.mes = e.target.value; ASF.limite = 300; pintarAsientos(); });
+      let t; document.getElementById('asientos-buscar').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { ASF.q = e.target.value; ASF.limite = 300; pintarAsientos(); }, 200); });
+      tbody.closest('table').addEventListener('click', e => { if (e.target && e.target.id === 'asientos-mas') { ASF.limite += 500; pintarAsientos(); } });
+    }
+  }
+  const meses = [...new Set(todos.map(a => String(a.fecha || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+  if (ASF.mes && !meses.includes(ASF.mes)) ASF.mes = '';
+  const sel = document.getElementById('asientos-mes');
+  if (sel) sel.innerHTML = `<option value="">📅 Todos los meses (${meses.length})</option>` + meses.map(m => `<option value="${m}"${m === ASF.mes ? ' selected' : ''}>${MESES_AS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}</option>`).join('');
+  if (!todos.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Todavía no has registrado ningún asiento</td></tr>`; return; }
+  const q = String(ASF.q || '').trim().toLowerCase();
+  const lista = todos.filter(a => (!ASF.mes || String(a.fecha || '').startsWith(ASF.mes)) &&
+    (!q || [a.numero, a.concepto, a.total_debe, a.total_haber].join(' ').toLowerCase().includes(q)));
+  const cuenta = document.getElementById('asientos-cuenta');
+  if (cuenta) cuenta.textContent = `${lista.length.toLocaleString('es-NI')} de ${todos.length.toLocaleString('es-NI')} asientos`;
+  if (!lista.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Ningún asiento coincide con el filtro</td></tr>`; return; }
+  const vis = lista.slice(0, ASF.limite);
+  tbody.innerHTML = vis.map(a => `
       <tr>
         <td data-label="N°" style="font-weight:600">${esc(a.numero)}</td>
         <td data-label="Fecha">${fmtFecha(a.fecha)}</td>
@@ -419,8 +464,8 @@ async function cargarAsientos() {
         <td data-label="Haber">${fmt(a.total_haber)}</td>
         <td data-label="Estado"><span class="status-badge ${a.estado==='registrado'?'badge-activo':a.estado==='anulado'?'badge-inactivo':'badge-pendiente'}">${capitalize(a.estado)}</span></td>
         <td class="td-actions" data-label=""><button class="btn-secondary" style="padding:5px 10px;font-size:12px" onclick="verAsiento('${a.id}')">Ver</button></td>
-      </tr>`).join('');
-  } catch (e) { console.warn('cargarAsientos:', e); }
+      </tr>`).join('') + (lista.length > vis.length
+      ? `<tr><td colspan="7" style="text-align:center;padding:12px"><button type="button" class="btn-secondary btn-sm" id="asientos-mas">Mostrar más (${(lista.length - vis.length).toLocaleString('es-NI')} restantes)</button></td></tr>` : '');
 }
 
 async function abrirNuevoAsiento() {
@@ -1999,7 +2044,9 @@ async function generarAsientosAutomaticosInterno() {
     // Otros impuestos de cada venta (IR, etc.) guardados en venta_impuestos.
     const extrasPorVenta = new Map();
     try {
-      const { data: vi } = await F.lector.from('venta_impuestos').select('venta_id, nombre, monto').eq('auth_user_id', F.uid);
+      // Todas las filas (el servidor corta en 1000 por consulta).
+      const consVI = () => F.lector.from('venta_impuestos').select('venta_id, nombre, monto').eq('auth_user_id', F.uid);
+      const { data: vi } = window.N360Leer ? await N360Leer.todo(consVI, 'impuestos de ventas') : await consVI();
       (vi || []).forEach(x => { const a = extrasPorVenta.get(x.venta_id) || []; a.push({ nombre: x.nombre, monto: round2(Number(x.monto || 0)) }); extrasPorVenta.set(x.venta_id, a); });
     } catch (e) { /* tabla ausente: sin extras */ }
     const mapeoRetClientes = mapeo.get('retencion_ir_clientes');

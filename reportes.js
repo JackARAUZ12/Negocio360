@@ -2067,6 +2067,13 @@ async function loadClientesTab() {
         </tr>`).join('') : emptyRow(4,'Sin datos');
     }
 
+    // NUEVO: compras de cada cliente en el período (qué compró, cuándo, cuánto)
+    if (window.N360ReportesDetalle) {
+      if (!R.cache.ventas.length) await fetchVentas();
+      if (!R.cache.ventasDetalles || !R.cache.ventasDetalles.length) R.cache.ventasDetalles = await fetchVentasDetalles();
+      N360ReportesDetalle.panelClientes(ctxDetalle());
+    }
+
   } catch(e) { console.error('loadClientesTab:', e); }
 }
 
@@ -4022,6 +4029,8 @@ async function exportarPDF(tipo, clienteId, clienteNombre) {
    autofiltro. `formatos` es un array paralelo a `headers`: null para
    texto, o un formato numérico de Excel (ej. '#,##0.00') para números. */
 function appendSheetXLSX(wb, nombreHoja, headers, rows, formatos, opts) {
+  // Columnas Año y Mes al final de toda hoja con fecha (para filtrar por mes en Excel).
+  if (window.N360ReportesDetalle) { const am = N360ReportesDetalle.conAnioMes(headers, rows, formatos, NUM_FECHA); if (am) ({ headers, rows, formatos } = am); }
   const aoa = [headers, ...rows];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
 
@@ -4343,6 +4352,10 @@ async function exportarExcel(tipo, clienteId, clienteNombre) {
   if (tipo==='salarios'   || esGeneral) hojaSalariosXLSX(wb);
   if (tipo==='creditos')  hojaCreditosXLSX(wb, clienteId, clienteNombre);
   if (esGeneral)          hojaCreditosResumenXLSX(wb);
+  // Detalle por cliente / producto / mes (hojas nuevas; las de arriba no cambian)
+  if ((tipo==='clientes' || tipo==='ventas' || esGeneral) && window.N360ReportesDetalle) {
+    N360ReportesDetalle.hojasExcel(wb, ctxDetalle(), tipo);
+  }
 
   // Hoja "Parámetros": con qué datos y filtros se generó este archivo.
   const hp = docHeader(tipo);
@@ -4352,11 +4365,25 @@ async function exportarExcel(tipo, clienteId, clienteNombre) {
   ];
   if (tipo === 'creditos') filasParam.push(['Cliente', clienteNombre || 'Todos los clientes con crédito']);
   filasParam.push(['Nota', 'Las filas TOTALES usan SUBTOTAL: al filtrar columnas en Excel suman solo lo visible.']);
+  if (tipo==='clientes' || tipo==='ventas' || esGeneral) filasParam.push(['Filtrar por mes', 'Las hojas con fecha traen las columnas Año y Mes: usa el filtro del encabezado para ver un mes, un cliente o un producto.']);
   appendSheetXLSX(wb, 'Parámetros', ['Parámetro', 'Valor'], filasParam, [null, null]);
   wb.Workbook = wb.Workbook || {}; wb.Workbook.CalcPr = { fullCalcOnLoad: true };
 
   const sufijoCliente = tipo === 'creditos' ? `_${slugify(clienteNombre)}` : '';
   XLSX.writeFile(wb, `negocio360_${tipo}${sufijoCliente}_${todayISO()}.xlsx`);
+}
+
+// Datos que usa reportes-detalle.js (las mismas cachés del período; no consulta nada nuevo)
+function ctxDetalle() {
+  return {
+    ventas: R.cache.ventas || [], detalles: R.cache.ventasDetalles || [], clientes: R.cache.clientes || [],
+    negocio: () => '', conNegocio: false, parse: parseFechaSegura,
+    ventasYaPorLinea: true,   // la hoja Ventas de esta página ya trae una fila por producto
+    append: appendSheetXLSX, moneda: n => convertirParaMostrar(Number(n || 0), R.moneda), sym: sym(),
+    NUM: { MONEDA: NUM_MONEDA, ENTERO: NUM_ENTERO, CANT: NUM_CANT, FECHA: NUM_FECHA },
+    fmt, esc, fmtFecha, desde: getDateRange().from, hasta: getDateRange().to,
+    exportar: () => exportar('clientes', 'xlsx'),
+  };
 }
 
 function tituloTipo(tipo) {

@@ -272,15 +272,22 @@ function detectarRangoFechas(texto) {
 }
 function fmtC(n) { return 'C$' + Number(n||0).toLocaleString('es-NI', {minimumFractionDigits:2, maximumFractionDigits:2}); }
 
+// El servidor devuelve máximo 1000 filas por consulta: sin esto, "¿cuánto vendí este
+// año?" sumaba solo las 1000 primeras ventas. Lee TODAS por páginas (paginar-lectura.js).
+function leerTodoIA(construir) {
+  if (window.N360Leer && typeof N360Leer.todo === 'function') return N360Leer.todo(construir);
+  return construir();
+}
+
 const INTENCIONES_IA = [
   {
     nombre: 'ventas',
     palabras: ['vend', 'venta'],
     async responder(texto, userId) {
       const { desde, hasta, etiqueta } = detectarRangoFechas(texto);
-      const { data } = await sbClient.from('ventas').select('total')
+      const { data } = await leerTodoIA(() => sbClient.from('ventas').select('total')
         .eq('auth_user_id', userId).eq('estado', 'completada')
-        .gte('fecha', desde).lte('fecha', `${hasta} 23:59:59`);
+        .gte('fecha', desde).lte('fecha', `${hasta} 23:59:59`));
       const total = (data||[]).reduce((s,v)=>s+Number(v.total||0),0);
       const cantidad = (data||[]).length;
       if (!cantidad) return `No encontré ventas registradas ${etiqueta}.`;
@@ -292,9 +299,9 @@ const INTENCIONES_IA = [
     palabras: ['gast'],
     async responder(texto, userId) {
       const { desde, hasta, etiqueta } = detectarRangoFechas(texto);
-      const { data } = await sbClient.from('gastos').select('monto')
+      const { data } = await leerTodoIA(() => sbClient.from('gastos').select('monto')
         .eq('auth_user_id', userId).eq('estado', 'activo')
-        .gte('fecha', desde).lte('fecha', hasta);
+        .gte('fecha', desde).lte('fecha', hasta));
       const total = (data||[]).reduce((s,g)=>s+Number(g.monto||0),0);
       if (!(data||[]).length) return `No tienes gastos registrados ${etiqueta}.`;
       return `${etiqueta === 'hoy' ? 'Hoy' : 'En ' + etiqueta} has gastado ${fmtC(total)} en ${(data||[]).length} gasto${(data||[]).length===1?'':'s'}.`;
@@ -305,9 +312,9 @@ const INTENCIONES_IA = [
     palabras: ['compr'],
     async responder(texto, userId) {
       const { desde, hasta, etiqueta } = detectarRangoFechas(texto);
-      const { data } = await sbClient.from('compras').select('total')
+      const { data } = await leerTodoIA(() => sbClient.from('compras').select('total')
         .eq('auth_user_id', userId).eq('estado', 'completada')
-        .gte('fecha', desde).lte('fecha', hasta);
+        .gte('fecha', desde).lte('fecha', hasta));
       const total = (data||[]).reduce((s,c)=>s+Number(c.total||0),0);
       if (!(data||[]).length) return `No tienes compras registradas ${etiqueta}.`;
       return `${etiqueta === 'hoy' ? 'Hoy' : 'En ' + etiqueta} has comprado ${fmtC(total)} en ${(data||[]).length} compra${(data||[]).length===1?'':'s'}.`;
@@ -318,9 +325,9 @@ const INTENCIONES_IA = [
     palabras: ['salario', 'sueldo', 'planilla', 'nomina', 'nómina', 'personal', 'empleado', 'trabajador'],
     async responder(texto, userId) {
       const { desde, hasta, etiqueta } = detectarRangoFechas(texto);
-      const { data } = await sbClient.from('empleados_pagos').select('total_pagado')
+      const { data } = await leerTodoIA(() => sbClient.from('empleados_pagos').select('total_pagado')
         .eq('auth_user_id', userId).eq('estado', 'pagado')
-        .gte('fecha', desde).lte('fecha', hasta);
+        .gte('fecha', desde).lte('fecha', hasta));
       const total = (data||[]).reduce((s,p)=>s+Number(p.total_pagado||0),0);
       if (!(data||[]).length) return `No hay pagos de salario registrados ${etiqueta}.`;
       return `${etiqueta === 'hoy' ? 'Hoy' : 'En ' + etiqueta} has pagado ${fmtC(total)} en salarios (${(data||[]).length} pago${(data||[]).length===1?'':'s'}).`;

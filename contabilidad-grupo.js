@@ -80,8 +80,28 @@
   Consulta.prototype._traer = function () {
     var k = this._tabla, self = this;
     if (!this._cache[k]) {
-      this._cache[k] = this._cliente.rpc('contabilidad_filas_miembro', { p_miembro: this._uid, p_tabla: k })
-        .then(function (res) { if (res.error) throw res.error; return res.data || []; });
+      // 21-dic-2026: el servidor entrega máximo 1000 filas por consulta; se leen TODAS
+      // las páginas (la función ordena por id, así no se repiten ni se saltan filas).
+      // Si una página falla se lanza el error: nunca se contabiliza con datos a medias.
+      var cliente = this._cliente, uid = this._uid;
+      this._cache[k] = (async function () {
+        var todas = [], PAG = 1000;
+        for (var desde = 0; desde < 5000000; desde += PAG) {
+          var res = null;
+          for (var intento = 0; intento < 3; intento++) {
+            if (intento) await new Promise(function (r) { setTimeout(r, intento * 700); });
+            res = await cliente.rpc('contabilidad_filas_miembro', { p_miembro: uid, p_tabla: k }).range(desde, desde + PAG - 1);
+            if (!res.error) break;
+          }
+          if (res.error) throw res.error;
+          var pag = res.data || [];
+          for (var i = 0; i < pag.length; i++) todas.push(pag[i]);
+          if (pag.length < PAG) break;
+        }
+        return todas;
+      })();
+      var cache = this._cache, pr = this._cache[k];
+      pr.catch(function () { if (cache[k] === pr) delete cache[k]; });
     }
     return this._cache[k];
   };
