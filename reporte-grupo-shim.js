@@ -22,6 +22,7 @@ const TABLAS_REPORTE_GRUPO = [
   'movimientos_financieros','movimientos_impuestos','caja','movimientos_inventario',
   'impuestos','capital_negocio','precios_escala',
 ];
+const TABLAS_DEVOLUCION_GRUPO = ['devoluciones_venta','devolucion_venta_detalles'];
 
 // ── REPORTE UNIFICADO (general.html?unificado=1) ─────────────────────
 // Junta varios grupos del mismo dueño (ej. ALL PLASTIC Comercial + Mayorista).
@@ -117,12 +118,12 @@ class GrupoQueryBuilder {
 
   async _traer() {
     if (!this._cache[this._tabla]) {
-      this._cache[this._tabla] = N360_REPORTE_GENERAL
-        ? _leerTablaUnificada(this._real, this._tabla, N360_UNIFICADO)
-        : this._real.rpc('obtener_datos_grupo', { p_tabla: this._tabla })
-            .then(({ data, error }) => { if (error) throw error; return data || []; });
+      // Siempre por páginas de 1000 (antes las demás páginas usaban obtener_datos_grupo, que el
+      // servidor corta en 1000 filas: Consulta de inventario veía solo parte de las ventas).
+      // Mismas cuentas: obtener_datos_grupo_pag sin unificado = la sucursal central y sus sucursales.
+      this._cache[this._tabla] = _leerTablaUnificada(this._real, this._tabla, N360_REPORTE_GENERAL && N360_UNIFICADO);
       // Si falla, se borra del caché para que el siguiente intento vuelva a leer (no queda un error pegado).
-      if (N360_REPORTE_GENERAL) { const t = this._tabla, c = this._cache, pr = c[t]; pr.catch(() => { if (c[t] === pr) delete c[t]; }); }
+      { const t = this._tabla, c = this._cache, pr = c[t]; pr.catch(() => { if (c[t] === pr) delete c[t]; }); }
     }
     return this._cache[this._tabla];
   }
@@ -164,7 +165,9 @@ function crearClienteGrupo(clienteReal) {
   const cache = {};
   return {
     from(tabla) {
-      if (TABLAS_REPORTE_GRUPO.includes(tabla)) {
+      // Devoluciones: solo en el Reporte General/Unificado (su lector paginado las permite);
+      // en las demás páginas siguen leyéndose con el cliente normal, como siempre.
+      if (TABLAS_REPORTE_GRUPO.includes(tabla) || (N360_REPORTE_GENERAL && TABLAS_DEVOLUCION_GRUPO.includes(tabla))) {
         return new GrupoQueryBuilder(cache, clienteReal, tabla);
       }
       // Cualquier otra tabla (usuarios, configuracion_empresa, etc.)

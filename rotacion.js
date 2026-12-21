@@ -148,11 +148,18 @@ async function cargarRotacion() {
     // Ventas del rango, agrupadas por producto.
     const { data: detalles, error } = await N360Leer.todo(() => sb.from('venta_detalles')
       .select('producto_id, producto_nombre, cantidad, subtotal, ventas!inner(fecha, auth_user_id)')
-      .eq('ventas.auth_user_id', STATE.userId).gte('ventas.fecha', desdeISO), 'ventas');
+      .eq('ventas.auth_user_id', STATE.userId).eq('ventas.estado', 'completada').gte('ventas.fecha', desdeISO), 'ventas');   // las ventas ANULADAS no cuentan
     if (error) throw error;
 
+    // Lo devuelto en el rango resta unidades e ingresos (rotación NETA).
+    let lineasDev = [];
+    if (window.N360DevolucionesVenta && N360DevolucionesVenta.lineasNegativas) {
+      const devs = await N360DevolucionesVenta.filasNegativas(sb, STATE.userId, desdeISO, null);
+      lineasDev = devs.length ? await N360DevolucionesVenta.lineasNegativas(sb, STATE.userId, devs) : [];
+    }
+
     const porProducto = {};
-    (detalles || []).forEach(d => {
+    (detalles || []).concat(lineasDev).forEach(d => {
       if (!d.producto_id) return;
       if (!porProducto[d.producto_id]) porProducto[d.producto_id] = { id: d.producto_id, nombre: d.producto_nombre, unidades: 0, ingresos: 0 };
       porProducto[d.producto_id].unidades += Number(d.cantidad || 0);
@@ -194,7 +201,7 @@ async function cargarRotacion() {
     const corte1 = Math.ceil(conVentas.length / 3);
     const corte2 = Math.ceil((conVentas.length * 2) / 3);
     conVentas.forEach((x, i) => { x.rotacion = i < corte1 ? 'alta' : (i < corte2 ? 'media' : 'baja'); });
-    lista.filter(x => x.unidades === 0).forEach(x => { x.rotacion = 'sin_movimiento'; });
+    lista.filter(x => x.unidades <= 0).forEach(x => { x.rotacion = 'sin_movimiento'; });   // <= 0: lo devuelto puede dejarlo en negativo
 
     STATE.rotacion = lista.sort((a, b) => b.unidades - a.unidades);
     STATE.rotacionFiltrada = STATE.rotacion;

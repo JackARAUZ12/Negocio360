@@ -760,7 +760,17 @@ function diaSiguienteISO(iso) {
   return ymd(d);
 }
 
-async function fetchVentas() {
+// Lectura de ventas en curso: las líneas (fetchVentasDetalles) dependen de R.cache.ventas,
+// y varias pestañas leen ambas EN PARALELO. Antes, al cambiar el período estando en Ventas,
+// las líneas se leían con el caché vacío y "Top productos"/"Unidades" salían en blanco.
+let _ventasEnCurso = null;
+function fetchVentas() {
+  const p = _fetchVentasReal();
+  _ventasEnCurso = p;
+  p.then(() => { if (_ventasEnCurso === p) _ventasEnCurso = null; }, () => { if (_ventasEnCurso === p) _ventasEnCurso = null; });
+  return p;
+}
+async function _fetchVentasReal() {
   const { from, to } = getDateRange();
   const data = await leerTodo(() => sb.from('ventas')
     .select('id,numero_venta,fecha,cliente_id,cliente_nombre,total,ganancia,costo_total,subtotal,descuento,impuesto,metodo_pago_nombre,estado')
@@ -771,17 +781,26 @@ async function fetchVentas() {
   // Devoluciones (DEV-…) del período: van como filas en negativo, así todos los totales quedan NETOS.
   const devs = window.N360DevolucionesVenta ? await N360DevolucionesVenta.filasNegativas(sb, R.userId, from, to) : [];
   R.cache.ventas = (data || []).concat(devs).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+  // Cuánto se devolvió de cada venta (aunque sea en otro mes), para mostrarlo junto a la venta.
+  R.cache.devPorVenta = (window.N360DevolucionesVenta && N360DevolucionesVenta.mapaPorVenta) ? await N360DevolucionesVenta.mapaPorVenta(sb, R.userId) : {};
   return R.cache.ventas;
 }
 
 async function fetchVentasDetalles() {
+  if (_ventasEnCurso) { try { await _ventasEnCurso; } catch (_) {} }
+  else if (!R.cache.ventas.length) await fetchVentas();
   if (!R.cache.ventas.length) return [];
   const ventaIds = R.cache.ventas.filter(v => !v.es_devolucion).map(v => v.id);
-  if (!ventaIds.length) return [];
-  return await leerPorIds(ventaIds, ch => sb.from('venta_detalles')
+  const lineas = ventaIds.length ? await leerPorIds(ventaIds, ch => sb.from('venta_detalles')
     .select('venta_id,producto_id,combo_id,promocion_id,producto_nombre,tipo_item,cantidad,precio,costo,subtotal,ganancia,es_regalia')
     .eq('auth_user_id', R.userId)
-    .in('venta_id', ch).order('id'), 'detalle de ventas');
+    .in('venta_id', ch).order('id'), 'detalle de ventas') : [];
+  // Lo devuelto en el período entra como líneas en negativo: productos,
+  // unidades, categorías y rankings quedan NETOS (igual que los totales).
+  const devs = R.cache.ventas.filter(v => v.es_devolucion);
+  const neg = (devs.length && window.N360DevolucionesVenta && N360DevolucionesVenta.lineasNegativas)
+    ? await N360DevolucionesVenta.lineasNegativas(sb, R.userId, devs) : [];
+  return (lineas || []).concat(neg);
 }
 
 /* FIX IVA: "total" NO debe usarse tal cual — incluye el IVA cobrado al
@@ -1798,7 +1817,7 @@ async function loadInventario() {
     const stockBajo= activos.filter(esStockBajo);
 
     // Productos sin movimiento (sin ventas en este período)
-    const prodsConVentas = new Set((detalles||[]).map(d=>d.producto_id));
+    const prodsConVentas = new Set((detalles||[]).filter(d=>!d.es_devolucion).map(d=>d.producto_id));
     const sinMovimiento  = activos.filter(p=>!prodsConVentas.has(p.id));
 
     setEl('inv-valor',   fmt(valorInv));
@@ -3177,7 +3196,7 @@ function filasVentaExport(cols, detMap) {
     }
     const sumLin = lineas.reduce((s,d) => s + Number(d.subtotal||0), 0);
     lineas.forEach((d, i) => {
-      const parte = sumLin > 0 ? Number(d.subtotal||0) / sumLin : 1 / lineas.length;
+      const parte = sumLin !== 0 ? Number(d.subtotal||0) / sumLin : 1 / lineas.length;
       const sub = total * parte;
       const p = prods[d.producto_id];
       const esServ = d.tipo_item === 'servicio';
@@ -4381,6 +4400,7 @@ async function exportarExcel(tipo, clienteId, clienteNombre) {
 function ctxDetalle() {
   return {
     ventas: R.cache.ventas || [], detalles: R.cache.ventasDetalles || [], clientes: R.cache.clientes || [],
+    devPorVenta: R.cache.devPorVenta || {},
     negocio: () => '', conNegocio: false, parse: parseFechaSegura,
     ventasYaPorLinea: true,   // la hoja Ventas de esta página ya trae una fila por producto
     append: appendSheetXLSX, moneda: n => convertirParaMostrar(Number(n || 0), R.moneda), sym: sym(),

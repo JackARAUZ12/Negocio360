@@ -1318,15 +1318,26 @@ function setPerfilField(id, val) {
 async function cargarStatsCliente(clienteId) {
   try {
     // Calcular SIEMPRE desde ventas reales (datos frescos, sin depender del campo cacheado)
-    const { data: ventas } = await sb.from('ventas')
+    // Todas sus ventas (sin el tope de 1000 filas) y SIN las anuladas
+    const { data: ventas, error: eVentas } = await N360Leer.todo(() => sb.from('ventas')
       .select('id,total,fecha,estado')
       .eq('cliente_id', clienteId)
       .eq('auth_user_id', CS.userId)
       .eq('estado', 'completada')
-      .order('fecha', { ascending: false });
+      .order('fecha', { ascending: false }), 'ventas del cliente');
+    if (eVentas) throw eVentas;   // si la lectura falla no se muestra ni se guarda un total en 0
 
     const arrV       = ventas || [];
-    const totalGast  = arrV.reduce((s,v) => s + Number(v.total), 0);
+    // Lo que el cliente devolvió de esas ventas se resta (total NETO, igual que Reportes)
+    let devuelto = 0;
+    const idsV = arrV.map(v => v.id);
+    for (let i = 0; i < idsV.length; i += 150) {
+      const { data: dv, error: eDv } = await sb.from('devoluciones_venta').select('total')
+        .eq('auth_user_id', CS.userId).in('venta_id', idsV.slice(i, i + 150));
+      if (eDv) throw eDv;   // sin datos completos no se reescribe nada
+      (dv || []).forEach(d => { devuelto += Number(d.total || 0); });
+    }
+    const totalGast  = Math.round((arrV.reduce((s,v) => s + Number(v.total), 0) - devuelto) * 100) / 100;
     const numComp    = arrV.length;
     const ticket     = numComp > 0 ? totalGast / numComp : 0;
     const ultimaComp = arrV.length ? arrV[0].fecha : null;

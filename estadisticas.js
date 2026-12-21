@@ -324,6 +324,11 @@ async function cargarTodo() {
   // Ganancia de los préstamos: solo la parte de INTERÉS de lo cobrado en el período.
   const interesesCobrados = window.N360InteresesCobrados ? await N360InteresesCobrados.total(sb, uid, from, to) : 0;
 
+  // Lo devuelto entra como líneas en negativo: rankings por producto/categoría NETOS.
+  const lineasDev = (devAct.length && window.N360DevolucionesVenta && N360DevolucionesVenta.lineasNegativas)
+    ? await N360DevolucionesVenta.lineasNegativas(sb, uid, devAct) : [];
+  ventaDetalles = ventaDetalles.concat(lineasDev);
+
   EST.data = {
     ventas: (ventas.data || []).concat(devAct),
     ventasAnt: (ventasAnt.data || []).concat(devAnt),
@@ -1289,12 +1294,18 @@ function renderRecomendacionesPrediccion() {
 // anterior, producto por producto, para detectar cuáles van subiendo o
 // bajando (útil para decidir qué reabastecer o qué promocionar).
 async function obtenerCantidadesPorProducto(uid, from, to) {
-  const { data: ventas } = await N360Leer.todo(() => sb.from('ventas').select('id').eq('auth_user_id', uid).eq('estado', 'completada').gte('fecha', from).lte('fecha', to), 'ventas');
+  const { data: ventas } = await N360Leer.todo(() => sb.from('ventas').select('id').eq('auth_user_id', uid).eq('estado', 'completada').gte('fecha', from).lte('fecha', to + 'T23:59:59'), 'ventas');
   const ids = (ventas || []).map(v => v.id);
   if (!ids.length) return {};
   const { data: detalles } = await N360Leer.porIds(ids, ch => sb.from('venta_detalles').select('producto_nombre,cantidad').eq('auth_user_id', uid).in('venta_id', ch), 'detalle de ventas');
   const map = {};
   (detalles || []).forEach(d => { map[d.producto_nombre] = (map[d.producto_nombre] || 0) + Number(d.cantidad || 0); });
+  // Unidades devueltas en ese mes restan (cantidades netas)
+  if (window.N360DevolucionesVenta && N360DevolucionesVenta.lineasNegativas) {
+    const devs = await N360DevolucionesVenta.filasNegativas(sb, uid, from, to);
+    const neg = devs.length ? await N360DevolucionesVenta.lineasNegativas(sb, uid, devs) : [];
+    neg.forEach(d => { map[d.producto_nombre] = (map[d.producto_nombre] || 0) + Number(d.cantidad || 0); });
+  }
   return map;
 }
 

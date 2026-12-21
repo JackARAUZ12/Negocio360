@@ -58,7 +58,7 @@
     },
 
     vista: function (d, op, E) {
-      var f = filtrar(d, op, false), t = totales(f, E);
+      var f = filtrar(d, op, false), t = totales(f, E, op);
       return '<b>' + t.n + '</b> venta' + (t.n === 1 ? '' : 's') + (t.nDev ? ' · ' + t.nDev + ' devolución(es)' : '') + '<br>' +
         'Ventas netas (sin IVA): <b>' + E.dinero(t.neto) + '</b> · Total con IVA: <b>' + E.dinero(t.total) + '</b><br>' +
         'Ganancia: <b>' + E.dinero(t.ganancia) + '</b>';
@@ -78,6 +78,12 @@
     armar: async function (d, op, E, ctx) {
       var f = filtrar(d, op, false);
       if (!f.length) return { vacio: true, mensajeVacio: 'No hay ventas que cumplan esos filtros.' };
+      // Cuánto se devolvió de cada venta (aunque la devolución sea de otro mes): se muestra
+      // junto a la venta para que no parezca "la venta completa".
+      var devPorVenta = {};
+      if (window.N360DevolucionesVenta && N360DevolucionesVenta.mapaPorVenta) {
+        devPorVenta = await N360DevolucionesVenta.mapaPorVenta(ctx.sb, ctx.userId);
+      }
       var filas = f.map(function (v) {
         var esDev = !!v.es_devolucion, cred = !esDev && esCredito(v);
         var total = E.r2(E.cv(v.total)), imp = E.r2(E.cv(v.impuesto || 0));
@@ -90,17 +96,25 @@
           contado: (!esDev && !cred) || esDev && !esCredito(v._venta || v) ? E.r2(total - imp) : 0,
           credito: cred || (esDev && esCredito(v)) ? E.r2(total - imp) : 0,
           esDev: esDev,
+          devuelto: (!esDev && devPorVenta[v.id]) ? E.r2(E.cv(devPorVenta[v.id].total)) : '',
+          devNums: (!esDev && devPorVenta[v.id]) ? devPorVenta[v.id].numeros.join(', ') : '',
         };
       });
       // contado/crédito: se recalcula claro (devolución hereda la forma de pago de su venta)
       filas.forEach(function (r, i) {
         var v = f[i], cred = esCredito(v);
         r.contado = cred ? 0 : r.neto; r.credito = cred ? r.neto : 0;
+        // Con "todas", una venta ANULADA se lista pero NO suma (no es venta real)
+        if (op.estado === 'todas' && v.estado === 'anulada') {
+          r.estado = 'anulada (' + E.dinero(r.total) + ', no suma)';
+          ['subtotal', 'descuento', 'impuesto', 'total', 'neto', 'costo', 'ganancia', 'contado', 'credito'].forEach(function (k) { r[k] = 0; });
+          r.anulada = true;
+        }
       });
       filas.sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : (a.numero < b.numero ? 1 : -1); });
 
       var sum = function (arr, k) { return E.r2(arr.reduce(function (s, r) { return s + E.num(r[k]); }, 0)); };
-      var nVentas = filas.filter(function (r) { return !r.esDev; }).length, nDev = filas.length - nVentas;
+      var nVentas = filas.filter(function (r) { return !r.esDev && !r.anulada; }).length, nDev = filas.filter(function (r) { return r.esDev; }).length;
       var T = { neto: sum(filas, 'neto'), imp: sum(filas, 'impuesto'), total: sum(filas, 'total'), gan: sum(filas, 'ganancia'), costo: sum(filas, 'costo'), contado: sum(filas, 'contado'), credito: sum(filas, 'credito'), desc: sum(filas, 'descuento') };
       var devNeto = E.r2(filas.filter(function (r) { return r.esDev; }).reduce(function (s, r) { return s + r.neto; }, 0));
       var ticket = nVentas ? E.r2(T.neto / nVentas) : 0;
@@ -121,7 +135,7 @@
       // ---- tablas de resumen
       function agrupa(clave, nombreCol) {
         var m = {};
-        filas.forEach(function (r) { var k = r[clave] || '—'; var o = m[k] || (m[k] = { g: k, n: 0, neto: 0, impuesto: 0, total: 0, ganancia: 0, contado: 0, credito: 0 }); if (!r.esDev) o.n++; ['neto', 'impuesto', 'total', 'ganancia', 'contado', 'credito'].forEach(function (c) { o[c] = E.r2(o[c] + r[c]); }); });
+        filas.forEach(function (r) { var k = r[clave] || '—'; var o = m[k] || (m[k] = { g: k, n: 0, neto: 0, impuesto: 0, total: 0, ganancia: 0, contado: 0, credito: 0 }); if (!r.esDev && !r.anulada) o.n++; ['neto', 'impuesto', 'total', 'ganancia', 'contado', 'credito'].forEach(function (c) { o[c] = E.r2(o[c] + r[c]); }); });
         return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.neto - a.neto; });
       }
       var colsRes = function (tit, ancho) {
@@ -138,7 +152,7 @@
       var mc = {};
       filas.forEach(function (r) {
         var o = mc[r.ckey] || (mc[r.ckey] = { cliente: r.cliente, n: 0, neto: 0, impuesto: 0, total: 0, contado: 0, credito: 0, ganancia: 0, ultima: '' });
-        if (!r.esDev) { o.n++; if (r.fecha > o.ultima) o.ultima = r.fecha; }
+        if (!r.esDev && !r.anulada) { o.n++; if (r.fecha > o.ultima) o.ultima = r.fecha; }
         ['neto', 'impuesto', 'total', 'contado', 'credito', 'ganancia'].forEach(function (c) { o[c] = E.r2(o[c] + r[c]); });
       });
       var porCliente = Object.keys(mc).map(function (k) { return mc[k]; }).sort(function (a, b) { return b.neto - a.neto; });
@@ -156,7 +170,8 @@
         columnas: [{ k: 'cliente', t: 'Cliente', w: 28 }, { k: 'fecha', t: 'Fecha', w: 12, fecha: true }, { k: 'numero', t: 'No. venta', w: 18 }, { k: 'tipo', t: 'Tipo', w: 11 }, { k: 'estado', t: 'Estado', w: 12 },
           { k: 'vendedor', t: 'Vendedor', w: 18 }, { k: 'metodo', t: 'Método de pago', w: 20 },
           { k: 'subtotal', t: 'Subtotal', w: 14, num: true, din: true }, { k: 'descuento', t: 'Descuento', w: 13, num: true, din: true }, { k: 'impuesto', t: 'IVA', w: 13, num: true, din: true },
-          { k: 'total', t: 'Total', w: 15, num: true, din: true, rojo: 'esDev' }, { k: 'neto', t: 'Venta neta', w: 15, num: true, din: true, rojo: 'esDev' }, { k: 'ganancia', t: 'Ganancia', w: 15, num: true, din: true }],
+          { k: 'total', t: 'Total', w: 15, num: true, din: true, rojo: 'esDev' }, { k: 'neto', t: 'Venta neta', w: 15, num: true, din: true, rojo: 'esDev' }, { k: 'ganancia', t: 'Ganancia', w: 15, num: true, din: true },
+          { k: 'devuelto', t: 'Devuelto de esta venta', w: 16, num: true, din: true }, { k: 'devNums', t: 'N° devolución', w: 16 }],
       };
 
       var hojas = [
@@ -166,16 +181,22 @@
 
       // ---- productos vendidos
       var notas = [
-        'Venta neta = Total − IVA, igual que la pantalla de Ventas. Las devoluciones aparecen en negativo y ya están restadas.',
+        'Venta neta = Total − IVA, igual que la pantalla de Ventas. Las devoluciones aparecen en negativo y ya están restadas (también en productos y cantidades). "Devuelto de esta venta" es informativo: lo devuelto ya se restó en su propia fila DEV.',
+        'Con el filtro "todas", las ventas anuladas se listan pero no suman.',
         'Cada importe se convierte a la moneda de visualización y se redondea a 2 decimales antes de sumar; la diferencia con la pantalla puede ser de centavos.',
       ];
       // Líneas vendidas: se leen siempre (también sirven para "Por tipo").
-      var ids = filas.filter(function (r) { return !r.esDev; }).map(function (r) { return r.id; });
+      var ids = filas.filter(function (r) { return !r.esDev && !r.anulada; }).map(function (r) { return r.id; });   // con "todas", lo anulado no cuenta en productos
       var idsOk = {}; filas.forEach(function (r) { idsOk[r.id] = r; });
       var dets = ids.length ? await E.leerPorIds(ids, function (parte) {
         return ctx.sb.from('venta_detalles').select('id,venta_id,producto_id,combo_id,promocion_id,tipo_item,producto_nombre,producto_sku,cabys,cantidad,precio,costo,descuento,subtotal,ganancia,es_regalia,presentacion_nombre')
           .eq('auth_user_id', ctx.userId).in('venta_id', parte);
       }, 'productos vendidos') : [];
+      // Lo devuelto en el período: líneas en negativo (productos y cantidades NETOS)
+      var filasDev = f.filter(function (v) { return v.es_devolucion; });
+      if (filasDev.length && window.N360DevolucionesVenta && N360DevolucionesVenta.lineasNegativas) {
+        dets = dets.concat(await N360DevolucionesVenta.lineasNegativas(ctx.sb, ctx.userId, filasDev));
+      }
 
       // ---- 13-nov-2026: ventas POR TIPO (productos / servicios / combos / promociones).
       // Cuadra exacto con los totales del reporte: lo que no se puede asignar a un
@@ -270,9 +291,10 @@
       return true;
     });
   }
-  function totales(f, E) {
+  function totales(f, E, op) {
     var t = { n: 0, nDev: 0, neto: 0, total: 0, ganancia: 0 };
     f.forEach(function (v) {
+      if (op && op.estado === 'todas' && v.estado === 'anulada' && !v.es_devolucion) return;   // en "todas", lo anulado no suma
       if (v.es_devolucion) t.nDev++; else t.n++;
       var total = E.r2(E.cv(v.total)), imp = E.r2(E.cv(v.impuesto || 0));
       t.total = E.r2(t.total + total); t.neto = E.r2(t.neto + total - imp); t.ganancia = E.r2(t.ganancia + E.r2(E.cv(v.ganancia || 0)));

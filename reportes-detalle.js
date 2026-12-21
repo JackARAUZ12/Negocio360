@@ -70,7 +70,15 @@
       // La devolución dice de qué negocio es por su venta original
       const neg = negocio(v) || (v.es_devolucion && porId[v.venta_original_id] ? negocio(porId[v.venta_original_id]) : '') || '';
       let lineas;
-      if (v.es_devolucion) {
+      if (v.es_devolucion && (det[v.id] || []).length) {
+        // Lo que se devolvió, producto por producto (en negativo)
+        lineas = det[v.id].map(d => ({
+          producto: (d.producto_nombre || '(sin nombre)') + ' — DEVOLUCIÓN' + (v.motivo ? ': ' + v.motivo : ''), tipo: 'Devolución',
+          cantidad: r3(d.cantidad), precio: r2(d.precio), subtotal: r2(d.subtotal),
+          esProducto: String(d.tipo_item || 'producto').toLowerCase() !== 'servicio',
+          base: d.producto_nombre || '(sin nombre)', tipoBase: tipoTxt(d.tipo_item),
+        }));
+      } else if (v.es_devolucion) {
         lineas = [{ producto: 'DEVOLUCIÓN' + (v.motivo ? ' — ' + v.motivo : ''), tipo: 'Devolución', cantidad: null, precio: null, subtotal: r2(v.total) }];
       } else {
         lineas = (det[v.id] || []).map(d => ({
@@ -87,6 +95,7 @@
         numero: v.numero_venta || '', metodo: v.metodo_pago_nombre || '—', total: r2(v.total),
         neto: r2(Number(v.total || 0) - Number(v.impuesto || 0)), costo: r2(v.costo_total),
         esDev: !!v.es_devolucion, lineas, unidades,
+        devuelto: (!v.es_devolucion && ctx.devPorVenta && ctx.devPorVenta[v.id]) || null,   // lo devuelto de esta venta (cualquier fecha)
       };
     }).sort((a, b) => a.cliente.localeCompare(b.cliente, 'es') || a.dia.localeCompare(b.dia) || String(a.numero).localeCompare(String(b.numero)));
   }
@@ -124,12 +133,13 @@
 
     // 1) Detalle por cliente: una fila por producto vendido
     if (tipo === 'clientes' || tipo === 'general' || (tipo === 'ventas' && !ctx.ventasYaPorLinea)) {
-      const headers = H(['Cliente', 'Teléfono', 'Fecha', 'Año', 'Mes', 'N° venta', 'Forma de pago', 'Producto / servicio', 'Tipo', 'Cantidad', 'Precio unit.' + s, 'Subtotal línea' + s, 'Total venta' + s + ' (en su 1ra línea)']);
-      const formatos = F([null, null, N.FECHA, '0', null, null, null, null, null, N.CANT, N.MONEDA, N.MONEDA, N.MONEDA]);
+      const headers = H(['Cliente', 'Teléfono', 'Fecha', 'Año', 'Mes', 'N° venta', 'Forma de pago', 'Producto / servicio', 'Tipo', 'Cantidad', 'Precio unit.' + s, 'Subtotal línea' + s, 'Total venta' + s + ' (en su 1ra línea)', 'Devuelto de esta venta' + s, 'N° devolución']);
+      const formatos = F([null, null, N.FECHA, '0', null, null, null, null, null, N.CANT, N.MONEDA, N.MONEDA, N.MONEDA, N.MONEDA, null]);
       const rows = [];
       ventas.forEach(x => x.lineas.forEach((l, i) => rows.push(R0(x, [
         x.cliente, x.telefono, serial(x.dia) ?? '', x.anio ?? '', x.mes ? textoMes(x.mes) : '', x.numero, x.metodo,
         l.producto, l.tipo, l.cantidad ?? '', m(l.precio), m(l.subtotal), i === 0 ? m(x.total) : '',
+        i === 0 && x.devuelto ? m(x.devuelto.total) : '', i === 0 && x.devuelto ? x.devuelto.numeros.join(', ') : '',
       ]))));
       ctx.append(wb, tipo === 'ventas' ? 'Detalle de ventas' : 'Detalle por cliente', headers,
         rows.length ? rows : vacio(headers, 'Sin ventas en este período'), formatos,
@@ -166,18 +176,22 @@
     // 4) Productos por mes
     if (tipo === 'clientes' || tipo === 'general' || tipo === 'ventas') {
       const g = {};
-      ventas.forEach(x => { if (x.esDev) return; x.lineas.forEach(l => {
+      // Neto de devoluciones: lo devuelto en el mes resta cantidad y monto del producto.
+      ventas.forEach(x => { x.lineas.forEach(l => {
         if (l.cantidad === null) return;
-        const k = (x.negocio || '') + '|' + l.producto.toLowerCase() + '|' + l.tipo + '|' + (x.dia || '').slice(0, 7);
-        const p = g[k] || (g[k] = { negocio: x.negocio, producto: l.producto, tipo: l.tipo, anio: x.anio, mes: x.mes, cantidad: 0, total: 0, ventas: new Set(), clientes: new Set() });
-        p.cantidad = r3(p.cantidad + (l.cantidad || 0)); p.total = r2(p.total + (l.subtotal || 0)); p.ventas.add(x.v.id); p.clientes.add(x.clave);
+        if (x.esDev && !l.base) return;
+        const nom = x.esDev ? l.base : l.producto, tip = x.esDev ? l.tipoBase : l.tipo;
+        const k = (x.negocio || '') + '|' + nom.toLowerCase() + '|' + tip + '|' + (x.dia || '').slice(0, 7);
+        const p = g[k] || (g[k] = { negocio: x.negocio, producto: nom, tipo: tip, anio: x.anio, mes: x.mes, cantidad: 0, devuelto: 0, total: 0, ventas: new Set(), clientes: new Set() });
+        p.cantidad = r3(p.cantidad + (l.cantidad || 0)); p.total = r2(p.total + (l.subtotal || 0));
+        if (x.esDev) p.devuelto = r3(p.devuelto - (l.cantidad || 0)); else { p.ventas.add(x.v.id); p.clientes.add(x.clave); }
       }); });
       const lista = Object.values(g).sort((a, b) => a.producto.localeCompare(b.producto, 'es') || (a.anio - b.anio) || (a.mes - b.mes));
-      const headers = H(['Producto / servicio', 'Tipo', 'Año', 'Mes', 'Cantidad', 'Total vendido' + s, 'N° ventas', 'N° clientes']);
-      const formatos = F([null, null, '0', null, N.CANT, N.MONEDA, N.ENTERO, N.ENTERO]);
-      const rows = lista.map(p => R0(p, [p.producto, p.tipo, p.anio ?? '', p.mes ? textoMes(p.mes) : '', p.cantidad, m(p.total), p.ventas.size, p.clientes.size]));
+      const headers = H(['Producto / servicio', 'Tipo', 'Año', 'Mes', 'Cantidad neta', 'Cant. devuelta', 'Total vendido neto' + s, 'N° ventas', 'N° clientes']);
+      const formatos = F([null, null, '0', null, N.CANT, N.CANT, N.MONEDA, N.ENTERO, N.ENTERO]);
+      const rows = lista.map(p => R0(p, [p.producto, p.tipo, p.anio ?? '', p.mes ? textoMes(p.mes) : '', p.cantidad, p.devuelto || '', m(p.total), p.ventas.size, p.clientes.size]));
       ctx.append(wb, 'Productos por mes', headers, rows.length ? rows : vacio(headers, 'Sin productos vendidos en este período'), formatos,
-        rows.length ? sumas(headers, [off + 4, off + 5]) : null);
+        rows.length ? sumas(headers, [off + 4, off + 5, off + 6]) : null);
     }
 
     // 5) Ventas por mes (neto de devoluciones; mismo cálculo que el resumen de Ventas)
@@ -306,6 +320,7 @@
 #cxc-panel .cxc-venta{border:1px solid var(--border,#e5e7eb);border-radius:8px;margin:6px 0;overflow:hidden;background:var(--bg-card,#fff)}
 #cxc-panel .cxc-vcab{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between;padding:7px 10px;font-size:12.5px;background:var(--bg-soft,rgba(0,0,0,.03))}
 #cxc-panel .cxc-vcab.dev{color:var(--danger,#dc2626)}
+#cxc-panel .cxc-devuelto{padding:4px 10px;font-size:12px;color:var(--danger,#dc2626);background:var(--danger-soft,rgba(220,38,38,.07))}
 #cxc-panel .cxc-lin{display:grid;grid-template-columns:1fr auto auto auto;gap:4px 12px;padding:5px 10px;font-size:12.5px;border-top:1px solid var(--border,#eef0f3)}
 #cxc-panel .cxc-lin span:not(:first-child){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #cxc-panel .cxc-mas{display:block;margin:10px auto 14px;height:34px;padding:0 16px;border-radius:8px;border:1px solid var(--border,#d5dae3);background:var(--bg-card,#fff);color:var(--text,#1f2937);cursor:pointer}
@@ -399,6 +414,7 @@
       const det = c.ventas.slice().sort((a, b) => b.dia.localeCompare(a.dia)).map(x => `
         <div class="cxc-venta">
           <div class="cxc-vcab${x.esDev ? ' dev' : ''}"><span><strong>${esc(x.numero || '—')}</strong> · ${ff(x.dia)}</span><span>${esc(x.metodo)}</span><span><strong>${fmt(x.total)}</strong></span></div>
+          ${x.devuelto ? `<div class="cxc-devuelto">↩️ Devuelto ${fmt(x.devuelto.total)} (${esc(x.devuelto.numeros.join(', '))}) · se resta en la fecha de la devolución</div>` : ''}
           ${x.lineas.map(l => `<div class="cxc-lin"><span>${esc(l.producto)}${l.tipo && l.tipo !== 'Producto' ? ` <small style="color:var(--text-muted)">(${esc(l.tipo)})</small>` : ''}</span>
             <span>${l.cantidad !== null ? '× ' + Number(l.cantidad).toLocaleString('es-NI', { maximumFractionDigits: 3 }) : ''}</span>
             <span class="cxc-pu">${l.precio !== null ? fmt(l.precio) : ''}</span>
