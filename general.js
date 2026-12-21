@@ -2246,6 +2246,8 @@ async function exportar(tipo, formato) {
 }
 
 async function ejecutarExportacion(tipo, formato, clienteId, clienteNombre) {
+  // Texto al pie: se puede cambiar aquí mismo y queda guardado como predeterminado
+  if (formato !== 'xlsx' && R.empresaConfig && (window.N360PiePDF ? await N360PiePDF.confirmar({ sb: sbReal, userId: R.userId, cfg: R.empresaConfig, nombre: R.empresaConfig.nombre_comercial || R.empresaConfig.nombre_negocio }) : '') === null) return;
   const ext = formato === 'xlsx' ? 'xlsx' : 'pdf';
   const nomArchivo = ext === 'xlsx' ? 'Excel' : 'PDF';
   BarraCarga.abrir(`Preparando tu ${nomArchivo}…`);

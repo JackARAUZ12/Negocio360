@@ -338,7 +338,7 @@
     var tx = M;
     try {
       var logo = await cargarLogo(ctx);
-      var piePdf = await cargarPiePdf(ctx);
+      var piePdf = ctx._piePdf || await cargarPiePdf(ctx); ctx._piePdf = '';
       if (logo) {
         var esc2 = Math.min(30 / logo.w, 18 / logo.h, 1) || 1, lw = logo.w * esc2, lh = logo.h * esc2;
         doc.addImage(logo.dataUrl, logo.formato, M, (28 - lh) / 2, lw, lh); tx = M + lw + 5;
@@ -602,6 +602,12 @@
   async function exportar(formato) {
     var m = document.getElementById('n360-exp-modulo');
     if (!ST || ST.cargando || !ST.datos) { mostrarError(m, 'Espera a que termine de cargar.'); return; }
+    if (formato !== 'excel' && window.N360PiePDF) {
+      var cfgPie = { pie_pdf: await cargarPiePdf(ST.ctx) };
+      var pieElegido = await N360PiePDF.confirmar({ sb: ST.ctx.sb, userId: ST.ctx.userId, cfg: cfgPie, nombre: ST.E.nombreNegocio() });
+      if (pieElegido === null) return;
+      ST.ctx._piePdf = String(pieElegido || '').trim();
+    }
     var bE = m.querySelector('#nx-excel'), bP = m.querySelector('#nx-pdf');
     var original = [bE.textContent, bP.textContent];
     try {

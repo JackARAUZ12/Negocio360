@@ -2521,6 +2521,7 @@ function montoConcepto(detalle, nombreConcepto) {
 async function exportarPlanilla(formato) {
   const ctx = STATE.planillaExportando;
   if (!ctx) return;
+  if (formato === 'pdf' && STATE.empresaConfig && (window.N360PiePDF ? await N360PiePDF.confirmar({ sb: sbClient, userId: STATE.userId, cfg: STATE.empresaConfig, nombre: STATE.empresaConfig.nombre_comercial || STATE.empresaConfig.nombre_negocio }) : '') === null) return;
   const { planilla, pagos } = ctx;
   const modoNicaragua = document.getElementById('ep-formato').value === 'NI';
   const bizName = STATE.empresaConfig?.nombre_comercial || STATE.currentUser?.nombre_negocio || 'Mi Negocio';

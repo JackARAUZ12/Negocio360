@@ -1237,6 +1237,7 @@ async function exportarInventarioExcel() {
 }
 
 async function exportarInventarioPDF() {
+  if (STATE.empresa && STATE.user && (window.N360PiePDF ? await N360PiePDF.confirmar({ sb: supabaseClient, userId: STATE.user.id, cfg: STATE.empresa, nombre: STATE.empresa.nombre_comercial || STATE.empresa.nombre_negocio }) : '') === null) return;
   try {
     if (!window.jspdf) throw new Error('jsPDF no está disponible');
     const filas = datosParaExportarInventario();

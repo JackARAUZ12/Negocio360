@@ -602,6 +602,9 @@
 
   async function exportar(formato) {
     var m = document.getElementById('n360-exp-cartera');
+    if (formato !== 'excel' && window.N360PiePDF && window.CS && window.CS.empresaConfig) {
+      if (await N360PiePDF.confirmar({ sb: sb(), userId: uid(), cfg: window.CS.empresaConfig, nombre: nombreNegocio() }) === null) return;
+    }
     var bE = m && m.querySelector('#exp-excel'), bP = m && m.querySelector('#exp-pdf');
     var original = [bE && bE.textContent, bP && bP.textContent];
     try {

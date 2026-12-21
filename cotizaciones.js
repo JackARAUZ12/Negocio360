@@ -1407,6 +1407,8 @@ async function cargarLogoParaPDF() {
 }
 
 async function generarPDFProforma(p, items, cliente) {
+  // Texto al pie: se puede cambiar aquí y queda guardado (si cancela, sale con el guardado)
+  if (STATE.empresaConfig) await (window.N360PiePDF ? await N360PiePDF.confirmar({ sb: sbClient, userId: STATE.userId, cfg: STATE.empresaConfig, nombre: STATE.empresaConfig.nombre_comercial || STATE.empresaConfig.nombre_negocio }) : '');
   if (!window.jspdf) throw new Error('jsPDF no está disponible');
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });

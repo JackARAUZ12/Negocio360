@@ -2891,6 +2891,8 @@ async function exportar(tipo, formato) {
 
 async function ejecutarExportacion(tipo, formato, clienteId, clienteNombre) {
   const ext = formato === 'xlsx' ? 'xlsx' : 'pdf';
+  // Texto al pie: se puede cambiar aquí mismo y queda guardado como predeterminado
+  if (ext === 'pdf' && R.empresaConfig && (window.N360PiePDF ? await N360PiePDF.confirmar({ sb: sb, userId: R.userId, cfg: R.empresaConfig, nombre: R.empresaConfig.nombre_comercial || R.empresaConfig.nombre_negocio }) : '') === null) return;
   showToast(`Generando ${tipo}.${ext}…`, 'info');
   try {
     R.fallaLectura = false;
