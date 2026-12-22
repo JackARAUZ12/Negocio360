@@ -21,23 +21,35 @@
   const egrChica = m => m.tipo_movimiento === 'TRANSFERENCIA' ? m.origen_caja === 'chica'
     : (m.origen_caja === 'general' ? false : (m.origen_caja === 'chica' ? true : movEsEfectivo(m)));
 
+  // La base de datos entrega máximo 1000 filas por consulta: se lee por páginas
+  // para sumar TODOS los movimientos (antes, con más de 1000, el saldo salía menor).
+  async function leerTodo(armar) {
+    const out = [], PAG = 1000;
+    for (let desde = 0; ; desde += PAG) {
+      const { data, error } = await armar().order('id', { ascending: true }).range(desde, desde + PAG - 1);
+      if (error) throw error;
+      out.push(...(data || []));
+      if (!data || data.length < PAG) break;
+    }
+    return out;
+  }
+
   async function efectivoDisponible(sb, userId, origenCaja) {
     if (origenCaja === 'chica') {
       const { data: ses } = await sb.from('caja_chica_sesiones').select('monto_apertura')
         .eq('auth_user_id', userId).eq('fecha', hoyISO()).eq('estado', 'abierta').maybeSingle();
       if (ses) {
-        const { data: movs } = await sb.from('movimientos_financieros')
-          .select('tipo_flujo, monto, metodo_pago_nombre, origen_caja, tipo_movimiento')
-          .eq('auth_user_id', userId).eq('estado', 'completado').eq('fecha', hoyISO());
-        const l = movs || [];
+        const l = await leerTodo(() => sb.from('movimientos_financieros')
+          .select('id, tipo_flujo, monto, metodo_pago_nombre, origen_caja, tipo_movimiento')
+          .eq('auth_user_id', userId).eq('estado', 'completado').eq('fecha', hoyISO()));
         const s = a => a.reduce((t, m) => t + Number(m.monto || 0), 0);
         return r2(Number(ses.monto_apertura || 0) + s(l.filter(m => m.tipo_flujo === 'INGRESO' && ingChica(m))) - s(l.filter(m => m.tipo_flujo === 'EGRESO' && egrChica(m))));
       }
     }
     // Efectivo total del libro: movimientos que no pertenecen a ningún banco
-    const { data: movs } = await sb.from('movimientos_financieros').select('tipo_flujo, monto')
-      .eq('auth_user_id', userId).eq('estado', 'completado').is('banco_id', null);
-    return r2((movs || []).reduce((t, m) => t + (m.tipo_flujo === 'INGRESO' ? 1 : -1) * Number(m.monto || 0), 0));
+    const movs = await leerTodo(() => sb.from('movimientos_financieros').select('id, tipo_flujo, monto')
+      .eq('auth_user_id', userId).eq('estado', 'completado').is('banco_id', null));
+    return r2(movs.reduce((t, m) => t + (m.tipo_flujo === 'INGRESO' ? 1 : -1) * Number(m.monto || 0), 0));
   }
 
   async function bancosConSaldo(sb, userId) {
@@ -45,9 +57,9 @@
     const out = [];
     for (const b of (bancos || [])) {
       if ((b.moneda || 'NIO') !== 'NIO') continue; // solo córdobas: sin conversiones
-      const { data: movs } = await sb.from('movimientos_financieros').select('tipo_flujo, monto')
-        .eq('auth_user_id', userId).eq('banco_id', b.id).eq('estado', 'completado');
-      const saldo = r2(Number(b.saldo_inicial || 0) + (movs || []).reduce((t, m) => t + (m.tipo_flujo === 'INGRESO' ? 1 : -1) * Number(m.monto || 0), 0));
+      const movs = await leerTodo(() => sb.from('movimientos_financieros').select('id, tipo_flujo, monto')
+        .eq('auth_user_id', userId).eq('banco_id', b.id).eq('estado', 'completado'));
+      const saldo = r2(Number(b.saldo_inicial || 0) + movs.reduce((t, m) => t + (m.tipo_flujo === 'INGRESO' ? 1 : -1) * Number(m.monto || 0), 0));
       out.push({ id: b.id, nombre: b.nombre, saldo });
     }
     return out;
