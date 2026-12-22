@@ -19,6 +19,12 @@
     archivo: 'Cuentas_por_pagar',
     pdfOrientacion: 'landscape',
     ayuda: 'Lo que debes a tus proveedores, con vencimientos y antigüedad. Solo lee la información: no cambia nada.',
+    // Ver en pantalla: tocar un renglón de cuenta abre su detalle (por encima del reporte)
+    abrirFila: function (f) {
+      if (!f || !f.id || typeof verDetalleCxP !== 'function') return;
+      ['modal-detalle-cxp', 'modal-comprobante-cxp'].forEach(function (id) { var el = document.getElementById(id); if (el) el.style.zIndex = '10050'; });
+      verDetalleCxP(f.id);
+    },
     filtros: [
       { tipo: 'periodo', etiqueta: 'Fecha de la compra', def: 'todo', permiteTodo: true },
       { tipo: 'radio', k: 'estado', etiqueta: 'Estado', def: 'porpagar', opciones: [['porpagar', 'Por pagar (pendientes + vencidas)'], ['vencido', 'Solo vencidas'], ['pagado', 'Pagadas'], ['anulado', 'Anuladas'], ['todas', 'Todas']] },
