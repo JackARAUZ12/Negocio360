@@ -1335,6 +1335,7 @@ function renderTablaCxP() {
         <td><span class="status-badge ${ei.badge}">${ei.label}</span></td>
         <td class="td-actions">
           <button class="btn-icon" title="Ver" onclick="verDetalleCxP('${c.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          <button class="btn-icon" title="Imprimir esta cuenta (como el ticket de una venta)" aria-label="Imprimir" onclick="imprimirCuentaCxP('${c.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></button>
           ${(c.estado!=='pagado' && c.estado!=='anulado') ? `<button class="btn-icon" title="Pagar" onclick="abrirPagarDesdeTabla('${c.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></button>` : ''}
           ${sinPagos ? `<button class="btn-icon" title="Editar" onclick="abrirEditarCxP('${c.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button>
           <button class="btn-icon btn-icon-danger" title="Eliminar" onclick="confirmarEliminarCxP('${c.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>` : ''}
@@ -1928,12 +1929,96 @@ function mostrarComprobanteCxP(c) {
     </div>`;
   openModal('modal-comprobante-cxp');
 }
-function imprimirComprobanteCxP() {
+/* Ancho de papel: el mismo que el negocio usa para imprimir sus ventas
+   (Configuración de venta: 58mm / 76mm / 80mm / carta). Por defecto 80mm. */
+async function anchoTicketNegocio() {
+  if (STATE._anchoTicket) return STATE._anchoTicket;
+  let a = '80mm';
+  try {
+    const { data } = await sbClient.from('configuracion_venta_rapida').select('ancho_ticket').eq('auth_user_id', STATE.userId).maybeSingle();
+    if (data && data.ancho_ticket) a = data.ancho_ticket;
+  } catch (_) {}
+  STATE._anchoTicket = a;
+  return a;
+}
+
+/* Imprimir UNA cuenta por pagar (lo que se ingresó: proveedor, productos,
+   total, pagado, saldo y pagos), como el ticket de una venta. Solo lee. */
+async function imprimirCuentaCxP(id) {
+  const cuenta = STATE.cuentas.find(c => c.id === id) || (STATE.cuentaActual && STATE.cuentaActual.id === id ? STATE.cuentaActual : null);
+  if (!cuenta) return;
+  const body = document.getElementById('comprobante-cxp-body');
+  body.innerHTML = 'Cargando…';
+  openModal('modal-comprobante-cxp');
+  try {
+    const [rCompra, rItems, rCuotas, rPagos] = await Promise.all([
+      cuenta.compra_id ? sbClient.from('compras').select('numero, fecha, subtotal, descuento_total, iva_monto, total, observaciones, concepto').eq('id', cuenta.compra_id).maybeSingle() : Promise.resolve({ data: null }),
+      cuenta.compra_id ? sbClient.from('detalle_compras').select('producto_nombre, producto_sku, cantidad, costo_unitario, subtotal, es_regalia').eq('compra_id', cuenta.compra_id).order('created_at') : Promise.resolve({ data: [] }),
+      cuenta.tipo_credito === 'cuotas' ? sbClient.from('cuentas_por_pagar_cuotas').select('numero, fecha_vencimiento, monto_total, saldo, estado').eq('cuenta_id', id).order('numero') : Promise.resolve({ data: [] }),
+      sbClient.from('cuentas_por_pagar_pagos').select('created_at, monto, metodo_pago_nombre, comprobante_numero').eq('cuenta_id', id).order('created_at'),
+    ]);
+    for (const r of [rCompra, rItems, rCuotas, rPagos]) if (r && r.error) throw r.error;
+    const compra = rCompra.data, items = rItems.data || [], cuotas = rCuotas.data || [], pagos = rPagos.data || [];
+    const E = STATE.empresaConfig || {};
+    const ei = ESTADO_INFO[cuenta.estado] || ESTADO_INFO.pendiente;
+    const ti = TIPO_CREDITO_INFO[cuenta.tipo_credito] || TIPO_CREDITO_INFO.fecha_fija;
+    const fila = (k, v) => v === undefined || v === null || v === '' ? '' : `<div class="tp-row"><span>${k}</span><b>${v}</b></div>`;
+    const num = n => Number(n || 0).toLocaleString('es-NI', { maximumFractionDigits: 3 });
+    const obs = [cuenta.observaciones, compra && compra.observaciones].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
+    body.innerHTML = `
+    <div class="ticket-print" id="cxp-ticket">
+      <div class="tp-c" style="text-align:center;font-weight:800;font-size:1.1em">${esc(E.nombre_comercial || 'Negocio360')}</div>
+      ${E.ruc ? `<div class="tp-c" style="text-align:center">RUC: ${esc(E.ruc)}</div>` : ''}
+      ${E.direccion ? `<div class="tp-c" style="text-align:center">${esc(E.direccion)}</div>` : ''}
+      ${E.telefono ? `<div class="tp-c" style="text-align:center">Tel: ${esc(E.telefono)}</div>` : ''}
+      <div class="tp-c" style="text-align:center;font-weight:700;margin-top:6px">COMPRA AL CRÉDITO</div>
+      <div class="tp-c" style="text-align:center;color:var(--text-muted)">Cuenta por pagar</div>
+      <hr/>
+      ${fila('N° cuenta:', esc(cuenta.numero))}
+      ${compra && compra.numero ? fila('N° compra:', esc(compra.numero)) : ''}
+      ${fila('Proveedor:', esc(cuenta.proveedor_nombre || '—'))}
+      ${fila('Fecha compra:', fmtDate(cuenta.fecha_compra))}
+      ${fila('Tipo:', esc(ti.label))}
+      ${cuenta.tipo_credito === 'cuotas' ? fila('Cuotas:', esc(String(cuenta.num_cuotas || cuotas.length))) : fila('Vence:', fmtDate(cuenta.fecha_vencimiento))}
+      ${fila('Registró:', esc(cuenta.usuario_nombre || ''))}
+      ${items.length ? `<hr/><div style="font-weight:700">Productos</div>
+        ${items.map(it => `<div class="tp-item"><div>${esc(it.producto_nombre || '—')}${it.es_regalia ? ' (regalía)' : ''}</div>
+          <div class="tp-row"><span>${num(it.cantidad)} x ${fmt(it.costo_unitario)}</span><b>${fmt(it.subtotal)}</b></div></div>`).join('')}` : ''}
+      ${!items.length && compra && compra.concepto ? `<hr/>${fila('Concepto:', esc(compra.concepto))}` : ''}
+      <hr/>
+      ${compra && Number(compra.descuento_total) > 0 ? fila('Descuento:', '− ' + fmt(compra.descuento_total)) : ''}
+      ${compra && Number(compra.iva_monto) > 0 ? fila('IVA:', fmt(compra.iva_monto)) : ''}
+      <div class="tp-row" style="font-size:1.1em"><span>TOTAL:</span><b>${fmt(cuenta.monto_total)}</b></div>
+      ${fila('Pagado:', fmt(cuenta.monto_pagado))}
+      <div class="tp-row" style="font-size:1.05em"><span>SALDO:</span><b>${fmt(cuenta.saldo_pendiente)}</b></div>
+      ${fila('Estado:', esc(ei.label))}
+      ${cuotas.length ? `<hr/><div style="font-weight:700">Cuotas</div>${cuotas.map(q => fila(`#${q.numero} · ${fmtDate(q.fecha_vencimiento)}`, `${fmt(q.monto_total)}${Number(q.saldo) > 0 ? '' : ' ✓'}`)).join('')}` : ''}
+      ${pagos.length ? `<hr/><div style="font-weight:700">Pagos</div>${pagos.map(pg => fila(`${fmtDate((pg.created_at || '').slice(0, 10))} · ${esc(pg.metodo_pago_nombre || '')}`, fmt(pg.monto))).join('')}` : ''}
+      ${obs.length ? `<hr/><div style="white-space:pre-wrap;word-break:break-word">Obs.: ${esc(obs.join(' · '))}</div>` : ''}
+      <hr/>
+      <div class="tp-c" style="text-align:center;color:var(--text-muted)">Impreso: ${new Date().toLocaleString('es-NI')}</div>
+    </div>`;
+  } catch (e) {
+    console.error('imprimirCuentaCxP:', e);
+    body.innerHTML = 'No se pudo cargar la cuenta para imprimir. Revisa tu conexión e inténtalo de nuevo.';
+  }
+}
+window.imprimirCuentaCxP = imprimirCuentaCxP;
+
+async function imprimirComprobanteCxP() {
   const html = document.getElementById('comprobante-cxp-body').innerHTML;
-  const w = window.open('', '_blank', 'width=380,height=600');
+  const ancho = await anchoTicketNegocio();
+  const carta = ancho === 'carta';
+  const mm = carta ? null : (parseInt(ancho, 10) || 80);
+  const w = window.open('', '_blank', 'width=' + (carta ? 820 : 380) + ',height=640');
+  if (!w) { showToast('Tu navegador bloqueó la ventana de impresión. Permite las ventanas emergentes e inténtalo de nuevo.', 'error'); return; }
+  const pagina = carta ? '@page{size:letter;margin:14mm}body{max-width:640px;margin:0 auto;font-size:13px}'
+    : `@page{size:${mm}mm auto;margin:2mm}body{width:${mm - 6}mm;margin:0 auto;font-size:${mm <= 58 ? 10.5 : 12}px}`;
   w.document.write(`<html><head><meta charset="UTF-8"><title>Comprobante</title>
-    <style>body{font-family:'JetBrains Mono',monospace;font-size:12.5px;padding:16px}.tp-row{display:flex;justify-content:space-between;gap:10px}hr{border:none;border-top:1px dashed #999;margin:8px 0}</style>
-    </head><body>${html}<script>window.print();</script></body></html>`);
+    <style>*{box-sizing:border-box}body{font-family:'JetBrains Mono',Consolas,monospace;padding:4px;color:#000;line-height:1.45}${pagina}
+    .tp-row{display:flex;justify-content:space-between;gap:8px}.tp-row b{text-align:right;white-space:nowrap}.tp-row span{min-width:0;word-break:break-word}
+    .tp-item{margin:3px 0}hr{border:none;border-top:1px dashed #000;margin:6px 0}</style>
+    </head><body>${html}<script>window.onload=function(){window.print();setTimeout(function(){window.close()},300)};<\/script></body></html>`);
   w.document.close();
 }
 
