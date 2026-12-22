@@ -973,6 +973,21 @@
       margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
     }
     .nc-paso-title svg { width: 16px; height: 16px; color: var(--accent); flex-shrink: 0; }
+      /* Historial de pagos (detalle): en teléfono cada pago es una tarjeta */
+    @media (max-width: 640px) {
+      .cxp-pagos-wrap { overflow: visible !important; border: 0 !important; background: transparent !important; }
+      .cxp-pagos-tabla, .cxp-pagos-tabla tbody, .cxp-pagos-tabla tr, .cxp-pagos-tabla td { display: block; width: 100%; box-sizing: border-box; }
+      .cxp-pagos-tabla { min-width: 0 !important; }
+      .cxp-pagos-tabla thead { display: none; }
+      .cxp-pagos-tabla tr { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: var(--bg-surface); position: relative; }
+      .cxp-pagos-tabla td { border: 0 !important; padding: 3px 0 !important; text-align: left !important; display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; max-width: none !important; white-space: normal !important; word-break: break-word; }
+      .cxp-pagos-tabla td[data-l]::before { content: attr(data-l); font-size: 11.5px; font-weight: 600; color: var(--text-muted); flex: 0 0 auto; padding-top: 1px; }
+      .cxp-pagos-tabla td.cxp-pago-obs { display: block; margin-top: 4px; padding-top: 6px !important; border-top: 1px dashed var(--border) !important; }
+      .cxp-pagos-tabla td.cxp-pago-obs::before { display: block; margin-bottom: 2px; }
+      .cxp-pagos-tabla td.cxp-pago-acc { justify-content: flex-end; padding-top: 6px !important; }
+      .cxp-pagos-tabla td.cxp-pago-acc .btn-icon { min-width: 40px; min-height: 40px; font-size: 18px; }
+      .cxp-pagos-tabla td.empty-cell { display: block; text-align: center !important; }
+    }
   </style>
 
   <link rel="stylesheet" href="perfiles-guard.css" />
@@ -1857,7 +1872,7 @@
 <script src="comision-pago-tarjeta.js?v=20261023a"></script>
 <script src="paginar-lectura.js?v=20261029d"></script>
 <script src="pago-separado.js?v=20261220e"></script>
-<script src="cuentas-por-pagar.js?v=20261220b"></script>
+<script src="cuentas-por-pagar.js?v=20261222b"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.7.1/dist/jspdf.plugin.autotable.min.js"></script>
 <script src="pie-pdf.js?v=20261221b"></script>

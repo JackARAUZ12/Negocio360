@@ -1751,22 +1751,77 @@ async function verDetalleCxP(id) {
     }
 
     html += `<div class="nc-paso-title" style="margin-top:16px">Historial de pagos</div>
-      <div class="table-wrap"><table><thead><tr><th>Fecha</th><th class="th-right">Monto</th><th>Método</th><th>Usuario</th><th>Observaciones</th></tr></thead><tbody>
+      <div class="table-wrap cxp-pagos-wrap"><table class="cxp-pagos-tabla"><thead><tr><th>Fecha</th><th class="th-right">Monto</th><th>Método</th><th>Usuario</th><th>Observaciones</th><th></th></tr></thead><tbody>
       ${(pagos||[]).map(p => `<tr>
-        <td>${fmtDate((p.created_at||'').slice(0,10))}</td>
-        <td class="td-right td-money">${fmt(p.monto)}</td>
-        <td>${esc(p.metodo_pago_nombre||'—')}</td>
-        <td>${esc(p.usuario_nombre||'—')}</td>
-        <td>${esc(p.observaciones||'—')}</td>
-      </tr>`).join('') || '<tr><td colspan="5" class="empty-cell">Sin pagos registrados todavía</td></tr>'}
+        <td data-l="Fecha">${fmtDate((p.created_at||'').slice(0,10))}</td>
+        <td data-l="Monto" class="td-right td-money">${fmt(p.monto)}</td>
+        <td data-l="Método">${esc(p.metodo_pago_nombre||'—')}</td>
+        <td data-l="Usuario">${esc(p.usuario_nombre||'—')}</td>
+        <td data-l="Observaciones" class="cxp-pago-obs" style="max-width:260px;white-space:normal" id="cxp-obs-${p.id}">${esc(p.observaciones||'—')}</td>
+        <td class="cxp-pago-acc"><button class="btn-icon" title="Editar observaciones de este pago (no cambia el monto)" aria-label="Editar observaciones" onclick="editarObsPagoCxP('${p.id}')">✏️</button></td>
+      </tr>`).join('') || '<tr><td colspan="6" class="empty-cell">Sin pagos registrados todavía</td></tr>'}
       </tbody></table></div>`;
 
+    STATE.pagosDetalle = pagos || [];
     body.innerHTML = html;
   } catch (e) {
     console.error('verDetalleCxP:', e);
     body.innerHTML = 'No se pudo cargar el detalle.';
   }
 }
+/* Editar SOLO las observaciones de un pago ya hecho. No toca monto, caja,
+   bancos ni contabilidad: es solo el texto de la nota. */
+function editarObsPagoCxP(pagoId) {
+  const pago = (STATE.pagosDetalle || []).find(x => x.id === pagoId);
+  if (!pago) return;
+  document.getElementById('n360-obs-pago')?.remove();
+  const m = document.createElement('div');
+  m.id = 'n360-obs-pago';
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+  m.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML = `<div style="background:var(--bg-surface,#fff);color:var(--text-primary,#111);border:1px solid var(--border,#ddd);border-radius:14px;width:100%;max-width:460px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.4)">
+    <h3 style="margin:0 0 4px;font-size:16px">Editar observaciones del pago</h3>
+    <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted,#777)">Pago de ${fmt(pago.monto)} del ${fmtDate((pago.created_at||'').slice(0,10))}. Solo cambia la nota; el monto y el dinero no se tocan.</p>
+    <textarea id="n360-obs-pago-txt" rows="5" maxlength="1000" style="width:100%;box-sizing:border-box;font-size:14px"></textarea>
+    <div id="n360-obs-pago-err" style="display:none;color:var(--danger,#e5484d);font-size:12.5px;margin-top:6px"></div>
+    <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+      <button type="button" class="btn-secondary" id="n360-obs-pago-cancelar" style="flex:1;min-width:120px">Cancelar</button>
+      <button type="button" class="btn-primary" id="n360-obs-pago-ok" style="flex:1;min-width:120px">Guardar</button>
+    </div></div>`;
+  document.body.appendChild(m);
+  const txt = m.querySelector('#n360-obs-pago-txt');
+  txt.value = pago.observaciones || '';
+  txt.focus();
+  const cerrar = () => { m.remove(); document.removeEventListener('keydown', tecla); };
+  const tecla = e => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', tecla);
+  m.addEventListener('click', e => { if (e.target === m) cerrar(); });
+  m.querySelector('#n360-obs-pago-cancelar').onclick = cerrar;
+  m.querySelector('#n360-obs-pago-ok').onclick = async () => {
+    const btn = m.querySelector('#n360-obs-pago-ok'), err = m.querySelector('#n360-obs-pago-err');
+    const nuevo = txt.value.trim() || null;
+    if (nuevo === (pago.observaciones || null)) { cerrar(); return; }
+    btn.disabled = true; btn.textContent = 'Guardando…'; err.style.display = 'none';
+    try {
+      const { data, error } = await sbClient.from('cuentas_por_pagar_pagos')
+        .update({ observaciones: nuevo }).eq('id', pago.id).select('id, observaciones');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('No tienes permiso para editar este pago.');
+      pago.observaciones = data[0].observaciones;
+      const celda = document.getElementById('cxp-obs-' + pago.id);
+      if (celda) celda.textContent = pago.observaciones || '—';
+      cerrar();
+      if (typeof showToast === 'function') showToast('Observaciones guardadas', 'success');
+    } catch (e) {
+      console.error('editarObsPagoCxP:', e);
+      err.textContent = 'No se pudo guardar: ' + (e.message || e);
+      err.style.display = '';
+      btn.disabled = false; btn.textContent = 'Guardar';
+    }
+  };
+}
+window.editarObsPagoCxP = editarObsPagoCxP;
+
 function abrirPagarDesdeDetalle() {
   const cuenta = STATE.cuentaActual;
   closeModal('modal-detalle-cxp');
