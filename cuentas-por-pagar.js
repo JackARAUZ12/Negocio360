@@ -1014,6 +1014,10 @@ async function guardarCuentaDirecta() {
   }
 }
 
+// Las compras al crédito se registran en Compras (con su número de compra en
+// orden y todo en un solo paso). Aquí solo se ven, se pagan y se imprimen.
+function irACompraCredito() { window.location.href = 'compras.html?credito=1'; }
+
 function abrirNuevaCuenta() {
   resetFormNuevaCuentaCxP();
   openModal('modal-nueva-cuenta');

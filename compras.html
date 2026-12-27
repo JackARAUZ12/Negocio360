@@ -1021,7 +1021,33 @@
     @media (min-width: 1800px) {
       #content { max-width: 1600px; margin: 0 auto; }
     }
-  </style>
+  
+    /* Compra de contado o al crédito (27-dic-2026) */
+    .nc-forma-pago{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+    .nc-forma-opt{display:flex;align-items:center;gap:10px;text-align:left;padding:12px;border:1.5px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;font:inherit;min-height:56px}
+    .nc-forma-opt b{display:block;font-size:14px}
+    .nc-forma-opt small{display:block;font-size:11.5px;color:var(--text-muted);margin-top:2px;line-height:1.3}
+    .nc-forma-opt.activo{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
+    .nc-forma-ico{font-size:22px;line-height:1;flex-shrink:0}
+    .nc-credito-aviso{padding:12px 14px;border-radius:var(--radius-md);background:var(--accent-soft);border:1px solid var(--accent);color:var(--text-primary);font-size:12.5px;line-height:1.5;margin-bottom:12px}
+    .nc-tc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .nc-tc-grid .tipo-pago-opt{display:flex;gap:8px;align-items:center;padding:10px 12px;border:1.5px solid var(--border);border-radius:var(--radius-md);cursor:pointer}
+    .nc-tc-grid .tipo-pago-opt.activo{border-color:var(--accent);background:var(--accent-soft)}
+    .nc-tc-grid .tipo-pago-opt input{width:16px;height:16px;accent-color:var(--accent);flex-shrink:0}
+    .nc-cr-rapidos{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+    .nc-cr-rapidos button{padding:6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--bg-surface-2);color:var(--text-secondary);font:inherit;font-size:12px;cursor:pointer}
+    .nc-cr-rapidos button:hover{border-color:var(--accent);color:var(--accent)}
+    .nc-cr-fila{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+    .nc-cr-preview{font-size:12.5px;color:var(--text-secondary);margin:2px 0 12px}
+    .nc-cr-preview table{width:100%;min-width:0!important;border-collapse:collapse;margin-top:6px;font-size:12.5px}
+    .nc-cr-preview td{padding:4px 6px;border-bottom:1px solid var(--border)}
+    .nc-cr-preview td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+    @media (max-width:640px){
+      .nc-forma-pago,.nc-tc-grid{grid-template-columns:1fr}
+      .nc-cr-fila{grid-template-columns:1fr 1fr}
+      .nc-cr-fila .form-group:last-child{grid-column:1 / -1}
+    }
+</style>
   <link rel="stylesheet" href="perfiles-guard.css" />
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.7.1/dist/jspdf.plugin.autotable.min.js"></script>
@@ -1693,7 +1719,14 @@
           <label>SKU / código (opcional)</label>
           <input type="text" id="pn-sku" placeholder="Ej: TAL-001"/>
         </div>
-        <div class="form-group">
+        <div class="form-group" style="grid-column:1 / -1">
+          <label>¿Cómo lo pagas? *</label>
+          <div class="nc-forma-pago" style="margin-bottom:0">
+            <button type="button" class="nc-forma-opt activo" id="pn-forma-contado" onclick="elegirFormaPagoProductoNuevo('contado')"><span class="nc-forma-ico">💵</span><span><b>De contado</b><small>Pagas ahora</small></span></button>
+            <button type="button" class="nc-forma-opt" id="pn-forma-credito" onclick="elegirFormaPagoProductoNuevo('credito')"><span class="nc-forma-ico">📅</span><span><b>Al crédito</b><small>Pagas después</small></span></button>
+          </div>
+        </div>
+        <div class="form-group" id="pn-metodo-wrap">
           <label>Método de pago *</label>
           <select id="pn-metodo-pago"></select>
         </div>
@@ -1951,6 +1984,68 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
           Método de pago
         </div>
+        <!-- ¿De contado o al crédito? (27-dic-2026). Al crédito: entra al
+             inventario y queda la deuda en Cuentas por pagar; no sale dinero. -->
+        <div class="nc-forma-pago" id="nc-forma-pago" role="radiogroup" aria-label="Forma de pago">
+          <button type="button" class="nc-forma-opt activo" id="nc-forma-contado" role="radio" aria-checked="true" onclick="elegirFormaPagoCompra('contado')">
+            <span class="nc-forma-ico">💵</span>
+            <span><b>De contado</b><small>Pagas ahora: sale de Caja o del banco</small></span>
+          </button>
+          <button type="button" class="nc-forma-opt" id="nc-forma-credito" role="radio" aria-checked="false" onclick="elegirFormaPagoCompra('credito')">
+            <span class="nc-forma-ico">📅</span>
+            <span><b>Al crédito</b><small>Pagas después: queda en Cuentas por pagar</small></span>
+          </button>
+        </div>
+
+        <!-- AL CRÉDITO -->
+        <div id="nc-credito-wrap" style="display:none">
+          <div class="nc-credito-aviso">📅 La mercadería <b>entra al inventario</b> y la deuda queda en <b>Cuentas por pagar</b>. <b>No sale dinero</b> de Caja ni del banco. Cuando le pagues al proveedor, registras el pago en Cuentas por pagar.</div>
+          <div class="form-group">
+            <label>¿Cómo vas a pagar?</label>
+            <div class="nc-tc-grid">
+              <label class="tipo-pago-opt activo" id="nc-tc-fecha_fija">
+                <input type="radio" name="nc-tipo-credito" value="fecha_fija" checked onchange="elegirTipoCreditoCompra('fecha_fija')"/>
+                <div><div style="font-weight:600;font-size:13.5px">En un solo pago</div><div style="font-size:11.5px;color:var(--text-muted)">Una fecha de vencimiento</div></div>
+              </label>
+              <label class="tipo-pago-opt" id="nc-tc-cuotas">
+                <input type="radio" name="nc-tipo-credito" value="cuotas" onchange="elegirTipoCreditoCompra('cuotas')"/>
+                <div><div style="font-weight:600;font-size:13.5px">En cuotas</div><div style="font-size:11.5px;color:var(--text-muted)">Varios pagos</div></div>
+              </label>
+            </div>
+          </div>
+          <div id="nc-cr-fecha-fija" class="form-group">
+            <label>¿Hasta cuándo tienes para pagar? *</label>
+            <input type="date" id="nc-cr-vencimiento"/>
+            <div class="nc-cr-rapidos">
+              <button type="button" onclick="plazoRapidoCompra(8)">8 días</button>
+              <button type="button" onclick="plazoRapidoCompra(15)">15 días</button>
+              <button type="button" onclick="plazoRapidoCompra(30)">30 días</button>
+              <button type="button" onclick="plazoRapidoCompra(60)">60 días</button>
+            </div>
+          </div>
+          <div id="nc-cr-cuotas" style="display:none">
+            <div class="nc-cr-fila">
+              <div class="form-group"><label>Número de cuotas *</label><input type="number" id="nc-cr-num-cuotas" min="1" max="360" step="1" value="2" inputmode="numeric" oninput="previewCuotasCompra()"/></div>
+              <div class="form-group"><label>Primera cuota *</label><input type="date" id="nc-cr-primera" oninput="previewCuotasCompra()" onchange="previewCuotasCompra()"/></div>
+              <div class="form-group">
+                <label>Cada cuánto</label>
+                <select id="nc-cr-frecuencia" onchange="previewCuotasCompra()">
+                  <option value="mensual">Mensual</option>
+                  <option value="quincenal">Quincenal</option>
+                  <option value="semanal">Semanal</option>
+                </select>
+              </div>
+            </div>
+            <div id="nc-cr-preview" class="nc-cr-preview"></div>
+          </div>
+          <div class="form-group">
+            <label>N° de factura del proveedor (opcional)</label>
+            <input type="text" id="nc-cr-factura" maxlength="60" placeholder="Ej. 00123"/>
+          </div>
+        </div>
+
+        <!-- DE CONTADO (lo de siempre) -->
+        <div id="nc-pago-contado-wrap">
         <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px">
           Métodos leídos desde Caja / Pagos. Para agregar más, visita ese módulo.
         </p>
@@ -1970,6 +2065,7 @@
           <span style="font-size:13px;color:var(--success);font-weight:600">🏦 Sale de: <span id="nc-banco-elegido-nombre"></span></span>
           <button type="button" class="btn-icon" title="Cambiar" onclick="cancelarSeleccionBancoCompra()">✕</button>
         </div>
+        </div><!-- /nc-pago-contado-wrap -->
 
         <div class="form-group" style="margin-top:14px">
           <label>Fecha de compra</label>
@@ -1983,6 +2079,8 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           Estado de la compra
         </div>
+        <div id="nc-estado-credito" class="nc-credito-aviso" style="display:none">📅 <b>Compra al crédito:</b> el stock se actualiza ahora y se crea su cuenta en <b>Cuentas por pagar</b> con el saldo completo. No se registra salida de Caja.</div>
+        <div id="nc-estado-contado-wrap">
         <div class="form-group">
           <label>Estado</label>
           <select id="nc-estado" onchange="toggleOrigenCajaCompra()">
@@ -2001,8 +2099,9 @@
         <div style="margin-top:12px;padding:12px;background:var(--bg-surface-2);border:1px solid var(--border);border-radius:var(--radius-md);font-size:12.5px;color:var(--text-secondary)">
           <strong>Completada:</strong> El movimiento de caja se registra inmediatamente.<br>
           <strong>Pendiente:</strong> El stock se actualiza pero no se registra salida de caja aún.<br>
-          <span style="color:var(--text-muted);font-size:11.5px">(Cuentas por pagar disponibles en futuras versiones)</span>
+          <span style="color:var(--text-muted);font-size:11.5px">¿Te lo dieron al crédito? Vuelve al paso 5 y elige <b>📅 Al crédito</b>.</span>
         </div>
+        </div><!-- /nc-estado-contado-wrap -->
       </div>
 
       <!-- PASO 7: OBSERVACIONES + CONFIRMAR -->
@@ -2026,7 +2125,8 @@
           </div>
         </div>
 
-        <div style="margin-top:14px;padding:14px;background:var(--success-soft);border:1px solid rgba(34,197,94,0.2);border-radius:var(--radius-md);font-size:12.5px;color:var(--success)">
+        <div id="nc-final-credito" class="nc-credito-aviso" style="display:none;margin-top:14px"></div>
+        <div id="nc-final-contado" style="margin-top:14px;padding:14px;background:var(--success-soft);border:1px solid rgba(34,197,94,0.2);border-radius:var(--radius-md);font-size:12.5px;color:var(--success)">
           ✅ Al guardar:<br>
           • El <strong>stock de los productos</strong> se actualizará automáticamente.<br>
           • Se creará un <strong>movimiento EGRESO en Caja</strong> (si estado = Completada).<br>
@@ -2363,7 +2463,7 @@
 <script src="paginar-lectura.js?v=20261029d"></script>
 <script src="agro-bodega.js?v=20261112a"></script>
 <script src="pago-separado.js?v=20261220e"></script>
-<script src="compras.js?v=20261221e"></script>
+<script src="compras.js?v=20261227a"></script>
 <script src="pie-pdf.js?v=20261221b"></script>
 <script src="exportar-modulo.js?v=20261222a"></script>
 <script src="exportar-compras.js?v=20261107a"></script>

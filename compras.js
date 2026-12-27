@@ -335,7 +335,9 @@ function avisoCompraCredito(sel) {
   const p = document.createElement('p');
   p.className = 'n360-aviso-credito';
   p.style.cssText = 'font-size:12px;color:var(--text-muted);margin:6px 0 0';
-  p.innerHTML = '¿Te lo dieron <b>al crédito</b>? Regístralo en <a href="cuentas-por-pagar.html" style="color:var(--accent)">Cuentas por pagar</a>: entra al inventario y queda la deuda, sin sacar dinero de Caja. Cuando pagues, el pago se registra ahí mismo.';
+  p.innerHTML = sel.id === 'cd-metodo-pago'
+    ? '¿Te lo dieron <b>al crédito</b>? Regístralo en <a href="cuentas-por-pagar.html" style="color:var(--accent)">Cuentas por pagar</a> → <b>Cuenta directa</b>: queda la deuda sin sacar dinero de Caja.'
+    : '¿Te lo dieron <b>al crédito</b>? Elige arriba <b>📅 Al crédito</b>: entra al inventario y queda la deuda en Cuentas por pagar, sin sacar dinero de Caja.';
   sel.insertAdjacentElement('afterend', p);
 }
 
@@ -916,12 +918,241 @@ function totalAPagarNuevaCompra() {
 }
 function toggleOrigenCajaCompra() {
   const estado = document.getElementById('nc-estado')?.value || 'completada';
-  mostrarPagoSeparadoCompra('nc', estado === 'completada' && !STATE.modoOrden);
+  const credito = typeof esCompraCredito === 'function' && esCompraCredito();
+  mostrarPagoSeparadoCompra('nc', estado === 'completada' && !STATE.modoOrden && !credito);
   const wrap = document.getElementById('nc-origen-caja-wrap');
   if (!wrap) return;
-  const mostrar = !!STATE.cajaChicaAbiertaHoy && estado === 'completada';
+  const mostrar = !!STATE.cajaChicaAbiertaHoy && estado === 'completada' && !credito;
   wrap.style.display = mostrar ? '' : 'none';
   if (mostrar) document.getElementById('nc-origen-caja').value = 'chica';
+}
+
+/* =====================================================
+   COMPRA AL CRÉDITO (27-dic-2026)
+   En el paso 5 se elige "De contado" (lo de siempre) o "Al crédito".
+   Al crédito: entra al inventario y se crea su cuenta en Cuentas por
+   pagar, TODO en un solo paso en la base (compra_credito_registrar):
+   si algo falla no se guarda nada y no se salta ningún número.
+   Nunca toca Caja. La cuenta se paga después en Cuentas por pagar.
+===================================================== */
+function esCompraCredito() { return STATE.formaPago === 'credito' && !STATE.modoOrden; }
+
+function elegirFormaPagoCompra(forma) {
+  STATE.formaPago = forma === 'credito' ? 'credito' : 'contado';
+  const cr = STATE.formaPago === 'credito';
+  const set = (id, on) => { const e = document.getElementById(id); if (e) { e.classList.toggle('activo', on); e.setAttribute('aria-checked', on ? 'true' : 'false'); } };
+  set('nc-forma-contado', !cr); set('nc-forma-credito', cr);
+  const show = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
+  show('nc-credito-wrap', cr); show('nc-pago-contado-wrap', !cr);
+  show('nc-estado-credito', cr); show('nc-estado-contado-wrap', !cr);
+  if (cr) {
+    // La retención de IR se aplica al pagar la cuenta, no aquí.
+    const rc = document.getElementById('nc-ret-chk'); if (rc) rc.checked = false;
+    const fv = document.getElementById('nc-cr-vencimiento');
+    if (fv && !fv.value) plazoRapidoCompra(30);
+    const pr = document.getElementById('nc-cr-primera');
+    if (pr && !pr.value) pr.value = sumarFrecuenciaCompra(fechaCompraElegida(), 'mensual', 1);
+    previewCuotasCompra();
+  }
+  toggleOrigenCajaCompra();
+  actualizarFinalCompra();
+}
+function elegirTipoCreditoCompra(tipo) {
+  STATE.tipoCreditoCompra = tipo === 'cuotas' ? 'cuotas' : 'fecha_fija';
+  const c = STATE.tipoCreditoCompra === 'cuotas';
+  document.getElementById('nc-tc-fecha_fija')?.classList.toggle('activo', !c);
+  document.getElementById('nc-tc-cuotas')?.classList.toggle('activo', c);
+  const r = document.querySelector(`input[name="nc-tipo-credito"][value="${STATE.tipoCreditoCompra}"]`); if (r) r.checked = true;
+  const a = document.getElementById('nc-cr-fecha-fija'); if (a) a.style.display = c ? 'none' : '';
+  const b = document.getElementById('nc-cr-cuotas'); if (b) b.style.display = c ? '' : 'none';
+  previewCuotasCompra();
+  actualizarFinalCompra();
+}
+function fechaCompraElegida() { return document.getElementById('nc-fecha')?.value || todayISO(); }
+function plazoRapidoCompra(dias) {
+  const [y, m, d] = fechaCompraElegida().split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + dias));
+  const fv = document.getElementById('nc-cr-vencimiento');
+  if (fv) fv.value = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth()+1).padStart(2,'0')}-${String(dt.getUTCDate()).padStart(2,'0')}`;
+  actualizarFinalCompra();
+}
+// Misma regla que Cuentas por pagar y que la base: mensual respeta fin de mes.
+function sumarFrecuenciaCompra(fechaISO, frecuencia, n) {
+  const [y, m, d] = fechaISO.split('-').map(Number);
+  const f = (dt) => `${dt.getUTCFullYear()}-${String(dt.getUTCMonth()+1).padStart(2,'0')}-${String(dt.getUTCDate()).padStart(2,'0')}`;
+  if (frecuencia === 'semanal' || frecuencia === 'quincenal') {
+    const dt = new Date(Date.UTC(y, m - 1, d)); dt.setUTCDate(dt.getUTCDate() + (frecuencia === 'semanal' ? 7 : 15) * n); return f(dt);
+  }
+  let mm = (m - 1) + n; const yy = y + Math.floor(mm / 12); mm = ((mm % 12) + 12) % 12;
+  const ult = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+  return f(new Date(Date.UTC(yy, mm, Math.min(d, ult))));
+}
+// Total exactamente como lo guarda la base (cada parte redondeada a centavos).
+function totalCreditoCompra() {
+  const { subtotal, descTotal, ivaTotal } = calcularTotales();
+  return round2(round2(subtotal) - round2(descTotal) + round2(ivaTotal));
+}
+function cuotasCompra(total, n, primera, frecuencia) {
+  n = Math.max(1, parseInt(n) || 1);
+  const base = Math.floor((total / n) * 100) / 100;
+  let acum = 0; const out = [];
+  for (let i = 0; i < n; i++) {
+    const monto = i === n - 1 ? round2(total - acum) : base;
+    acum = round2(acum + monto);
+    out.push({ numero: i + 1, fecha: sumarFrecuenciaCompra(primera, frecuencia, i), monto });
+  }
+  return out;
+}
+function previewCuotasCompra() {
+  const el = document.getElementById('nc-cr-preview'); if (!el) return;
+  if (STATE.tipoCreditoCompra !== 'cuotas') { el.innerHTML = ''; return; }
+  const total = totalCreditoCompra();
+  const n = parseInt(document.getElementById('nc-cr-num-cuotas')?.value) || 0;
+  const primera = document.getElementById('nc-cr-primera')?.value;
+  const frec = document.getElementById('nc-cr-frecuencia')?.value || 'mensual';
+  if (!(total > 0) || n < 1 || !primera) { el.textContent = 'Escribe el número de cuotas y la fecha de la primera para ver cuánto pagas en cada una.'; actualizarFinalCompra(); return; }
+  if (n > 360) { el.textContent = 'Máximo 360 cuotas.'; return; }
+  const cs = cuotasCompra(total, n, primera, frec);
+  const filas = cs.length <= 12 ? cs : cs.slice(0, 6).concat([null]).concat(cs.slice(-3));
+  el.innerHTML = `<b>${n} cuota${n === 1 ? '' : 's'}</b> · total ${fmt(total)}<table>${filas.map(c => c
+    ? `<tr><td>Cuota ${c.numero}</td><td>${fmtDate(c.fecha)}</td><td>${fmt(c.monto)}</td></tr>`
+    : `<tr><td colspan="3" style="text-align:center;color:var(--text-muted)">…</td></tr>`).join('')}</table>`;
+  actualizarFinalCompra();
+}
+// Paso 7 y botón: qué va a pasar al guardar.
+function actualizarFinalCompra() {
+  const cr = esCompraCredito();
+  const fin = document.getElementById('nc-final-credito'), con = document.getElementById('nc-final-contado');
+  if (con) con.style.display = cr ? 'none' : '';
+  if (fin) {
+    fin.style.display = cr ? '' : 'none';
+    if (cr) {
+      const total = totalCreditoCompra();
+      let plazo = '';
+      if (STATE.tipoCreditoCompra === 'cuotas') {
+        const n = parseInt(document.getElementById('nc-cr-num-cuotas')?.value) || 0;
+        const primera = document.getElementById('nc-cr-primera')?.value;
+        plazo = n && primera ? `en <b>${n} cuota${n === 1 ? '' : 's'}</b> desde el ${fmtDate(primera)}` : 'en cuotas';
+      } else {
+        const v = document.getElementById('nc-cr-vencimiento')?.value;
+        plazo = v ? `a más tardar el <b>${fmtDate(v)}</b>` : 'en un solo pago';
+      }
+      fin.innerHTML = `📅 <b>Compra al crédito</b> con ${escHtml(STATE.proveedorSeleccionado?.nombre || '—')}<br>
+        • El <b>stock</b> de los productos se actualiza ahora.<br>
+        • Se crea su cuenta en <b>Cuentas por pagar</b> por <b>${fmt(total)}</b>, a pagar ${plazo}.<br>
+        • <b>No sale dinero</b> de Caja ni del banco hasta que registres el pago.`;
+    }
+  }
+  const t = document.getElementById('nc-btn-save-texto');
+  if (t && !STATE.modoOrden) t.textContent = cr ? 'Guardar compra al crédito' : (STATE.ordenConvirtiendoId ? 'Registrar compra' : 'Guardar compra');
+}
+function resetFormaPagoCompra() {
+  STATE.formaPago = 'contado';
+  STATE.tipoCreditoCompra = 'fecha_fija';
+  ['nc-cr-vencimiento', 'nc-cr-primera', 'nc-cr-factura'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  const n = document.getElementById('nc-cr-num-cuotas'); if (n) n.value = '2';
+  const f = document.getElementById('nc-cr-frecuencia'); if (f) f.value = 'mensual';
+  const fp = document.getElementById('nc-forma-pago'); if (fp) fp.style.display = STATE.modoOrden ? 'none' : '';
+  elegirTipoCreditoCompra('fecha_fija');
+  elegirFormaPagoCompra('contado');
+  elegirFormaPagoProductoNuevo('contado');
+}
+// Formulario rápido "Producto nuevo": al crédito crea el producto y pasa
+// al paso 5 del asistente para poner el plazo (no guarda nada de dinero).
+function elegirFormaPagoProductoNuevo(forma) {
+  STATE.pnCredito = forma === 'credito';
+  document.getElementById('pn-forma-contado')?.classList.toggle('activo', !STATE.pnCredito);
+  document.getElementById('pn-forma-credito')?.classList.toggle('activo', STATE.pnCredito);
+  const w = document.getElementById('pn-metodo-wrap'); if (w) w.style.display = STATE.pnCredito ? 'none' : '';
+  const b = document.getElementById('nc-btn-comprar-nuevo');
+  if (b && !b.disabled) b.lastChild.textContent = STATE.pnCredito ? ' Crear producto y elegir el plazo' : ' Comprar y agregar al inventario';
+}
+
+async function guardarCompraCredito() {
+  const irA = (paso, msg) => { showToast(msg, 'error'); irAPaso(paso); };
+  if (!STATE.proveedorSeleccionado?.id) return irA(1, 'Elige el proveedor: una compra al crédito siempre es con un proveedor.');
+  for (const l of STATE.carrito) {
+    if (!(Number(l.cantidad) > 0)) return irA(3, `Cantidad inválida en "${l.producto.nombre}".`);
+  }
+  const fecha = fechaCompraElegida();
+  const tipo = STATE.tipoCreditoCompra === 'cuotas' ? 'cuotas' : 'fecha_fija';
+  const venc = document.getElementById('nc-cr-vencimiento')?.value || '';
+  const nCuotas = parseInt(document.getElementById('nc-cr-num-cuotas')?.value) || 0;
+  const primera = document.getElementById('nc-cr-primera')?.value || '';
+  const frec = document.getElementById('nc-cr-frecuencia')?.value || 'mensual';
+  if (tipo === 'fecha_fija') {
+    if (!venc) return irA(5, 'Indica hasta cuándo tienes para pagar.');
+    if (venc < fecha) return irA(5, 'La fecha para pagar no puede ser antes de la fecha de compra.');
+  } else {
+    if (nCuotas < 1 || nCuotas > 360) return irA(5, 'El número de cuotas debe estar entre 1 y 360.');
+    if (!primera) return irA(5, 'Indica la fecha de la primera cuota.');
+    if (primera < fecha) return irA(5, 'La primera cuota no puede ser antes de la fecha de compra.');
+  }
+  if (!(totalCreditoCompra() > 0)) return irA(3, 'El total debe ser mayor a cero.');
+
+  const lotes = STATE.empresaConfig?.maneja_lotes_vencimiento === true;
+  const lineas = STATE.carrito.map(linea => {
+    const factor = factorLinea(linea);
+    const cantInv = Math.round(Number(linea.cantidad) * factor * 10000) / 10000;
+    const costoInv = factor > 1 ? Math.round((Number(linea.costoUnitario) / factor) * 10000) / 10000 : Number(linea.costoUnitario);
+    return {
+      producto_id: linea.producto.id, producto_nombre: linea.producto.nombre,
+      cantidad: cantInv, costo_unitario: costoInv,
+      base: Number(linea.cantidad) * Number(linea.costoUnitario),
+      descuento: Number(linea.descuento || 0), iva_porcentaje: Number(linea.ivaPorc || 0),
+      iva_monto: Number(linea.ivaMonto || 0), subtotal: Number(linea.subtotal || 0),
+      es_regalia: !!linea.esRegalia,
+      ...(factor > 1 ? { cantidad_comprada: Number(linea.cantidad), unidad_compra_codigo: linea.producto.unidad_compra_codigo, factor_compra: factor } : {}),
+      ...(lotes && linea.fechaVencimiento ? { lote_vencimiento: linea.fechaVencimiento, numero_lote: linea.numeroLote || '' } : {}),
+    };
+  });
+
+  setBtnLoading('nc-btn-save', true);
+  try {
+    const { data: r, error } = await sbClient.rpc('compra_credito_registrar', { p: {
+      proveedor_id: STATE.proveedorSeleccionado.id, fecha, hoy: todayISO(),
+      tipo_credito: tipo, fecha_vencimiento: tipo === 'fecha_fija' ? venc : null,
+      num_cuotas: tipo === 'cuotas' ? nCuotas : null, fecha_primera_cuota: tipo === 'cuotas' ? primera : null,
+      frecuencia: tipo === 'cuotas' ? frec : null,
+      iva_porcentaje: STATE.ivaActivo ? STATE.ivaPorcentaje : 0,
+      factura: document.getElementById('nc-cr-factura')?.value.trim() || '',
+      observaciones: document.getElementById('nc-observaciones')?.value.trim() || '',
+      usuario_nombre: STATE.currentUser?.nombre || STATE.userEmail?.split('@')[0] || 'Usuario',
+      maneja_lotes: lotes, orden_id: STATE.ordenConvirtiendoId || null, lineas,
+    }});
+    if (error) throw error;
+
+    // Auditoría (la función de la base no pasa por el registro automático de la página).
+    try {
+      let perfil = null; try { perfil = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); } catch (_) {}
+      const base = { auth_user_id: STATE.userId, perfil_nombre: perfil?.nombre || 'Admin', perfil_tipo: perfil?.tipo === 'restringido' ? 'restringido' : 'admin', modulo: 'compras.html', accion: 'INSERT' };
+      sbClient.from('auditoria_log').insert([
+        { ...base, tabla: 'compras', resumen: `numero: ${r.numero} · proveedor: ${STATE.proveedorSeleccionado.nombre} · total: ${r.total} · al crédito` },
+        { ...base, tabla: 'cuentas_por_pagar', resumen: `numero: ${r.cuenta_numero} · compra: ${r.numero} · monto_total: ${r.total}` },
+      ]).then(() => {}, () => {});
+    } catch (_) {}
+
+    closeModal('modal-nueva-compra');
+    showToast(`Compra ${r.numero} al crédito guardada — su cuenta ${r.cuenta_numero} ya está en Cuentas por pagar`);
+    const carritoGuardado = STATE.carrito || [];
+    const prov = { id: STATE.proveedorSeleccionado.id, nombre: STATE.proveedorSeleccionado.nombre };
+    STATE.ordenConvirtiendoId = null;
+    if (STATE.empresaConfig?.usa_modulo_agro === true && window.N360AgroBodega) {
+      N360AgroBodega.avisarCompra(sbClient, STATE.userId, carritoGuardado.map(l => l?.producto?.id || null));
+    }
+    try { localStorage.setItem('n360_caja_updated', new Date().toISOString()); } catch (_) {}
+    await Promise.allSettled([loadKPIs(), loadCompras(), loadProveedores(), loadProductosDisponibles()]);
+    try {
+      if (window.N360Series && STATE.empresaConfig?.usa_numero_serie === true) {
+        window.N360Series.despuesDeCompra({ sb: sbClient, userId: STATE.userId, empresaConfig: STATE.empresaConfig, compraId: r.compra_id, numero: r.numero, fecha, proveedor: prov });
+      }
+    } catch (eSer) { console.warn('series compra crédito:', eSer); }
+  } catch (e) {
+    console.error('guardarCompraCredito:', e);
+    showToast('No se guardó la compra (no quedó nada a medias): ' + (e.message || 'intenta de nuevo'), 'error');
+  } finally {
+    setBtnLoading('nc-btn-save', false);
+  }
 }
 
 // Misma ventana/asistente que "Nueva Compra" — solo que se guarda como
@@ -1042,7 +1273,9 @@ async function crearProductoYComprar() {
   // Efectivo, PayPal, o cualquier otro método que no dependa de un
   // banco propio, esto se salta por completo y guarda directo, igual
   // que siempre.
-  const metodoLower = (metodoPagoNombre || '').toLowerCase();
+  // Al crédito: el proveedor es obligatorio y no se elige método ni banco.
+  if (STATE.pnCredito && !proveedorId) { if (errEl) errEl.textContent = 'Elige el proveedor: una compra al crédito siempre es con un proveedor.'; return; }
+  const metodoLower = STATE.pnCredito ? '' : (metodoPagoNombre || '').toLowerCase();
   const necesitaBanco = metodoLower.includes('tarjeta') || metodoLower.includes('transferencia');
   if (necesitaBanco && !_bancoElegidoIdCompra) {
     const bancos = await cargarBancosDisponiblesCompra();
@@ -1129,6 +1362,29 @@ async function crearProductoYComprar() {
     STATE.ivaActivo = false;
     STATE.ivaPorcentaje = 0;
 
+    // Al crédito: el producto ya quedó creado (con stock 0). Se pasa al
+    // paso 5 del asistente con "Al crédito" elegido para poner el plazo;
+    // el stock y la deuda se guardan juntos al confirmar.
+    if (STATE.pnCredito) {
+      const l0 = STATE.carrito[0]; l0.factorActivo = 1; l0.ivaPorc = 0; recalcularLinea(l0);
+      STATE.productos = (STATE.productos || []).concat([nuevoProd]);
+      document.getElementById('nc-form-producto-nuevo').style.display = 'none';
+      document.getElementById('nc-btn-comprar-nuevo').style.display = 'none';
+      document.getElementById('nc-wizard-body').style.display = '';
+      document.getElementById('nc-steps').style.display = '';
+      document.getElementById('nc-mobile-step-info').style.display = '';
+      llenarSelectProveedores();
+      const sp = document.getElementById('nc-proveedor-select'); if (sp) sp.value = proveedorId;
+      const ivaCheck = document.getElementById('nc-iva-activo'); if (ivaCheck) ivaCheck.checked = false;
+      toggleIVA(false);
+      const obsEl = document.getElementById('nc-observaciones');
+      if (obsEl && !obsEl.value) obsEl.value = 'Producto nuevo creado directamente desde Compras';
+      elegirFormaPagoCompra('credito');
+      irAPaso(5);
+      showToast(`Producto "${nuevoProd.nombre}" creado. Ahora elige el plazo para pagar.`);
+      return;
+    }
+
     // Método de pago / estado / fecha que guardarCompra() lee del wizard
     // normal — se fuerzan aquí ya que este formulario los pide directamente.
     const selWizardMetodo = document.getElementById('nc-metodo-pago');
@@ -1192,6 +1448,9 @@ function resetNuevaCompraUI() {
   const obs = document.getElementById('nc-observaciones');
   if (obs) obs.value = '';
 
+  // Paso 5 — De contado (lo de siempre) hasta que se elija "Al crédito"
+  resetFormaPagoCompra();
+
   actualizarResumen();
 }
 
@@ -1217,6 +1476,8 @@ function irAPaso(paso) {
 
   // Al llegar al resumen (paso 4) actualizar
   if (paso === 4) actualizarResumen();
+  if (paso === 5 && esCompraCredito()) previewCuotasCompra();
+  if (paso === 7) actualizarFinalCompra();
   // Al llegar al paso 1, cargar proveedores en select
   if (paso === 1) llenarSelectProveedores();
 }
@@ -2171,6 +2432,11 @@ async function _guardarCompraInterno() {
   // aparte, en su propia tabla, y esta función termina aquí.
   if (STATE.modoOrden) {
     await guardarOrdenCompra();
+    return;
+  }
+  // Al crédito: todo en un solo paso en la base; nunca toca Caja.
+  if (esCompraCredito()) {
+    await guardarCompraCredito();
     return;
   }
 
@@ -3545,6 +3811,17 @@ async function initCompras() {
 
     // 5. KPIs y tabla principal
     await Promise.allSettled([loadKPIs(), loadCompras()]);
+
+    // Viene de Cuentas por pagar → "Compra al crédito": abre la compra ya en crédito.
+    try {
+      const qp = new URLSearchParams(location.search);
+      if (qp.get('credito') === '1') {
+        history.replaceState(null, '', location.pathname);
+        abrirNuevaCompra();
+        elegirFormaPagoCompra('credito');
+        elegirFormaPagoProductoNuevo('credito');
+      }
+    } catch (eQ) { console.warn('compra al crédito (url):', eQ); }
 
     if (window.Negocio360Tutorial) {
       const pasosCompras = [
