@@ -161,7 +161,7 @@ function getDateRange() {
       const y = new Date().getFullYear() - 1;
       return { from: `${y}-01-01`, to: `${y}-12-31` };
     }
-    case 'custom': return { from: R.fechaDesde||today, to: R.fechaHasta||today };
+    case 'custom': { let a = R.fechaDesde||today, b = R.fechaHasta||today; if (a > b) { const t = a; a = b; b = t; } return { from: a, to: b }; }
     default:       return { from: startOfMonthISO(), to: today };
   }
 }
@@ -402,9 +402,18 @@ function setPeriodo(p) {
   refreshAll();
 }
 
+// Mientras se escribe el año el navegador manda fechas a medias (0020-12-11): se ignoran hasta que estén completas.
+function fechaCompletaValida(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
+  if (!m) return false;
+  const y = +m[1];
+  return y >= 2000 && y <= 2100 && !isNaN(new Date(v + 'T12:00:00').getTime());
+}
 function onCustomDate() {
-  R.fechaDesde = document.getElementById('custom-from')?.value || '';
-  R.fechaHasta = document.getElementById('custom-to')?.value   || '';
+  const d = document.getElementById('custom-from')?.value || '';
+  const h = document.getElementById('custom-to')?.value   || '';
+  R.fechaDesde = fechaCompletaValida(d) ? d : '';
+  R.fechaHasta = fechaCompletaValida(h) ? h : '';
   if (R.fechaDesde && R.fechaHasta) {
     actualizarPeriodoInfo();
     refreshAll();
