@@ -201,6 +201,7 @@ function navigate(section) {
   if (section === 'actividad-clientes') window.AdminActividad?.cargar();
   if (section === 'agenda-cobros') window.AdminCobros?.cargar();
   if (section === 'alertas') window.AdminAlertas?.cargar();
+  if (section === 'sitio-publico') window.AdminSitio?.cargar();
 }
 
 // ── AUTENTICACIÓN & VERIFICACIÓN ADMIN ────────────────────

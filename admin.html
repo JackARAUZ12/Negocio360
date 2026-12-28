@@ -42,6 +42,7 @@
   <link rel="stylesheet" href="admin-actividad.css?v=20261205a" />
   <link rel="stylesheet" href="admin-cobros.css?v=20261205a" />
   <link rel="stylesheet" href="admin-alertas.css?v=20261205a" />
+  <link rel="stylesheet" href="admin-sitio.css?v=20261228a" />
 </head>
 <body>
 
@@ -183,6 +184,13 @@
           <path d="M16 2v4M8 2v4M3 10h18"/>
         </svg>
         Clientes por Período
+      </button>
+
+      <button class="nav-item" data-section="sitio-publico">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+        </svg>
+        Página pública
       </button>
 
       <button class="nav-item" data-section="tutoriales">
@@ -581,6 +589,11 @@
         <button type="button" class="btn-icon btn-primary btn-sm" id="cb-actualizar">↻ Actualizar</button>
       </div>
       <div id="cb-contenido"></div>
+    </section>
+
+    <!-- ══════════ PÁGINA: PÁGINA PÚBLICA (index.html) ══════════ -->
+    <section class="page-content" id="page-sitio-publico">
+      <div id="sp-app"></div>
     </section>
 
     <!-- ══════════ PÁGINA: ACTIVIDAD DE CLIENTES ══════════ -->
@@ -2209,7 +2222,7 @@
     }
   });
 </script>
-<script src="admin.js?v=20261205d"></script>
+<script src="admin.js?v=20261228a"></script>
 <script src="admin-freelancers.js?v=20261021a"></script>
 <script src="admin-estadisticas.js?v=20261112a"></script>
 <script src="admin-salud.js?v=20261118a"></script>
@@ -2217,6 +2230,8 @@
 <script src="admin-actividad.js?v=20261205a"></script>
 <script src="admin-cobros.js?v=20261205a"></script>
 <script src="admin-alertas.js?v=20261205a"></script>
+<script src="sitio-publico-default.js?v=20261228a"></script>
+<script src="admin-sitio.js?v=20261228a"></script>
 
 <script src="bienvenida-negocio360.js?v=15"></script>
 </body>
