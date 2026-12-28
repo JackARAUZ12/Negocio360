@@ -29,7 +29,8 @@
    TEMPORADAS: del 1 al 19 de octubre, tema "Octubre Rosa" (paleta
    rosa, logo rosa y lazo). Del 20 de octubre al 2 de noviembre, la
    escena de Halloween (ver escenaHalloween). Del 3 de noviembre al
-   6 de enero, la escena navideña (ver escenaNavidad). El resto del
+   27 de diciembre, la escena navideña (ver escenaNavidad); del 28 de
+   diciembre al 6 de enero, la de Año Nuevo (ver escenaAnioNuevo). El resto del
    año, la bienvenida normal.
    ============================================================ */
 (function () {
@@ -438,6 +439,296 @@ canvas.hw-sky { z-index: 0; } canvas.hw-fx { z-index: 6; }
     agenda(T.fraseC, function () { mostrarFrase(2); });
     agenda(T.saludo, function () { greet.classList.add('on'); });
     agenda(T.salir - 500, function () { el.classList.add('hw-out'); embersOn = false; });
+    agenda(T.salir, function () { cerrar(false); });
+  }
+
+  /* ============================================================
+     TEMPORADA AÑO NUEVO (28 dic – 6 ene): "Medianoche en Negocio360"
+     Escena nocturna (~8.2 s). MISMAS reglas que las demas: solo en
+     pantallas de entrada, una vez por sesion y por usuario, boton
+     "Saltar", tecla Esc, cierre de seguridad, respeta "reducir
+     animaciones" y, si algo falla, se quita sola sin tocar el sistema.
+     No guarda nada ni llama al servidor.
+     GUION:
+       0.0 s  Cielo de medianoche con estrellas; se dibuja el reloj-dial
+              (60 marcas) y una aguja dorada empieza a girar.
+       0.5 s  Cuenta regresiva 3 · 2 · 1 en el centro del dial.
+       2.45 s ¡Medianoche! Onda dorada, el logo estalla en su lugar,
+              confeti y cohetes que suben y explotan.
+       2.9 s  "¡Feliz Año Nuevo!" escrito a mano; 3.5 s el año cambia
+              (el ultimo digito rueda de 6 a 7).
+       4.3 s  "Controla tu negocio" -> "Vende mas" -> "Gana mas".
+       8.2 s  Cierre suave que revela el sistema.
+     Prueba en cualquier fecha: agregar ?bienvenida=anonuevo a la URL.
+     ============================================================ */
+  function esAnioNuevo() {
+    try {
+      var q = (location.search || '').toLowerCase();
+      if (q.indexOf('bienvenida=anonuevo') !== -1) return true;
+      if (/bienvenida=(normal|halloween|dial|navidad)/.test(q)) return false;
+      var d = new Date(), m = d.getMonth(), dia = d.getDate();
+      return (m === 11 && dia >= 28) || (m === 0 && dia <= 6);
+    } catch (_) { return false; }
+  }
+
+  function escenaAnioNuevo(REDUCIDO) {
+    var T = { dial: 100, c3: 500, c2: 1150, c1: 1800, bang: 2450, titulo: 2900, anio: 3500, rodar: 4000, fraseA: 4300, fraseB: 5100, fraseC: 5900, saludo: 6300, salir: 8200, seguridad: 10500 };
+    var LOGO = 'negocio360-isotipo.png';
+    try {   // tipografias (si no cargan, quedan una cursiva y una serif del sistema)
+      if (!document.getElementById('n360-an-font')) {
+        var lf = document.createElement('link'); lf.id = 'n360-an-font'; lf.rel = 'stylesheet';
+        lf.href = 'https://fonts.googleapis.com/css2?family=Great+Vibes&family=Cinzel:wght@600;700&display=swap'; document.head.appendChild(lf);
+      }
+    } catch (_) { /* sin letra especial */ }
+
+    var hoy = new Date(), mes = hoy.getMonth();
+    var ANIO = mes === 11 ? hoy.getFullYear() + 1 : hoy.getFullYear();
+    try { var mm = (location.search || '').match(/anio=(\d{4})/i); if (mm) ANIO = +mm[1]; } catch (_) {}
+    var base = String(ANIO).slice(0, 3), dNuevo = String(ANIO).slice(3), dViejo = String((ANIO - 1) % 10);
+
+    var style = document.createElement('style');
+    style.id = 'n360-welcome-style';
+    style.textContent = `
+#n360-welcome.an { position: fixed; inset: 0; z-index: 100000; overflow: hidden; color: #fff; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --L: min(32vh, 50vw, 250px); --D: calc(var(--L) * 1.62); --Y: 35vh; --oro: #e9c978; --oro2: #b98a2e;
+  background: radial-gradient(120% 90% at 50% 38%, #14245a 0%, #0a1238 42%, #050819 100%); opacity: 0; transition: opacity .6s ease; -webkit-tap-highlight-color: transparent; }
+#n360-welcome.an.an-on { opacity: 1; }
+#n360-welcome.an.an-exit { opacity: 0; transition: opacity .9s ease; pointer-events: none; }
+.an-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.an-aurora { position: absolute; left: 50%; top: var(--Y); width: calc(var(--D) * 2.4); height: calc(var(--D) * 2.4); transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(47,111,255,.34), rgba(47,111,255,.10) 55%, transparent 75%); opacity: 0; transition: opacity 1.2s ease; }
+#n360-welcome.an-dial .an-aurora { opacity: 1; }
+#n360-welcome.an-bang .an-aurora { background: radial-gradient(closest-side, rgba(233,201,120,.34), rgba(47,111,255,.14) 55%, transparent 75%); }
+.an-stage { position: absolute; left: 50%; top: var(--Y); width: var(--D); height: var(--D); transform: translate(-50%, -50%); }
+.an-dial { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.an-dial .tk { stroke: rgba(210,222,255,.55); stroke-width: 1.2; stroke-linecap: round; opacity: 0; }
+.an-dial .tk.big { stroke: rgba(233,201,120,.9); stroke-width: 2.2; }
+#n360-welcome.an-dial .an-dial .tk { opacity: 1; transition: opacity .4s ease var(--d); }
+#n360-welcome.an-bang .an-dial .tk { stroke: #fff2c4; animation: an-tk 1.1s ease-out both; animation-delay: var(--e); }
+@keyframes an-tk { 0% { opacity: 1; stroke-width: 3.4; filter: drop-shadow(0 0 4px #ffe29a); } 100% { opacity: 1; stroke-width: 1.2; filter: none; } }
+.an-dial .ring { fill: none; stroke: rgba(233,201,120,.55); stroke-width: 1.4; stroke-dasharray: 1; stroke-dashoffset: 1; }
+#n360-welcome.an-dial .an-dial .ring { stroke-dashoffset: 0; transition: stroke-dashoffset 1.6s cubic-bezier(.3,.6,.2,1); }
+.an-dial .arc { fill: none; stroke: url(#anGrad); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 5px rgba(233,201,120,.9)); }
+#n360-welcome.an-cuenta .an-dial .arc { stroke-dashoffset: 0; transition: stroke-dashoffset 2.35s linear; }
+#n360-welcome.an-bang .an-dial .arc { opacity: 0; transition: opacity .5s ease; }
+.an-hand { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+.an-hand i { position: absolute; left: -1px; bottom: 0; width: 2px; height: calc(var(--D) * .46); border-radius: 2px; background: linear-gradient(to top, rgba(233,201,120,0), #ffe9a8); transform-origin: 50% 100%; }
+.an-hand i::after { content: ''; position: absolute; left: -3px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: #fff6d6; box-shadow: 0 0 12px 3px rgba(255,226,150,.9); }
+#n360-welcome.an-cuenta .an-hand { opacity: 1; }
+#n360-welcome.an-cuenta .an-hand i { animation: an-gira 2.35s linear both; }
+#n360-welcome.an-bang .an-hand { opacity: 0; transition: opacity .3s ease; }
+@keyframes an-gira { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.an-count { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.an-count b { position: absolute; font: 700 calc(var(--L) * .78)/1 'Cinzel', Georgia, serif; color: #fff4cf; opacity: 0; transform: scale(.55); text-shadow: 0 0 28px rgba(233,201,120,.75), 0 0 6px rgba(255,255,255,.6); }
+.an-count b.on { animation: an-num 0.62s cubic-bezier(.2,.8,.25,1) both; }
+@keyframes an-num { 0% { opacity: 0; transform: scale(1.7); filter: blur(8px); } 35% { opacity: 1; transform: scale(1); filter: blur(0); } 78% { opacity: 1; transform: scale(.96); } 100% { opacity: 0; transform: scale(.7); filter: blur(3px); } }
+.an-logo { position: absolute; left: 50%; top: 50%; width: var(--L); height: var(--L); transform: translate(-50%, -50%) scale(.2); opacity: 0; }
+.an-logo .med { position: absolute; inset: -17%; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #ffffff 0%, #f1f5ff 55%, #d5e0fb 100%); box-shadow: 0 0 0 2px rgba(233,201,120,.95), 0 0 0 6px rgba(233,201,120,.22), 0 14px 50px rgba(0,0,0,.45), 0 0 70px 6px rgba(233,201,120,.35); }
+.an-logo img { position: relative; width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 12px rgba(20,60,160,.28)); }
+#n360-welcome.an-bang .an-logo { animation: an-logo .9s cubic-bezier(.2,1.25,.3,1) both; }
+@keyframes an-logo { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.2) rotate(-90deg); } 60% { opacity: 1; } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); } }
+.an-shock { position: absolute; left: 50%; top: 50%; width: var(--D); height: var(--D); margin: calc(var(--D) / -2) 0 0 calc(var(--D) / -2); border-radius: 50%; border: 3px solid rgba(255,235,170,.95); opacity: 0; pointer-events: none; }
+#n360-welcome.an-bang .an-shock { animation: an-shock 1.3s cubic-bezier(.15,.7,.25,1) both; }
+#n360-welcome.an-bang .an-shock.b { animation-delay: .18s; border-color: rgba(120,165,255,.8); }
+@keyframes an-shock { 0% { opacity: .95; transform: scale(.15); } 100% { opacity: 0; transform: scale(2.7); } }
+.an-flash { position: absolute; inset: 0; background: radial-gradient(circle at 50% var(--Y), rgba(255,244,200,.9), rgba(255,244,200,0) 55%); opacity: 0; pointer-events: none; }
+#n360-welcome.an-bang .an-flash { animation: an-flash .9s ease-out both; }
+@keyframes an-flash { 0% { opacity: .95; } 100% { opacity: 0; } }
+.an-lower { position: absolute; left: 0; right: 0; top: calc(var(--Y) + var(--D) / 2 + 1.2vh); text-align: center; padding: 0 16px; }
+.an-name { margin: 0; font-weight: 800; letter-spacing: -.01em; font-size: clamp(22px, 4.6vh, 36px); line-height: 1.1; color: #fff; opacity: 0; transform: translateY(8px); transition: opacity .6s ease, transform .6s ease; }
+.an-name .n { color: var(--oro); }
+#n360-welcome.an-titulo .an-name { opacity: .95; transform: none; }
+.an-title { font-family: 'Great Vibes', 'Snell Roundhand', 'Brush Script MT', cursive; font-size: clamp(32px, min(8.4vh, 13.2vw), 84px); line-height: 1.12; margin: .22em 0 0; padding: 0 .1em; white-space: nowrap;
+  background: linear-gradient(100deg, #b98a2e 0%, #ffe9a8 30%, #fff8dc 48%, #e9c978 66%, #b98a2e 100%); background-size: 220% 100%; background-position: 100% 0;
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; filter: drop-shadow(0 4px 16px rgba(233,201,120,.35));
+  clip-path: inset(-20% 100% -20% 0); }
+#n360-welcome.an-titulo .an-title { clip-path: inset(-20% -2% -20% 0); transition: clip-path 1.1s cubic-bezier(.3,.6,.2,1); animation: an-shim 2.6s ease-in-out 1.1s 2; }
+@keyframes an-shim { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+.an-year { display: inline-flex; align-items: center; justify-content: center; gap: .06em; font: 700 clamp(34px, 7.4vh, 66px)/1 'Cinzel', Georgia, serif; letter-spacing: .12em; margin: .12em 0 0;
+  color: #fff4cf; opacity: 0; transform: translateY(14px) scale(.94); text-shadow: 0 0 22px rgba(233,201,120,.55); }
+#n360-welcome.an-anio .an-year { opacity: 1; transform: none; transition: opacity .7s ease, transform .7s cubic-bezier(.2,.9,.3,1); }
+.an-year .odo { display: inline-block; height: 1em; overflow: hidden; vertical-align: top; }
+.an-year .odo span { display: block; height: 1em; line-height: 1; }
+.an-year .odo .col { display: block; transition: transform .8s cubic-bezier(.5,0,.15,1); }
+#n360-welcome.an-rueda .an-year .odo .col { transform: translateY(-1em); }
+.an-say { position: relative; height: 30px; margin-top: 1.1vh; }
+.an-say p { position: absolute; left: 0; right: 0; margin: 0; font-size: clamp(15px, 2.6vh, 20px); font-weight: 600; letter-spacing: .02em; color: rgba(220,230,255,.92); opacity: 0; transform: translateY(8px); transition: opacity .45s ease, transform .45s ease; }
+.an-say p.in { opacity: 1; transform: none; } .an-say p.out { opacity: 0; transform: translateY(-8px); }
+.an-say p.fin { color: var(--oro); font-weight: 800; }
+.an-greet { margin: 1.2vh 0 0; min-height: 18px; font-size: clamp(12px, 2vh, 15px); color: rgba(200,214,255,.8); opacity: 0; transition: opacity .6s ease; }
+.an-greet.on { opacity: 1; }
+.an-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.08); }
+.an-fill { height: 100%; width: 0; background: linear-gradient(90deg, #2f6fe0, #e9c978); transition: width .2s linear; }
+.an-skip { position: absolute; top: 14px; right: 18px; z-index: 5; background: rgba(255,255,255,.1); color: #dbe6ff; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; padding: 7px 16px; font: 600 13px/1 inherit; cursor: pointer; backdrop-filter: blur(6px); }
+.an-skip:hover { background: rgba(255,255,255,.2); } .an-skip:focus-visible { outline: 2px solid var(--oro); outline-offset: 2px; }
+@media (max-width: 560px) { .an-skip { right: 12px; top: 10px; } }
+@media (max-height: 520px) {
+  #n360-welcome.an { --L: min(30vh, 130px); --Y: 36vh; }
+  .an-name { font-size: clamp(18px, 6vh, 26px); } .an-title { font-size: clamp(28px, 10vh, 52px); } .an-year { font-size: clamp(26px, 9vh, 44px); }
+  .an-say { height: 22px; margin-top: 0; } .an-say p { font-size: 14px; } .an-greet { font-size: 11px; min-height: 13px; }
+}
+#n360-welcome.an-quieto, #n360-welcome.an-quieto * { transition: none !important; animation: none !important; }
+`;
+    document.head.appendChild(style);
+
+    /* ---- Reloj-dial: 60 marcas, anillo y arco dorado ---- */
+    var C = 100, marcas = '', i;
+    for (i = 0; i < 60; i++) {
+      var a = i / 60 * Math.PI * 2 - Math.PI / 2, big = i % 5 === 0, r1 = big ? 86 : 90, r2 = 97;
+      marcas += '<line class="tk' + (big ? ' big' : '') + '" style="--d:' + (i * 12) + 'ms;--e:' + (i * 14) + 'ms" x1="' + (C + Math.cos(a) * r1).toFixed(2) + '" y1="' + (C + Math.sin(a) * r1).toFixed(2) + '" x2="' + (C + Math.cos(a) * r2).toFixed(2) + '" y2="' + (C + Math.sin(a) * r2).toFixed(2) + '"/>';
+    }
+    var DIAL = '<svg class="an-dial" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="anGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b98a2e"/><stop offset=".5" stop-color="#ffe9a8"/><stop offset="1" stop-color="#e9c978"/></linearGradient></defs>' +
+      '<circle class="ring" cx="100" cy="100" r="98.5" pathLength="1" transform="rotate(-90 100 100)"/>' + marcas +
+      '<circle class="arc" cx="100" cy="100" r="80" pathLength="1" transform="rotate(-90 100 100)"/></svg>';
+    var letras = 'Negocio'.split('').map(function (c) { return '<span>' + c + '</span>'; }).join('') + '<span class="n">360</span>';
+    var cont = document.createElement('div');
+    cont.innerHTML =
+      '<div id="n360-welcome" class="an" role="dialog" aria-modal="true" aria-label="Feliz Año Nuevo desde Negocio360">' +
+        '<canvas class="an-cv" aria-hidden="true"></canvas>' +
+        '<div class="an-aurora"></div><div class="an-flash"></div>' +
+        '<div class="an-stage" aria-hidden="true">' + DIAL +
+          '<div class="an-hand"><i></i></div>' +
+          '<div class="an-count"><b>3</b><b>2</b><b>1</b></div>' +
+          '<div class="an-shock"></div><div class="an-shock b"></div>' +
+          '<div class="an-logo"><div class="med"></div><img src="' + LOGO + '" alt=""></div>' +
+        '</div>' +
+        '<div class="an-lower">' +
+          '<h1 class="an-name" aria-label="Negocio360">' + letras + '</h1>' +
+          '<div class="an-title" aria-hidden="true">¡Feliz Año Nuevo!</div>' +
+          '<div class="an-year" aria-hidden="true"><span>' + base + '</span><span class="odo"><span class="col"><span>' + dViejo + '</span><span>' + dNuevo + '</span></span></span></div>' +
+          '<div class="an-say" aria-hidden="true"><p>Controla tu negocio</p><p>Vende más</p><p class="fin">Gana más</p></div>' +
+          '<p class="an-greet" id="anGreet"></p>' +
+        '</div>' +
+        '<div class="an-bar"><div class="an-fill" id="anFill"></div></div>' +
+        '<button type="button" class="an-skip" id="anSkip">Saltar</button>' +
+      '</div>';
+    var el = cont.firstElementChild;
+    document.body.appendChild(el);
+
+    /* ---------- Control ---------- */
+    var $ = function (s) { return el.querySelector(s); };
+    var timers = [], raf = 0, cerrada = false, t0 = 0, tUlt = 0;
+    var cv = $('.an-cv'), ctx = cv.getContext('2d'), fillEl = $('#anFill'), greet = $('#anGreet');
+    var frases = Array.prototype.slice.call(el.querySelectorAll('.an-say p'));
+    var nums = Array.prototype.slice.call(el.querySelectorAll('.an-count b'));
+    var imgs = el.querySelectorAll('img');
+    for (var ii = 0; ii < imgs.length; ii++) imgs[ii].onerror = function () { this.style.visibility = 'hidden'; };   // sin logo: no queda un icono roto
+    function agenda(ms, fn) { timers.push(setTimeout(function () { if (!cerrada) { try { fn(); } catch (e) { /* un paso no rompe el resto */ } } }, ms)); }
+    function mostrarFrase(k) {   // la anterior sale primero: nunca se montan
+      var habia = false;
+      frases.forEach(function (p, j) { if (j !== k && p.classList.contains('in')) { p.classList.remove('in'); p.classList.add('out'); habia = true; } });
+      timers.push(setTimeout(function () { if (!cerrada) { frases[k].classList.remove('out'); frases[k].classList.add('in'); } }, habia ? 360 : 0));
+    }
+    (function () {
+      var h = hoy.getHours();
+      greet.textContent = (h < 12 ? 'Buenos días' : (h < 19 ? 'Buenas tardes' : 'Buenas noches')) + ' · ¡Que ' + ANIO + ' sea tu mejor año de ventas!';
+    })();
+
+    function quitar() {
+      try { window.removeEventListener('resize', ajusta); } catch (_) {}
+      if (el.parentNode) el.parentNode.removeChild(el);
+      var s = document.getElementById('n360-welcome-style'); if (s && s.parentNode) s.parentNode.removeChild(s);
+    }
+    function cerrar(rapido) {
+      if (cerrada) return;
+      cerrada = true; timers.forEach(clearTimeout); cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', alTeclado);
+      el.classList.add('an-exit'); setTimeout(quitar, rapido ? 600 : 1000);
+    }
+    function alTeclado(ev) { if (ev.key === 'Escape') cerrar(true); }
+    $('#anSkip').addEventListener('click', function () { cerrar(true); });
+    document.addEventListener('keydown', alTeclado);
+    setTimeout(function () { if (!cerrada) { cerrada = true; timers.forEach(clearTimeout); cancelAnimationFrame(raf); document.removeEventListener('keydown', alTeclado); quitar(); } }, T.seguridad);   // cierre de seguridad
+
+    if (REDUCIDO) {
+      el.classList.add('an-on', 'an-quieto', 'an-dial', 'an-bang', 'an-titulo', 'an-anio', 'an-rueda');
+      frases[2].classList.add('in', 'fin'); greet.classList.add('on'); fillEl.style.width = '100%';
+      var lg = $('.an-logo'); lg.style.opacity = 1; lg.style.transform = 'translate(-50%,-50%)';
+      setTimeout(function () { cerrar(true); }, 1800);
+      return;
+    }
+
+    /* ---------- Cielo: estrellas, cohetes, fuegos y confeti (un solo canvas) ---------- */
+    var W = 0, H = 0, dpr = 1, estrellas = [], parts = [], cohetes = [], tiras = [], movil = false;
+    var COLS = [['#ffe9a8', '#e9c978', '#fff6d6'], ['#9cc0ff', '#4f86ff', '#dbe8ff'], ['#ffffff', '#cfe0ff', '#ffe9a8'], ['#ffd27a', '#ff9f5a', '#fff0c8']];
+    function ajusta() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = el.clientWidth || window.innerWidth; H = el.clientHeight || window.innerHeight; movil = W < 640;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var n = Math.round(Math.min(130, W * H / 9000)); estrellas = [];
+      for (var k = 0; k < n; k++) estrellas.push({ x: Math.random() * W, y: Math.random() * H * .8, r: Math.random() * 1.3 + .3, f: Math.random() * 6.28, v: .8 + Math.random() * 1.8 });
+    }
+    window.addEventListener('resize', ajusta); ajusta();
+    function explota(x, y, escala) {
+      var pal = COLS[(Math.random() * COLS.length) | 0], n = Math.round((movil ? 56 : 96) * escala), sp = Math.max(2.6, Math.min(W, H * 1.5) / (movil ? 105 : 140)) * (.8 + escala * .3);
+      for (var k = 0; k < n; k++) {
+        var a = k / n * 6.2832 + Math.random() * .2, v = sp * (.45 + Math.random() * .75);
+        parts.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vida: 0, max: 66 + Math.random() * 36, col: pal[(Math.random() * 3) | 0], tam: 1.5 + Math.random() * 1.7, px: x, py: y });
+      }
+      parts.push({ x: x, y: y, vx: 0, vy: 0, vida: 0, max: 14, col: '#fff', tam: 9, px: x, py: y, destello: true });
+    }
+    function lanza(xf, yf, ms, escala) {   // cohete: sube y explota
+      cohetes.push({ x: W * xf + (Math.random() - .5) * 20, y0: H, x1: W * xf, y1: H * yf, t: performance.now(), dur: ms, esc: escala || 1, px: 0, py: H });
+    }
+    function confeti(n) {
+      var pal = ['#e9c978', '#ffe9a8', '#4f86ff', '#ffffff', '#9cc0ff', '#ffb84d'];
+      for (var k = 0; k < n; k++) tiras.push({ x: W * .5 + (Math.random() - .5) * W * .25, y: H * .33, vx: (Math.random() - .5) * 9, vy: -3 - Math.random() * 7, w: 4 + Math.random() * 5, h: 8 + Math.random() * 8, r: Math.random() * 6.28, vr: (Math.random() - .5) * .35, col: pal[(Math.random() * pal.length) | 0], f: Math.random() * 6.28 });
+    }
+    function cuadro(now) {
+      raf = requestAnimationFrame(cuadro);
+      var dt = Math.min(2.2, (now - (tUlt || now)) / 16.67); tUlt = now;
+      var t = now - t0, k;
+      ctx.clearRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+      for (k = 0; k < estrellas.length; k++) { var s = estrellas[k], al = .35 + .65 * Math.abs(Math.sin(s.f + t * .001 * s.v)); ctx.fillStyle = 'rgba(220,232,255,' + al.toFixed(2) + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.2832); ctx.fill(); }
+      ctx.globalCompositeOperation = 'lighter';
+      for (k = cohetes.length - 1; k >= 0; k--) {
+        var c = cohetes[k], u = Math.min(1, (now - c.t) / c.dur), e = 1 - Math.pow(1 - u, 2.2);
+        var cx = c.x + (c.x1 - c.x) * e, cy = c.y0 + (c.y1 - c.y0) * e;
+        ctx.strokeStyle = 'rgba(255,230,160,.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(c.px || cx, c.py || cy); ctx.lineTo(cx, cy); ctx.stroke();
+        ctx.fillStyle = '#fff7d8'; ctx.beginPath(); ctx.arc(cx, cy, 2.2, 0, 6.2832); ctx.fill();
+        c.px = cx; c.py = cy;
+        if (u >= 1) { explota(cx, cy, c.esc); cohetes.splice(k, 1); }
+      }
+      for (k = parts.length - 1; k >= 0; k--) {
+        var p = parts[k]; p.vida += dt;
+        if (p.vida >= p.max) { parts.splice(k, 1); continue; }
+        var f = 1 - p.vida / p.max;
+        if (p.destello) { var rr = 14 + (1 - f) * 34, gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr); gr.addColorStop(0, 'rgba(255,240,190,' + (f * .95).toFixed(2) + ')'); gr.addColorStop(1, 'rgba(255,200,110,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, 6.2832); ctx.fill(); continue; }
+        p.px = p.x; p.py = p.y; p.vx *= Math.pow(.985, dt); p.vy = p.vy * Math.pow(.985, dt) + .045 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        ctx.strokeStyle = p.col; ctx.globalAlpha = Math.max(0, f); ctx.lineWidth = p.tam; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y); ctx.stroke();
+        ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.tam * .9, 0, 6.2832); ctx.fill();
+      }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      for (k = tiras.length - 1; k >= 0; k--) {
+        var q = tiras[k]; q.vy += .16 * dt; q.vx *= Math.pow(.992, dt); q.x += q.vx * dt; q.y += q.vy * dt * .55 + Math.sin(q.f += .08 * dt) * .6; q.r += q.vr * dt;
+        if (q.y > H + 20) { tiras.splice(k, 1); continue; }
+        ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.r); ctx.fillStyle = q.col; ctx.globalAlpha = .92; ctx.fillRect(-q.w / 2, -q.h / 2, q.w, q.h * Math.abs(Math.cos(q.f))); ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      fillEl.style.width = Math.min(100, t / T.salir * 100).toFixed(1) + '%';
+    }
+
+    t0 = performance.now(); raf = requestAnimationFrame(cuadro);
+    requestAnimationFrame(function () { el.classList.add('an-on'); });
+    agenda(T.dial, function () { el.classList.add('an-dial'); });
+    agenda(T.c3 - 120, function () { el.classList.add('an-cuenta'); });
+    agenda(T.c3, function () { nums[0].classList.add('on'); });
+    agenda(T.c2, function () { nums[1].classList.add('on'); });
+    agenda(T.c1, function () { nums[2].classList.add('on'); });
+    agenda(T.c1 + 150, function () { lanza(.22, .26, 650, .9); lanza(.78, .3, 700, .9); });
+    agenda(T.bang, function () { el.classList.add('an-bang'); confeti(movil ? 70 : 120); lanza(.5, .16, 700, 1.25); });
+    agenda(T.bang + 500, function () { lanza(.15, .2, 760, 1); lanza(.86, .22, 760, 1); });
+    agenda(T.titulo, function () { el.classList.add('an-titulo'); });
+    agenda(T.anio, function () { el.classList.add('an-anio'); lanza(.3, .14, 800, 1.1); });
+    agenda(T.rodar, function () { el.classList.add('an-rueda'); });
+    agenda(T.fraseA, function () { mostrarFrase(0); lanza(.7, .12, 800, 1.1); });
+    agenda(T.fraseB, function () { mostrarFrase(1); lanza(.2, .2, 800, 1); });
+    agenda(T.fraseC, function () { mostrarFrase(2); lanza(.82, .16, 800, 1); lanza(.4, .12, 850, 1.2); });
+    agenda(T.saludo, function () { greet.classList.add('on'); });
+    agenda(T.salir - 500, function () { lanza(.5, .22, 600, 1.3); });
     agenda(T.salir, function () { cerrar(false); });
   }
 
@@ -1150,6 +1441,9 @@ canvas.nb-dust { position: absolute; inset: 0; width: 100%; height: 100%; opacit
     try { REDUCIDO = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
 
     // Temporada navideña (3 nov – 6 ene): escena propia, mismas reglas.
+    // Año Nuevo (28 dic – 6 ene): escena propia de medianoche, mismas reglas.
+    if (esAnioNuevo()) { escenaAnioNuevo(REDUCIDO); return; }
+
     if (esNavidad()) { escenaNavidad(REDUCIDO); return; }
 
     // Temporada de Halloween (20 oct – 2 nov): escena propia, mismas reglas.
