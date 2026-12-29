@@ -54,6 +54,7 @@ const STATE = {
   filtroActivo: 'todos',
   categoriaActiva: 'productos', // 'productos' | 'servicios' | 'materia_prima' -- pestaña principal, separada del filtro secundario
   ordenActivo:  'az',    // A-Z por nombre, predeterminado -- coincide con la opción ya marcada en el <select>
+  filtroCategoria: '',   // categoría elegida en el filtro (clave normalizada; '__sin__' = sin categoría; '' = todas)
   filtroMarca:  '',      // proveedor_id seleccionado en el filtro secundario "Marca / Proveedor"
   proveedores:  [],       // catálogo de marcas/proveedores (tabla "proveedores", ya existente para Compras)
   escalasPorProducto: {}, // { producto_id: [{id,nombre,precio,orden}, ...] } — solo productos tipo_precio='escala'
@@ -1889,7 +1890,65 @@ function actualizarContadoresCategorias() {
   const elM = $('catCountMateriaPrima'); if (elM) elM.textContent = nMateriaPrima;
 }
 
+// ============================================================
+// FILTRO POR CATEGORÍA (solo lectura: nunca cambia un producto)
+// La categoría es texto libre que escribe el cliente, así que
+// "Bebidas", "BEBIDAS " y "bebidas" se agrupan como una sola
+// (sin importar mayúsculas, espacios ni tildes). En la lista se
+// muestra la forma más usada. "Sin categoría" = vacía.
+// ============================================================
+function claveCategoria(txt) {
+  const t = String(txt == null ? '' : txt).replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  try { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); } catch (_) { return t.toLowerCase(); }
+}
+function listaPorPestana(lista) {
+  switch (STATE.categoriaActiva) {
+    case 'servicios':     return lista.filter(p => p.tipo === 'servicio');
+    case 'materia_prima': return lista.filter(p => p.es_materia_prima === true);
+    default:              return lista.filter(p => p.tipo === 'producto' && !p.es_materia_prima);
+  }
+}
+let _firmaOpcionesCategoria = '';
+function actualizarOpcionesCategoria() {
+  const sel = $('filtroCategoria');
+  if (!sel) return;
+  // Opciones según la pestaña activa (Productos / Servicios / Materia prima)
+  const grupos = new Map(); let sinCat = 0;
+  listaPorPestana(STATE.productos || []).forEach(p => {
+    const k = claveCategoria(p.categoria);
+    if (!k) { sinCat++; return; }
+    let g = grupos.get(k);
+    if (!g) { g = { k, n: 0, formas: new Map() }; grupos.set(k, g); }
+    g.n++;
+    const forma = String(p.categoria).replace(/\s+/g, ' ').trim();
+    g.formas.set(forma, (g.formas.get(forma) || 0) + 1);
+  });
+  const opciones = [...grupos.values()].map(g => {
+    // La forma más usada; si empatan, la mejor escrita (con tilde y mayúscula inicial)
+    const puntos = (f, n) => n * 100 + (/[áéíóúñü]/i.test(f) ? 2 : 0) + (/^[A-ZÁÉÍÓÚÑ][^A-ZÁÉÍÓÚÑ]*$/.test(f.split(' ')[0]) ? 1 : 0);
+    let mejor = '', max = -1;
+    g.formas.forEach((n, f) => { const pt = puntos(f, n); if (pt > max || (pt === max && f < mejor)) { mejor = f; max = pt; } });
+    return { k: g.k, nombre: mejor, n: g.n };
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+  // Si la categoría elegida ya no existe en esta pestaña, vuelve a "Todas"
+  if (STATE.filtroCategoria && STATE.filtroCategoria !== '__sin__' && !grupos.has(STATE.filtroCategoria)) STATE.filtroCategoria = '';
+  if (STATE.filtroCategoria === '__sin__' && !sinCat) STATE.filtroCategoria = '';
+  const firma = STATE.categoriaActiva + '|' + sinCat + '|' + opciones.map(o => o.k + ':' + o.nombre + ':' + o.n).join('|');
+  if (firma !== _firmaOpcionesCategoria) {
+    _firmaOpcionesCategoria = firma;
+    sel.innerHTML = `<option value="">Todas las categorías</option>`
+      + opciones.map(o => `<option value="${escHtml(o.k)}">${escHtml(o.nombre)} (${o.n})</option>`).join('')
+      + (sinCat ? `<option value="__sin__">Sin categoría (${sinCat})</option>` : '');
+  }
+  sel.value = STATE.filtroCategoria;
+  // Sin categorías en esta pestaña: el filtro no tiene nada que mostrar
+  sel.style.display = opciones.length ? '' : 'none';
+  sel.classList.toggle('filtro-activo', !!STATE.filtroCategoria);
+}
+
 function aplicarFiltros() {
+  try { actualizarOpcionesCategoria(); } catch (e) { console.warn('filtro categoría:', e); STATE.filtroCategoria = ''; }
   let lista = [...STATE.productos];
   const q   = STATE.busqueda.toLowerCase().trim();
 
@@ -1920,6 +1979,13 @@ function aplicarFiltros() {
     // FIX: usa helper para evitar falsos positivos (0 <= 0)
     case 'stock_bajo': lista = lista.filter(p => esStockBajo(p)); break;
     default: break; // "todos": no se filtra mas, ya viene acotado por la categoria
+  }
+
+  // Filtro por categoría (opcional)
+  if (STATE.filtroCategoria === '__sin__') {
+    lista = lista.filter(p => !claveCategoria(p.categoria));
+  } else if (STATE.filtroCategoria) {
+    lista = lista.filter(p => claveCategoria(p.categoria) === STATE.filtroCategoria);
   }
 
   // Filtro secundario: Marca / Proveedor (opcional, independiente de filtroActivo)
@@ -1960,7 +2026,7 @@ function esCelularPV() {
 function vistaCel(lista) {
   const total = lista.length;
   // La tanda vuelve a empezar solo cuando cambia la búsqueda, la pestaña, el filtro o el orden.
-  const firma = [STATE.busqueda, STATE.categoriaActiva, STATE.filtroActivo, STATE.filtroMarca, STATE.ordenActivo].join('|');
+  const firma = [STATE.busqueda, STATE.categoriaActiva, STATE.filtroActivo, STATE.filtroCategoria, STATE.filtroMarca, STATE.ordenActivo].join('|');
   if (firma !== PV.firma) { PV.firma = firma; PV.mostrar = PV.tanda; }
   let r = lista;
   if (esCelularPV() && total > PV.mostrar) r = lista.slice(0, PV.mostrar);
@@ -4739,6 +4805,14 @@ function initEventos() {
       aplicarFiltros();
     });
   });
+
+  const filtroCategoria = $('filtroCategoria');
+  if (filtroCategoria) {
+    filtroCategoria.addEventListener('change', (e) => {
+      STATE.filtroCategoria = e.target.value;
+      aplicarFiltros();
+    });
+  }
 
   const filtroMarca = $('filtroMarca');
   if (filtroMarca) {

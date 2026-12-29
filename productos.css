@@ -918,6 +918,13 @@ img { max-width: 100%; }
   flex-wrap: wrap;
 }
 
+/* Filtro por categoría: se nota cuando está aplicado */
+#filtroCategoria.filtro-activo {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  font-weight: 600;
+}
+
 .results-count {
   font-size: 12.5px;
   color: var(--text-muted);
@@ -1691,6 +1698,8 @@ img { max-width: 100%; }
     margin-left: 0;
     flex-wrap: wrap;
   }
+  /* En el celular, el filtro de categoría ocupa toda la fila (fácil de tocar) */
+  #filtroCategoria { max-width: none !important; width: 100%; }
 
   .page-header { flex-direction: column; gap: 12px; }
   .page-header-actions { width: 100%; }
