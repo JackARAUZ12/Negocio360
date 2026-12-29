@@ -18,6 +18,8 @@
     const st = document.createElement('style'); st.id = 'tpd-css';
     st.textContent = `
 .tpd-fondo *,.tpd-fondo *::before,.tpd-fondo *::after{box-sizing:border-box}
+.tpd-fondo [hidden]{display:none!important}
+.tpd-corto{display:none}
 .tpd-fondo{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px}
 .tpd{width:100%;max-width:1120px;max-height:94vh;display:flex;flex-direction:column;background:var(--bg-card,#fff);color:var(--text,#0f172a);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden}
 .tpd-cab{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border,#e2e8f0)}
@@ -42,7 +44,9 @@
 .tpd-btn.prim{background:#2563eb;border-color:#2563eb;color:#fff}.tpd-btn:disabled{opacity:.6;cursor:not-allowed}
 .tpd-abrir{display:flex;align-items:center;gap:12px;border:1px dashed var(--border,#cbd5e1);border-radius:12px;padding:10px 12px;margin:6px 0 12px}
 .tpd-abrir b{display:block}.tpd-abrir small{color:var(--text-secondary,#64748b)}
-@media (max-width:820px){.tpd-cuerpo{grid-template-columns:1fr;grid-auto-rows:max-content}.tpd-der,.tpd-izq{min-height:auto;overflow:visible}.tpd-der{order:-1}.tpd-g{grid-template-columns:1fr}.tpd{max-height:100vh;border-radius:0}.tpd-fondo{padding:0}}`;
+@media (max-width:820px){.tpd-cuerpo{grid-template-columns:1fr;grid-auto-rows:max-content}.tpd-der,.tpd-izq{min-height:auto;overflow:visible}.tpd-der{order:-1}.tpd-g{grid-template-columns:1fr}.tpd{max-height:100vh;height:100%;border-radius:0}.tpd-fondo{padding:0}
+.tpd-pie{padding:10px 12px calc(10px + env(safe-area-inset-bottom));gap:8px;flex-wrap:nowrap}.tpd-pie>span{display:none}.tpd-pie .tpd-btn{flex:1;padding:11px 8px;font-size:14px;white-space:nowrap}.tpd-largo{display:none}.tpd-corto{display:inline}
+.tpd-cab{padding:12px 14px}.tpd-cab p{font-size:12px}.tpd-izq,.tpd-der{padding:12px 14px}}`;
     document.head.appendChild(st);
   }
 
@@ -149,10 +153,10 @@
         </div>
       </div>
       <div class="tpd-pie">
-        <button class="tpd-btn" type="button" data-prueba>🖨️ Imprimir prueba</button>
+        <button class="tpd-btn" type="button" data-prueba>🖨️ <span class="tpd-largo">Imprimir prueba</span><span class="tpd-corto">Prueba</span></button>
         <span style="flex:1"></span>
         <button class="tpd-btn" type="button" data-cerrar>Cancelar</button>
-        <button class="tpd-btn prim" type="button" data-guardar>Guardar diseño</button>
+        <button class="tpd-btn prim" type="button" data-guardar>Guardar<span class="tpd-largo"> diseño</span></button>
       </div></div>`;
     document.body.appendChild(f);
     f.addEventListener('click', e => {
@@ -188,7 +192,7 @@
     if (D.qr === 'enlace' && !D.qr_url) { toast('Escribe el enlace del QR (https://…) o elige otra opción de QR', 'error'); return; }
     const s = est();
     if (!s.userId || typeof sb === 'undefined') { toast('Sesión no lista. Recarga la página.', 'error'); return; }
-    guardando = true; btn.disabled = true; const t = btn.textContent; btn.textContent = 'Guardando…';
+    guardando = true; btn.disabled = true; const t = btn.innerHTML; btn.textContent = 'Guardando…';
     const valor = D.plantilla === 'clasico' ? null : Object.assign({}, D, { guardado_en: new Date().toISOString() });
     try {
       const { data, error } = await sb.from('configuracion_venta_rapida').update({ diseno_ticket: valor, updated_at: new Date().toISOString() })
@@ -201,7 +205,7 @@
       toast('🎨 Diseño del ticket guardado: ' + (TP().PLANTILLAS.find(p => p.id === D.plantilla) || {}).nombre, 'success');
     } catch (e) {
       toast('No se pudo guardar el diseño. Revisa tu conexión e intenta de nuevo.', 'error');
-    } finally { guardando = false; btn.disabled = false; btn.textContent = t; }
+    } finally { guardando = false; btn.disabled = false; btn.innerHTML = t; }
   }
 
   /* Botón dentro de la configuración del ticket */
