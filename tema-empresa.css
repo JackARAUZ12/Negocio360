@@ -51,12 +51,16 @@ html.n360-empresa[data-theme="dark"] {
 /* ---------- Letra ---------- */
 html.n360-empresa body { font-family: var(--font-main); -webkit-font-smoothing: antialiased; }
 html.n360-empresa h1, html.n360-empresa h2, html.n360-empresa .header-title, html.n360-empresa .page-title,
-html.n360-empresa .greeting-text h1, html.n360-empresa .modal-title, html.n360-empresa .kpi-value,
-html.n360-empresa .stat-card-value, html.n360-empresa .logo-text, html.n360-empresa .sidebar-logo-text {
+html.n360-empresa .greeting-text h1, html.n360-empresa .modal-title,
+html.n360-empresa .logo-text, html.n360-empresa .sidebar-logo-text {
   font-family: 'Sora', 'Inter', system-ui, sans-serif; letter-spacing: -.02em;
 }
 html.n360-empresa .kpi-value, html.n360-empresa .stat-card-value { font-variant-numeric: tabular-nums; }
 html.n360-empresa .kpi-value .currency-symbol { margin-right: 4px; letter-spacing: 0; }
+/* Montos: letra compacta y nunca partidos a la mitad (NIO 0.0 / 0) */
+html.n360-empresa .kpi-value, html.n360-empresa .stat-card-value { font-family: 'Inter', system-ui, sans-serif; letter-spacing: -.01em; }
+html.n360-empresa .kpi-value { overflow-wrap: normal; word-break: keep-all; }
+@media (max-width: 640px) { html.n360-empresa .kpi-value { font-size: 15.5px; } html.n360-empresa .kpi-value .currency-symbol { margin-right: 2px; } }
 
 /* ---------- Menú lateral: siempre grafito ---------- */
 html.n360-empresa #sidebar {

@@ -12,7 +12,7 @@
   'use strict';
   var CLAVE = 'n360_tema_empresa';
   var CSS_ID = 'n360-tema-empresa-css';
-  var VERSION = '20261229a';
+  var VERSION = '20261229b';
 
   function uidSesion() {
     try {
