@@ -1966,7 +1966,7 @@
     // administrador ya lo hubiera suspendido. Esto corre en TODAS las
     // páginas porque perfiles-guard.js se carga en todas.
     const { data: cuentaEstado } = await PG.client
-      .from('usuarios').select('estado_cuenta, limite_perfiles').eq('auth_user_id', PG.authUserId).maybeSingle();
+      .from('usuarios').select('estado_cuenta, limite_perfiles, plan').eq('auth_user_id', PG.authUserId).maybeSingle();
     const estado = cuentaEstado?.estado_cuenta || 'activa';
     PG.limitePerfiles = cuentaEstado?.limite_perfiles || 5;
     // EN VIVO: desde aquí se revisa cada pocos segundos si el administrador
@@ -1976,6 +1976,9 @@
       mostrarBloqueoCuenta(estado);
       return;
     }
+
+    // PLAN BÁSICO (US$5): esa cuenta usa su propio sistema sencillo (basico.html).
+    if (cuentaEstado?.plan === 'basico') { location.replace('basico.html'); return; }
 
     // CUENTAS INDEPENDIENTES DE CATÁLOGO360: si esta cuenta se registró
     // solo para Catálogo360 (nunca fue ni será cliente completo de
