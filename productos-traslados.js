@@ -372,6 +372,7 @@ async function abrirHistorialTraslados() {
       .or(`auth_user_id.eq.${STATE.user.id},auth_user_destino.eq.${STATE.user.id}`).order('fecha', { ascending: false }).limit(100);
     if (error) throw error;
     if (!data || !data.length) { cont.innerHTML = '<p style="padding:24px;text-align:center;color:var(--text-muted)">Todavía no hay traslados. Usa “Trasladar varios”.</p>'; return; }
+    const esEmpresa = trEsEmpresa();
     cont.innerHTML = data.map(t => {
       const mio = t.auth_user_id === STATE.user.id;
       const reciente = (Date.now() - new Date(t.fecha).getTime()) < 24 * 3600 * 1000;
@@ -380,11 +381,13 @@ async function abrirHistorialTraslados() {
           <div><strong>${escHtml(t.numero)}</strong> · ${mio ? 'enviado a' : 'recibido de otra cuenta, destino'} <b>${escHtml(t.destino_nombre || '—')}</b>
             <div style="font-size:12px;color:var(--text-muted)">${new Date(t.fecha).toLocaleString('es-NI')}${t.nota ? ' · ' + escHtml(t.nota) : ''}</div></div>
           <div style="text-align:right;font-size:12.5px">${t.total_productos} prod. · ${trFmt(Number(t.total_unidades))} u. · C$ ${trMoneda(t.total_costo)}
-            <div>${t.estado === 'anulado' ? '<span style="color:var(--danger);font-weight:600">ANULADO</span>' : '<span style="color:var(--success);font-weight:600">Completado</span>'}</div></div>
+            <div>${t.estado === 'anulado' ? '<span style="color:var(--danger);font-weight:600">ANULADO</span>' : '<span style="color:var(--success);font-weight:600">Completado</span>'}</div>
+            ${esEmpresa ? trEstadoRecepcion(t) : ''}</div>
         </div>
         <div style="margin-top:8px;display:flex;gap:8px">
           <button class="btn btn-secondary btn-sm" onclick="trVerDetalle('${t.id}', this)">Ver detalle</button>
           ${mio && t.estado === 'completado' && reciente ? `<button class="btn btn-secondary btn-sm" style="color:var(--danger)" onclick="trAnular('${t.id}', '${escHtml(t.numero)}')">Anular</button>` : ''}
+          ${esEmpresa && !mio && t.estado === 'completado' && !t.recibido_en ? `<button class="btn btn-primary btn-sm" onclick="trConfirmarRecibido('${t.id}', true, this)">✔ Todo llegó bien</button><button class="btn btn-secondary btn-sm" onclick="trConfirmarRecibido('${t.id}', false, this)">⚠ Llegó con diferencia</button>` : ''}
         </div>
         <div id="trDet-${t.id}" style="display:none;margin-top:8px"></div></div>`;
     }).join('');
@@ -409,6 +412,47 @@ async function trVerDetalle(id, btn) {
   } catch (e) { cont.innerHTML = '<span style="color:var(--danger)">No se pudo cargar el detalle.</span>'; }
 }
 
+/* ---------- Plan Empresa: confirmar lo recibido (solo deja constancia; no mueve stock) ---------- */
+function trEsEmpresa() {
+  try { const p = window.ModulosGuard && ModulosGuard.planActual && ModulosGuard.planActual(); return !!(p && p.plan === 'empresa'); } catch (_) { return false; }
+}
+function trEstadoRecepcion(t) {
+  if (t.estado !== 'completado') return '';
+  if (!t.recibido_en) return '<div style="color:var(--warning);font-weight:600;font-size:12px">⏳ Esperando confirmación</div>';
+  const f = new Date(t.recibido_en).toLocaleString('es-NI');
+  return t.recibido_ok === false
+    ? `<div style="color:var(--danger);font-weight:600;font-size:12px" title="${escHtml(t.recibido_nota || '')}">⚠ Llegó con diferencia · ${escHtml(f)}</div>${t.recibido_nota ? `<div style="font-size:11.5px;color:var(--text-muted);max-width:260px">${escHtml(t.recibido_nota)}</div>` : ''}`
+    : `<div style="color:var(--success);font-weight:600;font-size:12px">✔ Recibido · ${escHtml(f)}</div>`;
+}
+const trConfirmando = new Set();
+async function trConfirmarRecibido(id, ok, btn) {
+  if (trConfirmando.has(id)) return;
+  let nota = null;
+  if (!ok) {
+    nota = prompt('¿Qué faltó o qué llegó diferente?\n(Ej.: faltaron 2 cajas de cloro)');
+    if (nota === null) return;
+    nota = nota.trim();
+    if (!nota) { showToast('error', 'Falta el detalle', 'Escribe qué faltó o qué llegó diferente'); return; }
+  } else if (!confirm('¿Confirmas que recibiste todo lo de este traslado?\n\nSolo deja constancia para el dueño: el inventario ya entró cuando lo enviaron.')) return;
+  trConfirmando.add(id);
+  const botones = btn && btn.parentNode ? btn.parentNode.querySelectorAll('button') : [];
+  botones.forEach(b => { b.disabled = true; });
+  try {
+    let por = '';
+    try { const p = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); por = (p && p.nombre) || ''; } catch (_) {}
+    const { data, error } = await supabaseClient.rpc('confirmar_recepcion_traslado', { p_id: id, p_ok: ok, p_nota: nota, p_por: por || null });
+    if (error) throw error;
+    if (data && data.ok === false) { showToast('error', 'No se pudo confirmar', data.mensaje || ''); trConfirmando.delete(id); }
+    else showToast('success', ok ? 'Recibido ✔' : 'Anotado con diferencia', 'El dueño ya lo ve en su Centro de Empresa');   // queda bloqueado: ya se confirmó
+    abrirHistorialTraslados();
+  } catch (e) {
+    console.error('trConfirmarRecibido:', e);
+    showToast('error', 'No se pudo guardar', 'Revisa tu conexión e intenta de nuevo');
+    botones.forEach(b => { b.disabled = false; });
+    trConfirmando.delete(id);
+  }
+}
+
 async function trAnular(id, numero) {
   if (!confirm(`¿Anular el traslado ${numero}? El stock volverá a tu inventario y se descontará del destino (solo si el destino no ha vendido ni usado lo recibido).`)) return;
   try {
@@ -425,3 +469,4 @@ async function trAnular(id, numero) {
 
 window.abrirTrasladoLote = abrirTrasladoLote;
 window.abrirHistorialTraslados = abrirHistorialTraslados;
+window.trConfirmarRecibido = trConfirmarRecibido;

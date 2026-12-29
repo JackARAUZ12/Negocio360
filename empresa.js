@@ -57,9 +57,8 @@
     { cat: 'Inventario', key: 'etiquetas_precio', icon: '🏷️', label: 'Etiquetas de precio', desc: 'Imprime etiquetas para tus estantes.', archivo: 'etiquetas-precio.html' },
     { cat: 'Inventario', key: 'calculadora_precio', icon: '🧮', label: 'Calculadora costo-precio', desc: 'Calcula tu precio con el margen que quieres.', archivo: 'calculadora-precio.html' },
     { cat: 'Inventario', key: 'produccion', icon: '🏭', label: 'Producción y recetas', desc: 'Fabrica productos con materia prima.', archivo: 'produccion.html' },
-    { cat: 'Control e inteligencia', key: 'estadisticas', icon: '📈', label: 'Estadísticas', desc: 'Gráficas y tendencias del negocio.', archivo: 'estadisticas.html', reco: 1 },
-    { cat: 'Control e inteligencia', key: 'notificaciones', icon: '🔔', label: 'Notificaciones', desc: 'Avisos y alertas del sistema.', archivo: 'notificaciones.html', reco: 1 },
-    { cat: 'Control e inteligencia', key: 'asistente', icon: '🤖', label: 'Asistente IA', desc: 'Pregúntale a tu negocio en palabras.', archivo: 'asistente.html' },
+    { cat: 'Control', key: 'estadisticas', icon: '📈', label: 'Estadísticas', desc: 'Gráficas y tendencias del negocio.', archivo: 'estadisticas.html', reco: 1 },
+    { cat: 'Control', key: 'notificaciones', icon: '🔔', label: 'Notificaciones', desc: 'Avisos y alertas del sistema.', archivo: 'notificaciones.html', reco: 1 },
   ];
   const LOTES = { maneja_lotes_vencimiento: true };
   const RUBROS = [
@@ -77,7 +76,7 @@
     { key: 'r_microfinanciera', flag: 'usa_modulo_microfinanciera', icon: '💼', label: 'Microfinanciera', desc: 'Préstamos, cobradores y cartera.', archivo: 'microfinanciera.html' },
     { key: 'r_agua', flag: 'usa_modulo_agua', icon: '💧', label: 'Agua potable', desc: 'Abonados, lecturas y cobros.', archivo: 'agua.html' },
   ];
-  const CATS = ['Dinero y crédito', 'Personal', 'Ventas y clientes', 'Inventario', 'Control e inteligencia'];
+  const CATS = ['Dinero y crédito', 'Personal', 'Ventas y clientes', 'Inventario', 'Control'];
 
   /* ---------------- Estado ---------------- */
   const E = { uid: null, usuario: null, cfg: null, plan: null, centro: null, periodo: 'hoy', cuenta: 'todas', vista: 'inicio', ocupado: new Set(), filtroMods: '' };
@@ -170,7 +169,7 @@
       { g: 'Centro', items: [{ v: 'inicio', icon: '🏠', label: 'Inicio' }] },
       { g: 'Operación', items: [ESENCIALES[0], ESENCIALES[1], ESENCIALES[2], ESENCIALES[3]] },
       { g: 'Dinero', items: [ESENCIALES[4], ESENCIALES[5], ESENCIALES[6]] },
-      { g: 'Empresa', items: [{ v: 'sucursales', icon: '🏬', label: 'Sucursales' }, { v: 'modulos', icon: '🧩', label: 'Mis módulos' }] },
+      { g: 'Empresa', items: [{ v: 'sucursales', icon: '🏬', label: 'Sucursales' }, { v: 'traslados', icon: '🚚', label: 'Traslados' }, { v: 'modulos', icon: '🧩', label: 'Mis módulos' }] },
       { g: 'Tus módulos', items: tus },
     ];
   }
@@ -227,10 +226,11 @@
   /* ---------------- Rutas ---------------- */
   function enrutar() {
     const v = (location.hash || '#inicio').slice(1).split('?')[0];
-    E.vista = ['inicio', 'modulos', 'sucursales'].includes(v) ? v : 'inicio';
+    E.vista = ['inicio', 'modulos', 'sucursales', 'traslados'].includes(v) ? v : 'inicio';
     marcarActivo(); cerrarCajon();
     if (E.vista === 'inicio') vistaInicio();
     else if (E.vista === 'modulos') vistaModulos();
+    else if (E.vista === 'traslados') vistaTraslados();
     else vistaSucursales();
     try { $('#e-vista').focus({ preventScroll: true }); } catch (_) {}
     window.scrollTo(0, 0);
@@ -247,6 +247,8 @@
     if (error || !data) { if (!silencioso) errorCentro(); return; }
     if (data.ok === false) { location.replace('dashboard.html?detalle=1'); return; }
     E.centro = data;
+    await cargarPendientesTraslados();
+    if (yo !== pidiendo) return;
     if (E.cuenta !== 'todas' && !(data.cuentas || []).some(c => c.id === E.cuenta)) E.cuenta = 'todas';
     if (E.vista === 'inicio') pintarInicio(data);
     else if (E.vista === 'sucursales') vistaSucursales();
@@ -416,6 +418,9 @@
       if (x.stock_bajo > 0) out.push({ tipo: 'alerta', ico: '📦', tit: `${x.stock_bajo} producto${x.stock_bajo === 1 ? '' : 's'} por agotarse`, det: 'En ' + x.nombre, link: x.tipo === 'central' ? 'productos.html' : 'consulta-inventario.html', acc: 'Revisar' });
       if (x.tipo !== 'bodega' && (x.productos || 0) > 0 && h >= 11 && !esHoy(x.ultima_venta)) out.push({ tipo: 'alerta', ico: '⏰', tit: `${x.nombre} no ha vendido hoy`, det: 'Última venta ' + hace(x.ultima_venta) });
     });
+    const pend = (E.trasPendientes || []).filter(t => Date.now() - new Date(t.fecha).getTime() > 24 * 3600 * 1000);
+    if (pend.length) out.push({ tipo: 'alerta', ico: '🚚', tit: `${pend.length} traslado${pend.length === 1 ? '' : 's'} sin confirmar`, det: 'Enviados hace más de 24 horas', link: '#traslados', acc: 'Ver' });
+    (E.trasDiferencias || []).slice(0, 2).forEach(t => out.push({ tipo: 'peligro', ico: '⚠️', tit: `${t.numero}: llegó con diferencia`, det: `${t.destino} · ${t.recibido_nota || ''}`, link: '#traslados', acc: 'Ver' }));
     if (!out.length) out.push({ tipo: 'ok', ico: '✅', tit: 'Todo en orden', det: 'No hay nada que requiera tu atención ahora.' });
     return out;
   }
@@ -440,6 +445,113 @@
       <div class="e-barra-prog"><span style="width:${n / pasos.length * 100}%"></span></div>
       <div class="e-pasos">${pasos.map((p, i) => `<a class="e-paso${p.ok ? ' hecho' : ''}" href="${p.l}"><span class="n">${p.ok ? '✓' : i + 1}</span><div><b>${p.t}</b><span>${p.d}</span></div></a>`).join('')}</div>
     </div>`;
+  }
+
+  /* ---------------- Traslados entre sucursales ---------------- */
+  // Solo lectura de la empresa + confirmar recibido. Nunca mueve stock:
+  // el traslado ya movió el inventario al enviarse (como siempre).
+  async function cargarPendientesTraslados() {
+    try {
+      const hasta = hoy(), d = new Date(); d.setDate(d.getDate() - 30);
+      const { data } = await sb.rpc('empresa_traslados', { p_desde: fechaLocal(d), p_hasta: hasta });
+      const ts = (data && data.ok && data.traslados) || [];
+      E.trasPendientes = ts.filter(t => t.estado === 'completado' && !t.recibido_en);
+      E.trasDiferencias = ts.filter(t => t.estado === 'completado' && t.recibido_en && t.recibido_ok === false && Date.now() - new Date(t.recibido_en).getTime() < 7 * 86400000);
+    } catch (_) { E.trasPendientes = []; E.trasDiferencias = []; }
+  }
+  const TPER = { '7d': '7 días', mes: 'Este mes', mesant: 'Mes pasado', '90d': '90 días' };
+  function rangoTras(p) {
+    if (p === '90d') { const a = new Date(); a.setDate(a.getDate() - 89); return [fechaLocal(a), hoy()]; }
+    return rango(p);
+  }
+  function estadoTras(t) {
+    if (t.estado === 'anulado') return { k: 'anulado', txt: 'Anulado', cls: 'gris', paso: -1 };
+    if (!t.recibido_en) return { k: 'pendiente', txt: 'Esperando confirmación', cls: 'ambar', paso: 1 };
+    if (t.recibido_ok === false) return { k: 'diferencia', txt: 'Llegó con diferencia', cls: 'rojo', paso: 2 };
+    return { k: 'recibido', txt: 'Recibido', cls: 'verde', paso: 2 };
+  }
+  function vistaTraslados() {
+    E.trasPer = E.trasPer || 'mes'; E.trasFiltro = E.trasFiltro || 'todos';
+    $('#e-vista').innerHTML = `
+      <div class="e-hola"><div><h1 class="h">Traslados</h1><p>Lo que se envía entre tu central, sucursales y bodegas, y si ya llegó.</p></div>
+        <div class="e-filtros"><div class="e-chips" role="group" aria-label="Periodo">${Object.entries(TPER).map(([k, v]) => `<button class="e-chip${E.trasPer === k ? ' activo' : ''}" type="button" data-tras-per="${k}" aria-pressed="${E.trasPer === k}">${v}</button>`).join('')}</div>
+          <a class="e-btn prim" href="productos.html">🚚 Nuevo traslado</a></div></div>
+      <div id="e-tras"><div class="e-card"><div class="e-cargando" style="min-height:200px"><div class="e-spin"></div></div></div></div>`;
+    cargarTraslados();
+  }
+  let pidTras = 0;
+  async function cargarTraslados() {
+    const yo = ++pidTras, [d, h] = rangoTras(E.trasPer);
+    const { data, error } = await sb.rpc('empresa_traslados', { p_desde: d, p_hasta: h });
+    if (yo !== pidTras || E.vista !== 'traslados') return;
+    const z = $('#e-tras'); if (!z) return;
+    if (error || !data || data.ok === false) { z.innerHTML = `<div class="e-card"><div class="e-vacio"><div class="big">📡</div><b>No se pudieron cargar los traslados.</b><div style="margin:6px 0 14px">Revisa tu conexión.</div><button class="e-btn prim" type="button" data-tras-recargar>Reintentar</button></div></div>`; return; }
+    E.traslados = data.traslados || [];
+    pintarTraslados();
+  }
+  function pintarTraslados() {
+    const z = $('#e-tras'); if (!z) return;
+    const ts = E.traslados || [];
+    const cuenta = k => ts.filter(t => estadoTras(t).k === k).length;
+    const vivos = ts.filter(t => t.estado !== 'anulado');
+    const filtros = [['todos', 'Todos', ts.length], ['pendiente', 'Esperando', cuenta('pendiente')], ['recibido', 'Recibidos', cuenta('recibido')], ['diferencia', 'Con diferencia', cuenta('diferencia')], ['anulado', 'Anulados', cuenta('anulado')]];
+    const lista = ts.filter(t => E.trasFiltro === 'todos' || estadoTras(t).k === E.trasFiltro);
+    z.innerHTML = `
+      <div class="e-kpis">
+        ${kpi('', '🚚', 'Traslados', String(vivos.length), `${esc(TPER[E.trasPer].toLowerCase())} · sin contar anulados`)}
+        ${kpi('k-azul', '📦', 'Unidades enviadas', vivos.reduce((a, t) => a + (Number(t.unidades) || 0), 0).toLocaleString('es-NI', { maximumFractionDigits: 2 }), `${vivos.reduce((a, t) => a + (Number(t.productos) || 0), 0)} productos en total`)}
+        ${kpi('k-oro', '💰', 'Costo trasladado', `<small>${esc(simbolo())}</small>${dinero(vivos.reduce((a, t) => a + (Number(t.costo) || 0), 0))}`, 'A precio de costo')}
+        ${kpi('k-rojo', '⏳', 'Por confirmar', String(cuenta('pendiente')), cuenta('diferencia') ? `<b class="neg">${cuenta('diferencia')} con diferencia</b>` : 'Todo lo recibido llegó bien')}
+      </div>
+      <div class="e-chips" role="group" aria-label="Estado" style="margin-bottom:14px;max-width:100%;overflow-x:auto">${filtros.map(([k, t, n]) => `<button class="e-chip${E.trasFiltro === k ? ' activo' : ''}" type="button" data-tras-filtro="${k}" aria-pressed="${E.trasFiltro === k}">${t} · ${n}</button>`).join('')}</div>
+      ${lista.length ? `<div class="e-tras-lista">${lista.map(trasHTML).join('')}</div>`
+        : `<div class="e-card"><div class="e-vacio"><div class="big">🚚</div>${ts.length ? 'No hay traslados con ese estado.' : 'No hubo traslados en este periodo.<br>Se hacen desde Productos → 🚚 Trasladar varios.'}</div></div>`}`;
+  }
+  function trasHTML(t) {
+    const e = estadoTras(t);
+    const paso = (n, txt, sub) => `<div class="e-paso-t${e.paso >= n ? ' si' : ''}${n === 2 && e.k === 'diferencia' ? ' mal' : ''}"><span class="pt"></span><b>${txt}</b><small>${sub || ''}</small></div>`;
+    const fecha = new Date(t.fecha).toLocaleString('es-NI', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const rec = t.recibido_en ? new Date(t.recibido_en).toLocaleString('es-NI', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    return `<div class="e-card e-tras" data-tras-id="${esc(t.id)}">
+      <div class="e-tras-cab">
+        <div class="e-tras-ruta"><span class="lugar">${esc(t.origen)}</span><span class="flecha">→</span><span class="lugar">${esc(t.destino)}</span></div>
+        <span class="e-estado ${e.cls === 'rojo' ? 'ambar' : e.cls}" ${e.cls === 'rojo' ? 'style="color:var(--rojo);background:var(--rojo-suave)"' : ''}>${e.txt}</span>
+      </div>
+      <div class="e-tras-meta">${esc(t.numero || '')} · ${esc(fecha)} · <b>${t.productos || 0}</b> producto${t.productos === 1 ? '' : 's'} · <b>${(Number(t.unidades) || 0).toLocaleString('es-NI', { maximumFractionDigits: 2 })}</b> u. · ${esc(simbolo())} ${dinero(t.costo)}${t.nota ? ' · “' + esc(t.nota) + '”' : ''}</div>
+      ${e.k === 'anulado' ? `<div class="e-tras-anulado">✕ Anulado${t.anulado_at ? ' el ' + esc(new Date(t.anulado_at).toLocaleDateString('es-NI')) : ''}: el inventario volvió al origen.</div>`
+        : `<div class="e-tras-pasos">${paso(1, 'Enviado', esc(fecha))}<div class="e-tras-linea${e.paso >= 2 ? ' si' : ''}"></div>${paso(2, e.k === 'diferencia' ? 'Con diferencia' : 'Recibido', rec ? esc(rec) + (t.recibido_por ? ' · ' + esc(t.recibido_por) : '') : 'Falta que lo confirmen')}</div>`}
+      ${e.k === 'diferencia' && t.recibido_nota ? `<div class="e-suc-alerta" style="color:var(--rojo);background:var(--rojo-suave)">⚠️ ${esc(t.recibido_nota)}</div>` : ''}
+      <div class="e-tras-acc">
+        <button class="e-btn" type="button" data-tras-ver="${esc(t.id)}">📋 Ver productos</button>
+        ${e.k === 'pendiente' ? `<button class="e-btn" type="button" data-tras-ok="${esc(t.id)}">✔ Marcar recibido</button><button class="e-btn" type="button" data-tras-dif="${esc(t.id)}">⚠ Llegó con diferencia</button>` : ''}
+      </div>
+      <div class="e-tras-items" id="e-ti-${esc(t.id)}" hidden></div>
+    </div>`;
+  }
+  async function verItemsTraslado(id) {
+    const box = document.getElementById('e-ti-' + id); if (!box) return;
+    if (!box.hidden) { box.hidden = true; return; }
+    box.hidden = false; box.innerHTML = '<div class="e-cargando" style="min-height:60px"><div class="e-spin"></div></div>';
+    const { data, error } = await sb.rpc('empresa_traslado_items', { p_id: id });
+    if (error) { box.innerHTML = '<div class="e-vacio">No se pudieron cargar los productos.</div>'; return; }
+    box.innerHTML = `<div class="e-lista">${(data || []).map(i => `<div class="e-item"><div class="ico">${i.tipo === 'servicio' ? '🔧' : '📦'}</div><div class="txt"><b>${esc(i.nombre)}</b><span>${i.creado_destino ? 'Se creó en el destino' : 'Ya existía en el destino'}</span></div><div class="der num">${i.tipo === 'servicio' ? 'catálogo' : (Number(i.cantidad) || 0).toLocaleString('es-NI', { maximumFractionDigits: 2 }) + ' u.'}</div></div>`).join('') || '<div class="e-vacio">Sin productos.</div>'}</div>`;
+  }
+  const confirmando = new Set();
+  async function confirmarTraslado(id, ok) {
+    if (confirmando.has(id)) return;
+    const t = (E.traslados || []).find(x => x.id === id); if (!t) return;
+    let nota = null;
+    if (!ok) { nota = prompt(`¿Qué faltó o qué llegó diferente en ${t.numero}?\n(Ej.: faltaron 2 cajas de cloro)`); if (nota === null) return; nota = nota.trim(); if (!nota) { toast('Escribe qué faltó o qué llegó diferente.', true); return; } }
+    else if (!confirm(`¿Confirmas que ${t.destino} recibió todo el traslado ${t.numero}?\n\nEsto solo deja constancia: el inventario ya se movió al enviarlo.`)) return;
+    confirmando.add(id);
+    document.querySelectorAll(`[data-tras-ok="${id}"],[data-tras-dif="${id}"]`).forEach(b => { b.disabled = true; });
+    try {
+      const { data, error } = await sb.rpc('confirmar_recepcion_traslado', { p_id: id, p_ok: ok, p_nota: nota, p_por: 'Dueño (Centro de Empresa)' });
+      if (error) throw error;
+      if (data && data.ok === false) { toast(data.mensaje || 'No se pudo confirmar.', true); confirmando.delete(id); }
+      else toast(ok ? `${t.numero}: recibido ✓` : `${t.numero}: anotado con diferencia`);   // queda bloqueado: ya se confirmó
+      await cargarTraslados(); cargarPendientesTraslados();
+    } catch (e) { toast('No se pudo guardar. Revisa tu conexión e intenta de nuevo.', true); document.querySelectorAll(`[data-tras-ok="${id}"],[data-tras-dif="${id}"]`).forEach(b => { b.disabled = false; }); confirmando.delete(id); }
   }
 
   /* ---------------- Vista: Sucursales ---------------- */
@@ -597,6 +709,7 @@
           OPCIONALES.forEach(m => { const on = A.mods.has(m.key); if (m.flag) cambios[m.flag] = on; else mo[m.key] = on; });
           RUBROS.forEach(r => { const on = A.rubros.has(r.key); cambios[r.flag] = on; if (on && r.extras) Object.assign(cambios, r.extras); });
           if (A.rubros.has('r_microfinanciera')) mo.creditos = true;
+          mo.asistente = false;   // el asistente no forma parte del plan Empresa
           cambios.metadata = { ...meta, modulosOpcionales: mo, empresa: { ...(meta.empresa || {}), modulos_elegidos: true, elegido_en: new Date().toISOString() } };
           cambios.updated_at = new Date().toISOString();
           const { error } = await sb.from('configuracion_empresa').update(cambios).eq('auth_user_id', E.uid);
@@ -624,6 +737,7 @@
     const items = [
       { icon: '🏠', label: 'Inicio · Centro de Empresa', href: '#inicio', tag: 'Centro' },
       { icon: '🏬', label: 'Sucursales y equipo', href: '#sucursales', tag: 'Centro' },
+      { icon: '🚚', label: 'Traslados entre sucursales', href: '#traslados', tag: 'Centro' },
       { icon: '🧩', label: 'Mis módulos', href: '#modulos', tag: 'Centro' },
     ].concat(ESENCIALES.map(m => ({ icon: m.icon, label: m.label, href: m.archivo, tag: 'Incluido' })))
       .concat(OPCIONALES.concat(RUBROS).map(m => activo(m) ? { icon: m.icon, label: m.label, href: m.archivo, tag: 'Activo' } : { icon: m.icon, label: m.label + ' (activar)', href: '#modulos', tag: 'Apagado', q: m.label }));
@@ -655,6 +769,12 @@
     const t = e.target;
     if (t.closest('[data-periodo]')) { E.periodo = t.closest('[data-periodo]').dataset.periodo; try { sessionStorage.setItem('n360e_periodo', E.periodo); } catch (_) {} vistaInicio(); return; }
     if (t.closest('[data-mod]')) { const b = t.closest('[data-mod]'); cambiarModulo(b.dataset.mod, b.dataset.tipo); return; }
+    if (t.closest('[data-tras-per]')) { E.trasPer = t.closest('[data-tras-per]').dataset.trasPer; vistaTraslados(); return; }
+    if (t.closest('[data-tras-filtro]')) { E.trasFiltro = t.closest('[data-tras-filtro]').dataset.trasFiltro; pintarTraslados(); return; }
+    if (t.closest('[data-tras-recargar]')) { cargarTraslados(); return; }
+    if (t.closest('[data-tras-ver]')) { verItemsTraslado(t.closest('[data-tras-ver]').dataset.trasVer); return; }
+    if (t.closest('[data-tras-ok]')) { confirmarTraslado(t.closest('[data-tras-ok]').dataset.trasOk, true); return; }
+    if (t.closest('[data-tras-dif]')) { confirmarTraslado(t.closest('[data-tras-dif]').dataset.trasDif, false); return; }
     if (t.closest('[data-recargar]') || t.closest('#e-btn-recargar')) { if (E.vista === 'inicio') cargarCentro(false); else { E.centro = null; enrutar(); } return; }
     if (t.closest('#e-btn-tema')) { cambiarTema(); return; }
     if (t.closest('#e-btn-buscar')) { paleta(); return; }
