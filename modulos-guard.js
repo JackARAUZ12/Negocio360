@@ -554,6 +554,23 @@
   // menu de cada pagina y algunas (Ventas, Productos, Caja, Clientes, Compras, Gastos,
   // Reportes, Creditos...) nunca lo tuvieron. Aqui se agrega SOLO si falta, con el mismo
   // estilo de menu que use la pagina; si ya existe, no se toca nada.
+  // PLAN EMPRESA: acceso fijo al Centro de Empresa arriba del menú, solo en la
+  // cuenta central y para su administrador. Ningún otro plan ve este enlace.
+  function asegurarCentroEmpresa(uid) {
+    if (!PLAN || PLAN.plan !== 'empresa' || PLAN.central !== uid) return;
+    let perfil = null; try { perfil = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); } catch (_) {}
+    if (perfil && perfil.authUserId === uid && perfil.tipo !== 'admin') return;
+    const nav = document.querySelector('.sidebar-nav');
+    if (!nav || nav.querySelector('[data-mg-centro]')) return;
+    const a = document.createElement('a');
+    a.href = 'empresa.html';
+    a.setAttribute('data-mg-centro', '1');
+    a.className = nav.querySelector('.sidebar-item') && !nav.querySelector('.nav-item') ? 'sidebar-item' : 'nav-item';
+    a.style.cssText = 'display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,#10b981,#0e7490);color:#fff;font-weight:700;text-decoration:none';
+    a.innerHTML = '<span style="font-size:16px;width:18px;text-align:center">🏢</span><span class="nav-label">Centro de Empresa</span>';
+    nav.insertBefore(a, nav.firstChild);
+  }
+
   function asegurarChatEnSidebar() {
     const nav = document.querySelector('.sidebar-nav');
     if (!nav) return;
@@ -826,6 +843,7 @@
     try { inyectarCalculadoraEnSidebar(cfg, 'etiquetas-precio.html', 'calculadora-precio.html'); } catch (e) { console.warn('modulos-guard etiquetas:', e); }
     try { inyectarCalculadoraEnSidebar(cfg, 'kardex.html', 'productos.html'); } catch (e) { console.warn('modulos-guard kardex:', e); }
     asegurarChatEnSidebar();
+    try { asegurarCentroEmpresa(session.user.id); } catch (e) { console.warn('modulos-guard centro empresa:', e); }
     try { asegurarTutorialesEnSidebar(); } catch (e) { console.warn("modulos-guard tutoriales:", e); }
     try { if (cfg._aguaMenuExclusivo) menuSoloAgua(); } catch (e) { console.warn('modulos-guard menu agua:', e); }
     if (cfg._aguaMenuExclusivo && /(^|\/)dashboard\.html$/i.test(location.pathname)) {

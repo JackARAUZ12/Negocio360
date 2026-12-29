@@ -665,6 +665,21 @@
     hideOverlay();
     aplicarRestricciones(perfil);
     redirigirSiHaceFalta(perfil);
+    if (perfil && perfil.tipo === 'admin') irACentroEmpresa();
+  }
+
+  // PLAN EMPRESA (US$20): el administrador de la cuenta central entra a su
+  // Centro de Empresa (empresa.html) en vez del Dashboard. Solo esa cuenta y
+  // solo el perfil administrador; cajeros, sucursales y todos los demás planes
+  // siguen exactamente igual. dashboard.html?detalle=1 abre el panel clásico.
+  function irACentroEmpresa() {
+    try {
+      if (PG.planCuenta !== 'empresa') return;
+      if (currentFile() !== 'dashboard.html') return;
+      if (/[?&]detalle=1/.test(location.search)) return;
+      if (window.N360VerComo && window.N360VerComo.activo) return;
+      location.replace('empresa.html');
+    } catch (_) {}
   }
 
   // ------------------------------------------------------------
@@ -1969,6 +1984,7 @@
       .from('usuarios').select('estado_cuenta, limite_perfiles, plan').eq('auth_user_id', PG.authUserId).maybeSingle();
     const estado = cuentaEstado?.estado_cuenta || 'activa';
     PG.limitePerfiles = cuentaEstado?.limite_perfiles || 5;
+    PG.planCuenta = cuentaEstado?.plan || null;
     // EN VIVO: desde aquí se revisa cada pocos segundos si el administrador
     // suspendió, canceló o reactivó la cuenta, sin que el cliente recargue.
     vigilarEstadoCuenta(estado);
@@ -2022,7 +2038,7 @@
       .select('multiusuario_activo')
       .eq('auth_user_id', PG.authUserId)
       .maybeSingle();
-    if (cfgUsuario && cfgUsuario.multiusuario_activo === false) return;
+    if (cfgUsuario && cfgUsuario.multiusuario_activo === false) { irACentroEmpresa(); return; }
 
     // Modo "Ver como cliente" (solo lectura, desde el panel de administrador):
     // se entra directo, sin selector de usuario ni PIN y sin restricciones de
@@ -2050,6 +2066,7 @@
       const perfilVivo = PG.perfiles.find(p => p.id === sesionActiva.id) || sesionActiva;
       aplicarRestricciones(perfilVivo);
       redirigirSiHaceFalta(perfilVivo);
+      if (perfilVivo && perfilVivo.tipo === 'admin') irACentroEmpresa();
       return;
     }
 

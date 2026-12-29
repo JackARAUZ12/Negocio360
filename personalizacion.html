@@ -1855,6 +1855,12 @@ let moduloEspecialActivo = false;
 function renderModulosSecundarios() {
   const wrap = document.getElementById('modulosSecundariosWrap');
   if (!wrap) return;
+  // Plan Empresa: los módulos se eligen después, en el Centro de Empresa (con más detalle).
+  if (window.__planN360 && window.__planN360.plan === 'empresa') {
+    modulosSecundariosSeleccionados.clear();
+    wrap.innerHTML = `<div style="padding:18px;border-radius:14px;border:1px solid var(--border,#334155);text-align:center;line-height:1.5">🧩 <b>Tus módulos los eliges en el siguiente paso</b>, dentro de tu Centro de Empresa.<br><span style="opacity:.75;font-size:.85em">Ahí verás cada módulo explicado y podrás cambiarlos cuando quieras.</span></div>`;
+    return;
+  }
   const excl = (window.__planN360 && window.__planN360.excluidos) || [];
   excl.forEach(k => modulosSecundariosSeleccionados.delete(k));
   wrap.innerHTML = `<div class="modulo-grid">${MODULOS_SECUNDARIOS.filter(m => !excl.includes(m.key)).map(m => `
@@ -2091,6 +2097,6 @@ function showToast(msg, type = 'success') {
   toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
 }
 </script>
-<script src="perfiles-guard.js?v=20261228a"></script>
+<script src="perfiles-guard.js?v=20261229e"></script>
 </body>
 </html>

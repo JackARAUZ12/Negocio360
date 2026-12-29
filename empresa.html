@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e13">
+<title>Centro de Empresa · Negocio360</title>
+<link rel="icon" href="./negocio360-logo-dark-bg.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>(function(){var t='dark';try{t=localStorage.getItem('n360e_tema')||'dark';}catch(e){}if(t!=='dark'&&t!=='light'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);})();</script>
+<link rel="stylesheet" href="empresa.css?v=20261229a">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="modulos-registro.js?v=20261129a"></script>
+<script src="moneda-visualizacion.js?v=1"></script>
+</head>
+<body>
+<div class="e-app" id="e-app">
+  <aside class="e-side" id="e-side" aria-label="Menú principal"></aside>
+  <div class="e-main">
+    <header class="e-top">
+      <div class="e-top-marca" id="e-top-marca"></div>
+      <button class="e-buscar" type="button" id="e-btn-buscar" aria-label="Buscar módulo">🔎 <span class="solo-pc">Buscar módulo o acción…</span><kbd>Ctrl K</kbd></button>
+      <div class="e-top-acc">
+        <button class="e-ibtn" type="button" id="e-btn-tema" title="Cambiar a modo claro u oscuro" aria-label="Cambiar tema">🌙</button>
+        <button class="e-ibtn" type="button" id="e-btn-recargar" title="Actualizar datos" aria-label="Actualizar datos">↻</button>
+      </div>
+    </header>
+    <main class="e-cont" id="e-vista" tabindex="-1">
+      <div class="e-cargando"><div class="e-spin"></div><div>Cargando tu Centro de Empresa…</div></div>
+    </main>
+  </div>
+</div>
+<nav class="e-bnav" id="e-bnav" aria-label="Navegación"></nav>
+<div class="e-toast" id="e-toast" role="status" aria-live="polite"></div>
+<script src="empresa.js?v=20261229a"></script>
+</body>
+</html>
