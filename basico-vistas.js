@@ -17,6 +17,8 @@
     vender: { ico: '🛒', t: 'Cómo vender', p: ['Toca un producto para agregarlo (o búscalo, o pásalo por el lector de códigos).', 'Cambia la cantidad con − y +.', 'Toca "Cobrar", elige cómo paga y escribe con cuánto paga: el sistema te dice el vuelto.', 'Al terminar puedes imprimir el ticket o enviarlo por WhatsApp.'] },
     inventario: { ico: '📦', t: 'Tus productos', p: ['Toca "Nuevo producto" para agregar uno, con su foto.', 'Toca un producto para ver su existencia y registrar la mercadería que entró.', 'Los que están por acabarse se marcan en naranja; los agotados, en rojo.'] },
     caja: { ico: '💵', t: 'Tu caja del día', p: ['Al empezar el día, abre la caja con el efectivo que tienes para dar vuelto.', 'Si sacas o metes dinero que no es venta, regístralo como Salida o Entrada.', 'Al terminar, cierra la caja: cuenta el efectivo y el sistema te dice si cuadra.'] },
+    fiado: { ico: '📒', t: 'Cómo funciona el fiado', p: ['Agrega a tu cliente con su teléfono y, si quieres, un límite de crédito.', 'Para fiar: en Vender, al cobrar, elige "Fiado" y el cliente. O toca "Fiar" dentro del cliente.', 'Cuando te pague, abre el cliente y toca "Recibir abono": el dinero entra a la caja y su deuda baja.', 'Con "Recordar por WhatsApp" le mandas su saldo con un toque.'] },
+    config: { ico: '⚙️', t: 'Configuración', p: ['Elige el papel y cómo está conectada tu impresora, y toca "Imprimir prueba".', 'Sube tu logo y escribe los textos del ticket.', 'Cambia entre modo claro, noche o automático.'] },
     reportes: { ico: '📊', t: 'Tus números', p: ['Elige el período: hoy, esta semana, este mes…', 'Ves cuánto vendiste, cuánto ganaste y qué se vende más.', 'Si una venta estuvo mal, ábrela y anúlala: el dinero y el inventario se devuelven solos.'] },
   };
   function tip(vista) {
@@ -48,6 +50,7 @@
         </div>
         <div class="grid" style="align-content:start">
           ${dueno ? '<div class="tj checklist" id="i-pasos-tj"><h2>Primeros pasos</h2><div class="lista" id="i-pasos"></div></div>' : ''}
+          ${puede('fiado') ? '<div class="tj"><h2>Te deben <a href="#fiado">Fiado</a></h2><div class="lista" id="i-deben"></div></div>' : ''}
           <div class="tj"><h2>Por acabarse <a href="#inventario">Inventario</a></h2><div class="lista" id="i-bajo"></div></div>
         </div>
       </div>`;
@@ -92,6 +95,14 @@
         .sort((a, b) => Number(a.stock_actual) - Number(b.stock_actual)).slice(0, 8);
       $('i-bajo').innerHTML = bajos.map(p => `<div class="fila">${fotoHtml(p)}<div class="t"><b>${esc(p.nombre)}</b><small>Mínimo: ${cant(p.stock_minimo || 0)}</small></div><span class="pill ${Number(p.stock_actual) <= 0 ? 'mal' : 'av'}">${Number(p.stock_actual) <= 0 ? 'Agotado' : 'Quedan ' + cant(p.stock_actual)}</span></div>`).join('')
         || '<div class="vacio"><b>✅</b>Todo tu inventario está bien.</div>';
+      if (puede('fiado')) sb.rpc('basico_fiado_clientes').then(({ data }) => {
+        const el = $('i-deben'); if (!el) return;
+        const d = (data || []).filter(c => Number(c.deuda) > 0.004);
+        const tot = d.reduce((a, c) => a + Number(c.deuda), 0);
+        el.innerHTML = d.length ? `<div class="fila"><div class="t"><b>Total por cobrar</b><small>${d.length} cliente${d.length === 1 ? '' : 's'}</small></div><span class="m num" style="color:var(--mal)">${dinero(tot)}</span></div>` +
+          d.slice(0, 4).map(c => `<div class="fila"><span class="b-av" style="background:${colorDe(c.nombre)}">${esc(iniciales(c.nombre))}</span><div class="t"><b>${esc(c.nombre)}</b></div><span class="m num">${dinero(c.deuda)}</span></div>`).join('')
+          : '<div class="vacio"><b>🎉</b>Nadie te debe.</div>';
+      }).catch(() => {});
       // primeros pasos
       if (dueno) {
         let cerroAlguna = !!(caja && caja.ultima);
@@ -121,7 +132,18 @@
   /* ============================================================
      VENDER (punto de venta)
      ============================================================ */
-  const V = { carrito: [], cat: '', q: '', clave: null, caja: null, guardando: false };
+  const V = { carrito: [], cat: '', q: '', clave: null, caja: null, guardando: false, desc: null, cliente: null };
+  // Totales con descuentos: subtotal (precios de la venta), descuento general y total
+  function totales() {
+    const sub = r2(V.carrito.reduce((a, it) => a + r2(it.cantidad * it.precio), 0));
+    let d = 0;
+    if (V.desc && sub > 0) d = V.desc.modo === 'porcentaje' ? r2(sub * Math.min(100, Math.max(0, V.desc.valor)) / 100) : r2(Math.min(sub, Math.max(0, V.desc.valor)));
+    return { sub, desc: d, total: r2(sub - d) };
+  }
+  function buscarPorCodigo(t) {
+    t = String(t || '').trim().toLowerCase(); if (!t) return null;
+    return B.productos.find(p => (p.codigo_barras && p.codigo_barras.trim().toLowerCase() === t) || (p.sku && p.sku.trim().toLowerCase() === t)) || null;
+  }
   function pendiente() { try { return JSON.parse(localStorage.getItem(LS_PEND()) || 'null'); } catch (_) { return null; } }
   function guardarPendiente(p) { try { if (p) localStorage.setItem(LS_PEND(), JSON.stringify(p)); else localStorage.removeItem(LS_PEND()); } catch (_) {} }
 
@@ -130,7 +152,9 @@
     main.innerHTML = `${tip('vender')}<div id="v-avisos"></div>
       <div class="pos">
         <div class="pos-izq">
-          <div class="pos-buscar"><input class="inp" id="v-q" type="search" placeholder="Buscar producto o escanear código…" autocomplete="off" enterkeyhint="search" aria-label="Buscar producto"></div>
+          <div class="pos-buscar"><input class="inp" id="v-q" type="search" placeholder="Buscar producto o escanear código…" autocomplete="off" enterkeyhint="search" aria-label="Buscar producto">
+            ${window.BEscaner && BEscaner.disponible() ? `<button class="btn btn-sec btn-escanear" type="button" id="v-esc" title="Escanear con la cámara" aria-label="Escanear con la cámara">${I.escaner}<span>Escanear</span></button>` : ''}</div>
+          <div id="v-cliente-banda"></div>
           <div class="chips" id="v-cats"></div>
           <div class="pos-grid" id="v-grid"><div class="vacio" style="grid-column:1/-1"><div class="giro" style="margin:20px auto"></div></div></div>
         </div>
@@ -145,12 +169,22 @@
     q.onkeydown = e => {
       if (e.key !== 'Enter') return;
       const t = q.value.trim().toLowerCase(); if (!t) return;
-      const exacto = B.productos.find(p => (p.codigo_barras && p.codigo_barras.toLowerCase() === t) || (p.sku && p.sku.toLowerCase() === t));
+      const exacto = buscarPorCodigo(t);
       const lista = filtrados();
       const p = exacto || (lista.length === 1 ? lista[0] : null);
       if (p) { agregar(p.id); q.value = ''; V.q = ''; pintarProductos(); }
       else if (!lista.length) toast('No se encontró ese producto', 'av');
     };
+    const be = $('v-esc');
+    if (be) be.onclick = () => BEscaner.abrir({ titulo: 'Escanear para vender', continuo: true, alLeer: codigo => {
+      const p = buscarPorCodigo(codigo);
+      if (!p) { toast(`No hay ningún producto con el código ${codigo}`, 'av'); return true; }
+      const antes = (V.carrito.find(x => x.id === p.id) || { cantidad: 0 }).cantidad;
+      agregar(p.id);
+      const ahora = (V.carrito.find(x => x.id === p.id) || { cantidad: 0 }).cantidad;
+      if (ahora > antes) toast(`+1 ${p.nombre} · Total ${dinero(totales().total)}`, 'ok', 1600);
+      return true;
+    } });
     pintarCarrito();
     try {
       const [prods, caja] = await Promise.all([N.cargarProductos(), sb.rpc('basico_caja_estado').then(r => r.error ? null : r.data)]);
@@ -171,6 +205,11 @@
     if (V.caja && !V.caja.abierta) h += puede('caja.abrir') ? `<div class="b-banda av">🔒 <span><b>La caja está cerrada.</b> Ábrela para poder cobrar.</span><button class="btn btn-sm btn-pri" type="button" id="v-abrir">Abrir caja</button></div>`
       : `<div class="b-banda av">🔒 <span><b>La caja está cerrada.</b> Pídele al dueño o encargado que la abra para poder cobrar.</span></div>`;
     el.innerHTML = h;
+    const cb = $('v-cliente-banda');
+    if (cb) {
+      cb.innerHTML = V.cliente ? `<div class="b-banda info">📒 <span>Esta venta se fiará a <b>${esc(V.cliente.nombre)}</b>${V.cliente.deuda > 0 ? ` (ya debe ${dinero(V.cliente.deuda)})` : ''}.</span><button class="btn btn-sm btn-sec" type="button" id="v-quitar-cli">Quitar</button></div>` : '';
+      const qc = $('v-quitar-cli'); if (qc) qc.onclick = () => { V.cliente = null; pintarAvisosVender(); };
+    }
     const r = $('v-reint'); if (r) r.onclick = () => conBoton(r, () => reintentarPendiente(true));
     const a = $('v-abrir'); if (a) a.onclick = () => abrirCaja(() => { sb.rpc('basico_caja_estado').then(x => { V.caja = x.data; pintarAvisosVender(); pintarCarrito(); }); });
   }
@@ -209,34 +248,84 @@
     const it = V.carrito.find(x => x.id === id);
     const actual = it ? it.cantidad : 0;
     if (p.tipo === 'producto' && actual + 1 > (Number(p.stock_actual) || 0)) { toast(Number(p.stock_actual) > 0 ? `Solo hay ${cant(p.stock_actual)} de ${p.nombre}` : `${p.nombre} está agotado`, 'av'); return; }
-    if (it) it.cantidad += 1; else V.carrito.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0, costo: Number(p.costo) || 0, cantidad: 1, tipo: p.tipo, sku: p.sku || null });
+    if (it) it.cantidad += 1; else V.carrito.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0, lista: Number(p.precio) || 0, costo: Number(p.costo) || 0, cantidad: 1, tipo: p.tipo, sku: p.sku || null });
     if (navigator.vibrate) navigator.vibrate(12);
     pintarProductos(); pintarCarrito();
   }
-  function totalCarrito() { return r2(V.carrito.reduce((a, it) => a + r2(it.cantidad * it.precio), 0)); }
+  function totalCarrito() { return totales().total; }
   function pintarCarrito() {
     const el = $('v-carrito'); if (!el) return;
-    const n = V.carrito.reduce((a, it) => a + Number(it.cantidad), 0), tot = totalCarrito();
+    const n = V.carrito.reduce((a, it) => a + Number(it.cantidad), 0), T = totales(), tot = T.total;
     const cajaCerrada = V.caja && !V.caja.abierta;
     el.innerHTML = `<div class="carrito-cab"><b>Venta actual</b>${V.carrito.length ? '<button class="btn btn-sm btn-ghost" type="button" id="v-vaciar">Vaciar</button>' : ''}<button class="b-icono solo-movil" type="button" id="v-cerrar-car" aria-label="Cerrar" style="${window.matchMedia('(min-width:1024px)').matches ? 'display:none' : ''}">${I.x}</button></div>
       <div class="carrito-items">${V.carrito.map(it => `
-        <div class="ci" data-id="${esc(it.id)}"><div class="t"><b>${esc(it.nombre)}</b><small class="num">${dinero(it.precio)} c/u</small></div>
+        <div class="ci" data-id="${esc(it.id)}"><div class="t"><b>${esc(it.nombre)}</b>${puede('vender.descuento')
+          ? `<button type="button" class="ci-precio num" data-precio title="Cambiar precio">${dinero(it.precio)} c/u ✎</button>` : `<small class="num">${dinero(it.precio)} c/u</small>`}${it.precio !== it.lista ? `<small class="ci-esp">Precio especial (antes ${dinero(it.lista)})</small>` : ''}</div>
           <div class="cant"><button type="button" data-m="-1" aria-label="Quitar uno">−</button><input type="number" inputmode="decimal" min="0" step="any" value="${it.cantidad}" aria-label="Cantidad"><button type="button" data-m="1" aria-label="Agregar uno">+</button></div>
           <span class="sub num">${dinero(r2(it.cantidad * it.precio))}</span></div>`).join('') || '<div class="vacio"><b>🛒</b>Toca un producto para agregarlo.</div>'}</div>
-      <div class="carrito-pie"><div class="total-fila"><span>Total (${cant(n)} artículo${n === 1 ? '' : 's'})</span><b class="num">${dinero(tot)}</b></div>
+      <div class="carrito-pie">${V.carrito.length && (T.desc > 0 || puede('vender.descuento')) ? `<div class="sub-fila"><span>Subtotal</span><span class="num">${dinero(T.sub)}</span></div>` : ''}
+        ${T.desc > 0 ? `<div class="sub-fila desc"><span>Descuento${V.desc.modo === 'porcentaje' ? ' ' + V.desc.valor + '%' : ''}${V.desc.motivo ? ' · ' + esc(V.desc.motivo) : ''} <button type="button" class="lnk" id="v-quitar-desc">Quitar</button></span><span class="num">− ${dinero(T.desc)}</span></div>` : ''}
+        ${V.carrito.length && puede('vender.descuento') && !T.desc ? `<button type="button" class="lnk" id="v-desc" style="margin:2px 0 6px">🏷️ Hacer un descuento</button>` : ''}
+        <div class="total-fila"><span>Total (${cant(n)} artículo${n === 1 ? '' : 's'})</span><b class="num">${dinero(tot)}</b></div>
         <button class="btn btn-pri btn-lg btn-blq" type="button" id="v-cobrar" ${!V.carrito.length || !B.online || cajaCerrada || pendiente() ? 'disabled' : ''}>${!B.online ? 'Sin internet: no se puede cobrar' : cajaCerrada ? 'Abre la caja para cobrar' : 'Cobrar ' + dinero(tot)}</button></div>`;
     const bar = $('v-barra');
     if (bar) bar.innerHTML = V.carrito.length ? `<button class="btn btn-pri" type="button" id="v-ver-car"><span>🛒 Ver venta (${cant(n)})</span><b class="num">${dinero(tot)}</b></button>` : '';
     const vb = $('v-ver-car'); if (vb) vb.onclick = () => abrirCarritoMovil(true);
     const cc = $('v-cerrar-car'); if (cc) cc.onclick = () => abrirCarritoMovil(false);
-    const vac = $('v-vaciar'); if (vac) vac.onclick = async () => { if (await confirmar('Vaciar venta', '¿Quitar todos los productos de esta venta?', 'Vaciar', true)) { V.carrito = []; pintarCarrito(); pintarProductos(); abrirCarritoMovil(false); } };
+    const vac = $('v-vaciar'); if (vac) vac.onclick = async () => { if (await confirmar('Vaciar venta', '¿Quitar todos los productos de esta venta?', 'Vaciar', true)) { V.carrito = []; V.desc = null; pintarCarrito(); pintarProductos(); abrirCarritoMovil(false); } };
     const cob = $('v-cobrar'); if (cob) cob.onclick = () => cobrar();
+    const bd = $('v-desc'); if (bd) bd.onclick = () => pedirDescuento();
+    const qd = $('v-quitar-desc'); if (qd) qd.onclick = () => { V.desc = null; pintarCarrito(); };
     el.querySelectorAll('.ci').forEach(row => {
       const id = row.dataset.id, it = V.carrito.find(x => x.id === id), p = B.productos.find(x => x.id === id);
       row.querySelectorAll('[data-m]').forEach(b => b.onclick = () => cambiarCant(it, p, r2(it.cantidad + Number(b.dataset.m))));
       const inp = row.querySelector('input');
       inp.onchange = () => cambiarCant(it, p, Number(String(inp.value).replace(',', '.')));
+      const bp = row.querySelector('[data-precio]'); if (bp) bp.onclick = () => precioEspecial(it);
     });
+  }
+  // Precio especial para un producto de esta venta (no cambia el precio del inventario)
+  function precioEspecial(it) {
+    const verCostos = puede('ver.costos');
+    const m = modal({
+      titulo: 'Precio especial',
+      html: `<p style="color:var(--tx2);font-size:14px;margin-bottom:12px"><b>${esc(it.nombre)}</b> · precio normal ${dinero(it.lista)}${verCostos ? ` · costo ${dinero(it.costo)}` : ''}</p>
+        <label class="campo"><span>Precio para esta venta (cada uno)</span><div class="inp-pre"><i>${N.simbolo()}</i><input class="inp grande num" id="pe-v" inputmode="decimal" value="${it.precio}" autofocus></div><small>Solo cambia en esta venta. El precio del inventario no cambia.</small></label>
+        <div class="b-banda av" id="pe-av" hidden></div><div class="err" id="pe-err"></div>`,
+      pie: `${it.precio !== it.lista ? '<button class="btn btn-ghost" type="button" id="pe-norm">Volver al normal</button>' : ''}<button class="btn btn-sec" type="button" data-cerrar>Cancelar</button><button class="btn btn-pri" type="button" id="pe-ok">Aplicar</button>`,
+    });
+    const val = () => { const v = String(m.q('#pe-v').value).replace(/[^\d.,]/g, '').replace(',', '.'); return v === '' ? NaN : Number(v); };
+    m.q('#pe-v').oninput = () => { const v = val(), av = m.q('#pe-av'); av.hidden = !(verCostos && v >= 0 && v < it.costo); av.textContent = `⚠️ Es menor que el costo: pierdes ${dinero(r2(it.costo - v))} en cada uno.`; };
+    m.q('#pe-v').onkeydown = e => { if (e.key === 'Enter') m.q('#pe-ok').click(); };
+    m.q('#pe-ok').onclick = () => { const v = val(); if (!(v >= 0) || v > 100000000) { m.q('#pe-err').textContent = 'Escribe un precio válido.'; return; } it.precio = r2(v); m.cerrar(); pintarCarrito(); };
+    const pn = m.q('#pe-norm'); if (pn) pn.onclick = () => { it.precio = it.lista; m.cerrar(); pintarCarrito(); };
+  }
+  // Descuento a toda la venta (monto o porcentaje)
+  function pedirDescuento() {
+    const T = totales();
+    let modo = 'monto';
+    const m = modal({
+      titulo: 'Descuento a la venta',
+      html: `<p style="color:var(--tx2);font-size:14px;margin-bottom:12px">Subtotal: <b class="num">${dinero(T.sub)}</b></p>
+        <div class="opciones" style="grid-template-columns:1fr 1fr;margin-bottom:12px"><button type="button" class="opcion act" data-modo="monto"><b>${N.simbolo()} Monto</b><small>Ej.: ${N.simbolo()}10 menos</small></button><button type="button" class="opcion" data-modo="porcentaje"><b>% Porcentaje</b><small>Ej.: 10% menos</small></button></div>
+        <label class="campo"><span id="ds-lbl">¿Cuánto descontar?</span><input class="inp grande num" id="ds-v" inputmode="decimal" placeholder="0" autofocus></label>
+        <label class="campo"><span>Motivo (opcional)</span><input class="inp" id="ds-mot" maxlength="80" placeholder="Ej.: cliente frecuente"></label>
+        <div class="b-banda info" id="ds-prev" style="margin:0">Total con descuento: <b class="num">${dinero(T.sub)}</b></div><div class="err" id="ds-err" style="margin-top:8px"></div>`,
+      pie: `<button class="btn btn-sec" type="button" data-cerrar>Cancelar</button><button class="btn btn-pri" type="button" id="ds-ok">Aplicar descuento</button>`,
+    });
+    const val = () => { const v = String(m.q('#ds-v').value).replace(/[^\d.,]/g, '').replace(',', '.'); return v === '' ? NaN : Number(v); };
+    const calc = () => { const v = val(); if (!(v > 0)) return 0; return modo === 'porcentaje' ? r2(T.sub * Math.min(v, 100) / 100) : r2(Math.min(v, T.sub)); };
+    const prev = () => { m.q('#ds-prev').innerHTML = `Descuento: <b class="num">${dinero(calc())}</b> · Total: <b class="num">${dinero(r2(T.sub - calc()))}</b>`; };
+    m.qa('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; m.qa('[data-modo]').forEach(x => x.classList.toggle('act', x === b)); m.q('#ds-lbl').textContent = modo === 'porcentaje' ? '¿Qué porcentaje?' : '¿Cuánto descontar?'; prev(); });
+    m.q('#ds-v').oninput = prev;
+    m.q('#ds-ok').onclick = () => {
+      const v = val();
+      if (!(v > 0)) { m.q('#ds-err').textContent = 'Escribe el descuento.'; return; }
+      if (modo === 'porcentaje' && v > 100) { m.q('#ds-err').textContent = 'El porcentaje no puede pasar de 100.'; return; }
+      if (modo === 'monto' && v > T.sub) { m.q('#ds-err').textContent = 'El descuento no puede ser mayor que el subtotal.'; return; }
+      V.desc = { modo, valor: r2(v), motivo: m.q('#ds-mot').value.trim().slice(0, 80) };
+      m.cerrar(); pintarCarrito();
+    };
   }
   function cambiarCant(it, p, n) {
     if (!it) return;
@@ -254,23 +343,44 @@
   window.addEventListener('n360b-red', () => { if (B.vista === 'vender') { pintarCarrito(); } });
   window.addEventListener('n360b-online', () => reintentarPendiente());
 
+  // Clientes para fiar (con su deuda), en caché corta
+  let _clis = null, _clisT = 0;
+  async function clientesFiado(forzar) {
+    if (!forzar && _clis && Date.now() - _clisT < 30000) return _clis;
+    _clis = await leer(sb.rpc('basico_fiado_clientes')); _clisT = Date.now(); return _clis;
+  }
   function cobrar() {
     if (V.guardando || !V.carrito.length) return;
     if (!B.online) { toast('Sin internet: espera a que vuelva para cobrar.', 'mal'); return; }
-    const tot = totalCarrito();
+    const T = totales(), tot = T.total;
     const metodos = B.metodos.length ? B.metodos : [{ id: null, nombre: 'Efectivo' }];
-    let met = metodos.find(m => /efectivo/i.test(m.nombre)) || metodos[0];
-    const icoM = n => /efectivo/i.test(n) ? '💵' : /tarjeta/i.test(n) ? '💳' : /transfer/i.test(n) ? '🏦' : /paypal/i.test(n) ? '🅿️' : '🧾';
+    const FIADO = { id: '__fiado', nombre: 'Fiado' };
+    const conFiado = puede('fiado') && tot > 0;
+    let met = V.cliente && conFiado ? FIADO : (metodos.find(m => /efectivo/i.test(m.nombre)) || metodos[0]);
+    let cli = V.cliente && conFiado ? V.cliente : null;
+    const icoM = n => /efectivo/i.test(n) ? '💵' : /tarjeta/i.test(n) ? '💳' : /transfer/i.test(n) ? '🏦' : /paypal/i.test(n) ? '🅿️' : n === 'Fiado' ? '📒' : '🧾';
     const billetes = B.cfg.moneda === 'USD' ? [1, 5, 10, 20, 50, 100] : [50, 100, 200, 500, 1000];
+    const lista = metodos.slice(0, 5).concat(conFiado ? [FIADO] : []);
     const m = modal({
       titulo: 'Cobrar',
-      html: `<div style="text-align:center;margin-bottom:16px"><div style="color:var(--tx2);font-weight:600;font-size:14px">Total a cobrar</div><div style="font:800 40px var(--fh)" class="num">${dinero(tot)}</div></div>
-        <div class="campo"><span>¿Cómo paga?</span><div class="metodos">${metodos.slice(0, 6).map(x => `<button type="button" class="metodo ${x === met ? 'act' : ''}" data-m="${esc(x.id || '')}"><span>${icoM(x.nombre)}</span>${esc(x.nombre)}</button>`).join('')}</div></div>
+      html: `<div style="text-align:center;margin-bottom:16px"><div style="color:var(--tx2);font-weight:600;font-size:14px">Total a cobrar</div><div style="font:800 40px var(--fh)" class="num">${dinero(tot)}</div>
+          ${T.desc > 0 ? `<div style="color:var(--ok);font-weight:600;font-size:13px">Incluye descuento de ${dinero(T.desc)}</div>` : ''}</div>
+        <div class="campo"><span>¿Cómo paga?</span><div class="metodos">${lista.map(x => `<button type="button" class="metodo ${x === met ? 'act' : ''}" data-m="${esc(x.id || '')}"><span>${icoM(x.nombre)}</span>${esc(x.nombre)}</button>`).join('')}</div></div>
         <div id="c-ef">
           <label class="campo"><span>¿Con cuánto paga?</span><div class="inp-pre"><i>${N.simbolo()}</i><input class="inp grande num" id="c-rec" type="text" inputmode="decimal" placeholder="${r2(tot)}" autocomplete="off" autofocus></div></label>
           <div class="billetes" style="margin-bottom:12px"><button type="button" data-b="exacto">Exacto</button>${billetes.filter(b => b >= tot * 0.2).slice(0, 5).map(b => `<button type="button" data-b="${b}">${N.simbolo()}${b}</button>`).join('')}</div>
           <div class="vuelto" id="c-vuelto"><span>Vuelto</span><b class="num">${dinero(0)}</b></div>
-        </div><div class="err" id="c-err" style="margin-top:10px"></div>`,
+        </div>
+        <div id="c-fiado" hidden>
+          <div class="campo"><span>¿A quién se le fía?</span>
+            <div class="cli-sel" id="c-cli-sel"></div>
+            <input class="inp" id="c-cli-q" type="search" placeholder="Buscar cliente…" autocomplete="off">
+            <div class="cli-lista" id="c-cli-lista"><div class="giro" style="margin:10px auto"></div></div>
+            ${puede('fiado.clientes') ? '<button class="btn btn-sec btn-sm" type="button" id="c-cli-nuevo" style="justify-self:start">＋ Nuevo cliente</button>' : ''}
+          </div>
+          <div class="b-banda info" style="margin:0">La venta queda como deuda del cliente. No entra dinero a la caja hasta que abone.</div>
+        </div>
+        <div class="err" id="c-err" style="margin-top:10px"></div>`,
       pie: `<button class="btn btn-sec" type="button" data-cerrar>Volver</button><button class="btn btn-ok btn-lg" type="button" id="c-ok">${I.check}Confirmar venta</button>`,
     });
     const rec = m.q('#c-rec');
@@ -283,69 +393,114 @@
       vu.innerHTML = d < 0 ? `<span>Faltan</span><b class="num">${dinero(-d)}</b>` : `<span>Vuelto</span><b class="num">${dinero(d)}</b>`;
     };
     const esEf = () => /efectivo/i.test(met.nombre);
-    const pintarMet = () => { m.qa('.metodo').forEach(b => b.classList.toggle('act', (b.dataset.m || '') === (met.id || ''))); m.q('#c-ef').style.display = esEf() ? '' : 'none'; };
-    m.qa('.metodo').forEach(b => b.onclick = () => { met = metodos.find(x => (x.id || '') === b.dataset.m) || met; pintarMet(); });
+    const esFiado = () => met === FIADO;
+    const pintarCli = () => {
+      const sel = m.q('#c-cli-sel');
+      if (!cli) { sel.innerHTML = '<small style="color:var(--tx3)">Elige un cliente de la lista.</small>'; return; }
+      const nueva = r2((cli.deuda || 0) + tot), pasa = cli.limite > 0 && nueva > cli.limite + 0.004;
+      sel.innerHTML = `<div class="cli-elegido ${pasa ? 'mal' : ''}"><span class="b-av" style="background:${colorDe(cli.nombre)}">${esc(iniciales(cli.nombre))}</span><div><b>${esc(cli.nombre)}</b><small>Debe ${dinero(cli.deuda || 0)} · con esta venta: ${dinero(nueva)}${cli.limite > 0 ? ` · límite ${dinero(cli.limite)}` : ''}</small></div></div>
+        ${pasa ? `<div class="err">Pasaría su límite de crédito. Cobra un abono primero${puede('fiado.clientes') ? ' o sube su límite en Fiado' : ''}.</div>` : ''}`;
+    };
+    const pintarLista = async (forzar) => {
+      const el = m.q('#c-cli-lista'); if (!el) return;
+      try {
+        const cs = (await clientesFiado(forzar)).filter(c => c.activo);
+        const t = m.q('#c-cli-q').value.trim().toLowerCase();
+        const f = cs.filter(c => !t || c.nombre.toLowerCase().includes(t) || (c.telefono || '').includes(t)).slice(0, 40);
+        el.innerHTML = f.map(c => `<button type="button" class="cli-op ${cli && cli.id === c.id ? 'act' : ''}" data-c="${esc(c.id)}"><span>${esc(c.nombre)}</span><small class="num">${Number(c.deuda) > 0 ? 'Debe ' + dinero(c.deuda) : 'Sin deuda'}</small></button>`).join('')
+          || `<div style="color:var(--tx3);font-size:13px;padding:8px">${cs.length ? 'Nadie con ese nombre.' : 'Todavía no tienes clientes.'}</div>`;
+        el.onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = cs.find(x => x.id === b.dataset.c); cli = { id: c.id, nombre: c.nombre, deuda: Number(c.deuda) || 0, limite: Number(c.limite_credito) || 0 }; pintarCli(); pintarLista(); };
+      } catch (e) { el.innerHTML = `<div class="err">${esc(msgError(e))}</div>`; }
+    };
+    const pintarMet = () => {
+      m.qa('.metodo').forEach(b => b.classList.toggle('act', (b.dataset.m || '') === (met.id || '')));
+      m.q('#c-ef').style.display = esEf() ? '' : 'none';
+      m.q('#c-fiado').hidden = !esFiado();
+      if (esFiado()) { pintarCli(); pintarLista(); }
+    };
+    m.qa('.metodo').forEach(b => b.onclick = () => { met = lista.find(x => (x.id || '') === b.dataset.m) || met; pintarMet(); });
     rec.oninput = pintarVuelto;
+    m.q('#c-cli-q').oninput = () => pintarLista();
+    const bn = m.q('#c-cli-nuevo'); if (bn) bn.onclick = () => window.BFiado.formCliente(null, c => { _clis = null; cli = { id: c.id, nombre: c.nombre, deuda: 0, limite: Number(c.limite_credito) || 0 }; pintarCli(); pintarLista(true); });
     m.qa('[data-b]').forEach(b => b.onclick = () => { rec.value = b.dataset.b === 'exacto' ? String(r2(tot)) : b.dataset.b; pintarVuelto(); });
     rec.onkeydown = e => { if (e.key === 'Enter') m.q('#c-ok').click(); };
     pintarMet();
     m.q('#c-ok').onclick = () => {
+      m.q('#c-err').textContent = '';
+      if (esFiado()) {
+        if (!cli) { m.q('#c-err').textContent = 'Elige a qué cliente se le fía.'; return; }
+        if (cli.limite > 0 && r2(cli.deuda + tot) > cli.limite + 0.004) { m.q('#c-err').textContent = 'Pasaría su límite de crédito.'; return; }
+        conBoton(m.q('#c-ok'), () => guardarVenta(m, { id: null, nombre: 'Fiado' }, null, cli), 'Guardando…');
+        return;
+      }
       const recibido = esEf() ? leerRec() : null;
       if (esEf() && recibido != null && recibido < tot - 0.004) { m.q('#c-err').textContent = 'El monto recibido es menor que el total.'; return; }
-      conBoton(m.q('#c-ok'), () => guardarVenta(m, met, recibido), 'Guardando…');
+      conBoton(m.q('#c-ok'), () => guardarVenta(m, met, recibido, null), 'Guardando…');
     };
   }
 
-  async function guardarVenta(m, met, recibido) {
+  async function guardarVenta(m, met, recibido, cli) {
     if (V.guardando) return;
     V.guardando = true;
-    const tot = totalCarrito();
+    const T = totales(), tot = T.total;
     const costo = r2(V.carrito.reduce((a, it) => a + r2(it.cantidad * it.costo), 0));
     if (!V.clave) V.clave = uuid();
     const num = 'V-PEND-' + V.clave;
     const vuelto = recibido != null ? r2(recibido - tot) : null;
     const quien = B.actor ? B.actor.nombre : 'Dueño';
+    // El descuento general se reparte entre los productos (proporcional): así cada línea y su ganancia cuadran con el total
+    const bases = V.carrito.map(it => r2(it.cantidad * it.precio));
+    let resto = T.desc;
+    const descL = bases.map((b, i) => { if (i === bases.length - 1) return r2(resto); const d = T.sub > 0 ? r2(T.desc * b / T.sub) : 0; resto = r2(resto - d); return d; });
+    const especiales = V.carrito.filter(it => it.precio !== it.lista).map(it => `${it.nombre}: ${N.simbolo()}${it.precio} (normal ${N.simbolo()}${it.lista})`);
+    const venta = {
+      numero_venta: num, clave_guardado: V.clave, cliente_id: null, cliente_nombre: 'Consumidor Final', fecha: hoyISO(),
+      subtotal: T.sub, descuento: T.desc, impuesto: 0, total: tot, costo_total: costo, metodo_pago_id: met.id || null, metodo_pago_nombre: met.nombre,
+      creado_por_nombre: quien, estado: 'completada', categoria: 'venta_rapida', iva_activo: false, iva_porcentaje: 0,
+      observaciones: ['Plan Base', recibido != null ? `Recibido ${N.simbolo()}${r2(recibido)} · Vuelto ${N.simbolo()}${vuelto}` : '', especiales.length ? 'Precio especial: ' + especiales.join('; ') : ''].filter(Boolean).join(' · ').slice(0, 900),
+    };
+    if (T.desc > 0) Object.assign(venta, { descuento_general: T.desc, descuento_general_modo: V.desc.modo, descuento_general_valor: V.desc.valor, descuento_general_motivo: V.desc.motivo || null });
     const args = {
-      p_venta: {
-        numero_venta: num, clave_guardado: V.clave, cliente_id: null, cliente_nombre: 'Consumidor Final', fecha: hoyISO(),
-        subtotal: tot, descuento: 0, impuesto: 0, total: tot, costo_total: costo, metodo_pago_id: met.id || null, metodo_pago_nombre: met.nombre,
-        creado_por_nombre: quien, estado: 'completada', categoria: 'venta_rapida', iva_activo: false, iva_porcentaje: 0,
-        observaciones: ['Plan Base', recibido != null ? `Recibido ${N.simbolo()}${r2(recibido)} · Vuelto ${N.simbolo()}${vuelto}` : ''].filter(Boolean).join(' · '),
-      },
-      p_detalles: V.carrito.map(it => ({ producto_id: it.id, producto_nombre: it.nombre, producto_sku: it.sku, tipo_item: it.tipo, cantidad: it.cantidad, precio: it.precio, costo: it.costo, descuento: 0, subtotal: r2(it.cantidad * it.precio), ganancia: r2(it.cantidad * (it.precio - it.costo)), vendido_sin_stock: false, es_regalia: false })),
+      p_venta: venta,
+      p_detalles: V.carrito.map((it, i) => ({ producto_id: it.id, producto_nombre: it.nombre, producto_sku: it.sku, tipo_item: it.tipo, cantidad: it.cantidad, precio: it.precio, costo: it.costo, descuento: descL[i], subtotal: r2(bases[i] - descL[i]), ganancia: r2(bases[i] - descL[i] - it.cantidad * it.costo), vendido_sin_stock: false, es_regalia: false })),
       p_stock: V.carrito.filter(it => it.tipo === 'producto').map(it => ({ tipo: 'producto', producto_id: it.id, cantidad: it.cantidad })),
-      p_caja: [{ concepto: 'Venta ' + num, monto: tot, metodo_pago_id: met.id || null, metodo_pago_nombre: met.nombre, fecha: hoyISO() }],
-      p_cliente_total: null, p_fiado: null,
+      p_caja: cli ? [] : [{ concepto: 'Venta ' + num, monto: tot, metodo_pago_id: met.id || null, metodo_pago_nombre: met.nombre, fecha: hoyISO() }],
+      p_cliente_id: cli ? cli.id : null,
     };
     const items = V.carrito.map(it => ({ ...it }));
+    const extra = { sub: T.sub, desc: T.desc, cliente: cli ? cli.nombre : null, deudaAhora: cli ? r2((cli.deuda || 0) + tot) : null };
     // Se anota ANTES de enviar: si se cae el internet o se cierra la pestaña, la venta no se pierde
     // y se confirma después con la MISMA clave (el servidor nunca la duplica).
-    guardarPendiente({ clave: V.clave, args, total: tot, items, metodo: met.nombre, recibido, vuelto, ts: Date.now() });
+    guardarPendiente({ rpc: 'basico_registrar_venta', clave: V.clave, args, total: tot, items, metodo: met.nombre, recibido, vuelto, extra, ts: Date.now() });
     try {
-      const data = await rpcSegura('venta_registrar_atomica', args, 5);
+      const data = await rpcSegura('basico_registrar_venta', args, 5);
       guardarPendiente(null);
-      ventaHecha(data, items, tot, met.nombre, recibido, vuelto, m);
+      _clis = null;
+      ventaHecha(data, items, tot, met.nombre, recibido, vuelto, m, extra);
     } catch (e) {
       if (N.esErrorRed(e)) {
         m.cerrar();
         modal({ titulo: 'Venta pendiente de confirmar', html: `<div class="recibo"><div style="font-size:48px">📡</div><h3>Se cayó el internet</h3><p style="color:var(--tx2)">La venta de <b>${dinero(tot)}</b> quedó guardada en este equipo y <b>se confirmará sola</b> cuando vuelva la conexión.<br><br><b>No la vuelvas a cobrar.</b></p></div>`, pie: '<button class="btn btn-pri btn-blq" type="button" data-cerrar>Entendido</button>' });
-        V.carrito = []; pintarCarrito(); pintarProductos(); pintarAvisosVender(); abrirCarritoMovil(false);
+        V.carrito = []; V.desc = null; V.cliente = null; pintarCarrito(); pintarProductos(); pintarAvisosVender(); abrirCarritoMovil(false);
       } else {
         guardarPendiente(null);
         m.q('#c-err').textContent = msgError(e);
       }
     } finally { V.guardando = false; }
   }
-  function ventaHecha(data, items, tot, metodo, recibido, vuelto, m) {
-    V.clave = null; V.carrito = [];
+  function ventaHecha(data, items, tot, metodo, recibido, vuelto, m, extra) {
+    extra = extra || {};
+    V.clave = null; V.carrito = []; V.desc = null; V.cliente = null;
     items.forEach(it => { const p = B.productos.find(x => x.id === it.id); if (p && p.tipo === 'producto') p.stock_actual = Math.max(0, (Number(p.stock_actual) || 0) - it.cantidad); });
     if (m) m.cerrar();
     abrirCarritoMovil(false);
     pintarCarrito(); pintarProductos(); pintarAvisosVender();
     const numero = data && data.numero_venta || '';
-    const v = { numero, total: tot, metodo, recibido, vuelto, items, fecha: new Date(), vendedor: B.actor ? B.actor.nombre : 'Dueño' };
+    const v = { numero, total: tot, metodo, recibido, vuelto, items, fecha: new Date(), vendedor: B.actor ? B.actor.nombre : 'Dueño', subtotal: extra.sub, descuento: extra.desc, cliente: extra.cliente, deudaAhora: extra.deudaAhora };
     const r = modal({
       titulo: '', html: `<div class="recibo"><div class="check">${I.check}</div><h3>¡Venta registrada!</h3><div style="color:var(--tx2);font-weight:600">${esc(numero)} · ${esc(metodo)}</div><div class="monto num">${dinero(tot)}</div>
+        ${extra.desc > 0 ? `<div style="color:var(--ok);font-weight:600;font-size:13.5px">Con descuento de ${dinero(extra.desc)}</div>` : ''}
+        ${extra.cliente ? `<div class="b-banda info" style="width:100%;margin:6px 0 0">📒 <span>Fiado a <b>${esc(extra.cliente)}</b>. Ahora debe <b class="num">${dinero(extra.deudaAhora)}</b>.</span></div>` : ''}
         ${vuelto != null && vuelto > 0 ? `<div class="vuelto" style="width:100%"><span>Entrega de vuelto</span><b class="num">${dinero(vuelto)}</b></div>` : ''}</div>`,
       pie: `<button class="btn btn-sec" type="button" id="r-imp">${I.impr}Ticket</button><button class="btn btn-sec" type="button" id="r-wa">${I.wa}WhatsApp</button><button class="btn btn-pri" type="button" data-cerrar>Nueva venta</button>`,
       alCerrar: () => { const q = $('v-q'); if (q && window.matchMedia('(min-width:1024px)').matches) q.focus(); },
@@ -358,7 +513,7 @@
     const p = pendiente(); if (!p || V.reintentando) { if (manual && !p) pintarAvisosVender(); return; }
     V.reintentando = true;
     try {
-      const data = await rpcSegura('venta_registrar_atomica', p.args, manual ? 3 : 2);
+      const data = await rpcSegura(p.rpc || 'venta_registrar_atomica', p.args, manual ? 3 : 2);
       guardarPendiente(null);
       if (V.clave === p.clave) V.clave = null;
       (p.items || []).forEach(it => { const x = B.productos.find(y => y.id === it.id); if (x && x.tipo === 'producto' && !(data && data.ya_existia)) x.stock_actual = Math.max(0, (Number(x.stock_actual) || 0) - it.cantidad); });
@@ -377,7 +532,9 @@
   function textoTicket(v) {
     const l = [B.cfg.nombre_comercial || 'Mi negocio', `${v.numero} · ${v.fecha.toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' })}`, ''];
     v.items.forEach(it => l.push(`${cant(it.cantidad)} x ${it.nombre} — ${dinero(r2(it.cantidad * it.precio))}`));
+    if (v.descuento > 0) l.push('', `Subtotal: ${dinero(v.subtotal)}`, `Descuento: -${dinero(v.descuento)}`);
     l.push('', `TOTAL: ${dinero(v.total)}`, `Pago: ${v.metodo}`);
+    if (v.cliente) l.push(`Cliente: ${v.cliente}`, `Saldo pendiente: ${dinero(v.deudaAhora)}`);
     if (v.recibido != null) l.push(`Recibido: ${dinero(v.recibido)} · Vuelto: ${dinero(v.vuelto || 0)}`);
     l.push('', '¡Gracias por su compra!');
     return l.join('\n');
@@ -434,6 +591,7 @@
           <div class="tj desglose"><h2>Cómo se calcula</h2><div class="lista">
             <div class="fila"><div class="t"><b>Efectivo inicial</b></div><span class="m num">${dinero(cj.fondo_inicial)}</span></div>
             <div class="fila"><div class="t"><b>Ventas en efectivo</b><small>${r.ventas_n || 0} venta(s) en total hoy</small></div><span class="m mas num">+ ${dinero(r.ventas_efectivo)}</span></div>
+            ${Number(r.abonos_efectivo) ? `<div class="fila"><div class="t"><b>Abonos de fiado en efectivo</b></div><span class="m mas num">+ ${dinero(r.abonos_efectivo)}</span></div>` : ''}
             <div class="fila"><div class="t"><b>Entradas de dinero</b></div><span class="m mas num">+ ${dinero(r.entradas)}</span></div>
             <div class="fila"><div class="t"><b>Salidas de dinero</b></div><span class="m menos num">− ${dinero(r.salidas)}</span></div>
             ${Number(r.anulaciones) ? `<div class="fila"><div class="t"><b>Ventas anuladas</b></div><span class="m menos num">− ${dinero(r.anulaciones)}</span></div>` : ''}
@@ -456,9 +614,27 @@
           const d = Number(x.diferencia) || 0;
           return `<button class="fila" type="button" data-h="${esc(x.id)}" style="width:100%;text-align:left"><div class="t"><b>${fechaCorta(x.cerrada_en)} · ${horaCorta(x.abierta_en)} a ${horaCorta(x.cerrada_en)}</b><small>Contado ${dinero(x.efectivo_contado)} · ${esc(x.cerrada_por || '')}</small></div><span class="pill ${Math.abs(d) < 0.01 ? 'ok' : d < 0 ? 'mal' : 'av'}">${Math.abs(d) < 0.01 ? 'Cuadró' : (d < 0 ? 'Faltó ' : 'Sobró ') + dinero(Math.abs(d))}</span></button>`;
         }).join('') || '<div class="vacio">Aún no has cerrado ninguna caja.</div>';
-        el.onclick = e => { const b = e.target.closest('[data-h]'); if (!b) return; const x = h.find(y => y.id === b.dataset.h); modal({ titulo: 'Cierre del ' + fechaCorta(x.cerrada_en), html: resumenCierre(x), pie: '<button class="btn btn-pri btn-blq" type="button" data-cerrar>Listo</button>' }); };
+        el.onclick = e => { const b = e.target.closest('[data-h]'); if (!b) return; const x = h.find(y => y.id === b.dataset.h); const hm = modal({ titulo: 'Cierre del ' + fechaCorta(x.cerrada_en), html: resumenCierre(x), pie: `<button class="btn btn-sec" type="button" id="h-wa">${I.wa}WhatsApp</button><button class="btn btn-pri" type="button" data-cerrar>Listo</button>` }); hm.q('#h-wa').onclick = () => enviarCierreWhatsApp(x); };
       }).catch(() => {});
     } catch (e) { $('k-cuerpo').innerHTML = `<div class="b-banda mal">${esc(msgError(e))}</div>`; }
+  }
+  // Resumen del cierre de caja por WhatsApp (al número del dueño guardado en "Mi negocio")
+  function textoCierre(x) {
+    const r = x.resumen || {}, d = Number(x.diferencia) || 0;
+    const l = [`*Cierre de caja — ${B.cfg.nombre_comercial || 'Mi negocio'}*`, `📅 ${new Date(x.cerrada_en || Date.now()).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' })}${x.cerrada_por ? ' · cerró ' + x.cerrada_por : ''}`, '',
+      `🛒 Ventas: ${dinero(r.ventas_total || 0)} (${r.ventas_n || 0})`];
+    (r.por_metodo || []).forEach(p => l.push(`   • ${p.metodo}: ${dinero(p.total)}`));
+    if (Number(r.abonos_total)) l.push(`📒 Abonos de fiado: ${dinero(r.abonos_total)}`);
+    if (Number(r.entradas)) l.push(`➕ Entradas: ${dinero(r.entradas)}`);
+    if (Number(r.salidas)) l.push(`➖ Salidas: ${dinero(r.salidas)}`);
+    l.push('', `💵 Efectivo inicial: ${dinero(x.fondo_inicial)}`, `💵 Debía haber: ${dinero(x.efectivo_esperado)}`, `💵 Se contó: ${dinero(x.efectivo_contado)}`,
+      Math.abs(d) < 0.01 ? '✅ *La caja cuadró*' : d < 0 ? `⚠️ *Faltó ${dinero(-d)}*` : `ℹ️ *Sobró ${dinero(d)}*`);
+    if (x.nota) l.push('', `📝 ${x.nota}`);
+    return l.join('\n');
+  }
+  function enviarCierreWhatsApp(x) {
+    let n = String(B.cfg.whatsapp || '').replace(/\D/g, ''); if (n.length === 8) n = '505' + n;
+    window.open(`https://wa.me/${n.length >= 10 ? n : ''}?text=${encodeURIComponent(textoCierre(x))}`, '_blank', 'noopener');
   }
   function resumenCierre(x) {
     const r = x.resumen || {}, d = Number(x.diferencia) || 0;
@@ -466,6 +642,8 @@
       <div class="lista" style="margin-top:10px">
         <div class="fila"><div class="t"><b>Efectivo inicial</b></div><span class="m num">${dinero(x.fondo_inicial)}</span></div>
         <div class="fila"><div class="t"><b>Ventas del turno</b><small>${r.ventas_n || 0} ventas</small></div><span class="m num">${dinero(r.ventas_total)}</span></div>
+        ${Number(r.abonos_total) ? `<div class="fila"><div class="t"><b>Abonos de fiado</b></div><span class="m num">${dinero(r.abonos_total)}</span></div>` : ''}
+        ${Number(r.salidas) ? `<div class="fila"><div class="t"><b>Salidas de dinero</b></div><span class="m num">− ${dinero(r.salidas)}</span></div>` : ''}
         <div class="fila"><div class="t"><b>Debía haber</b></div><span class="m num">${dinero(x.efectivo_esperado)}</span></div>
         <div class="fila"><div class="t"><b>Se contó</b></div><span class="m num">${dinero(x.efectivo_contado)}</span></div>
         ${x.nota ? `<div class="fila"><div class="t"><b>Nota</b><small>${esc(x.nota)}</small></div></div>` : ''}</div>`;
@@ -505,7 +683,10 @@
       try {
         const r = await rpcSegura('basico_caja_cerrar', { p_clave: clave, p_contado: r2(v), p_nota: m.q('#z-nota').value.trim() || null, p_quien: B.actor ? B.actor.nombre : 'Dueño' });
         m.cerrar();
-        modal({ titulo: 'Caja cerrada', html: resumenCierre({ diferencia: r.diferencia, fondo_inicial: r.fondo, efectivo_esperado: r.esperado, efectivo_contado: r.contado, resumen: r.resumen, nota: m.q('#z-nota').value.trim() }) + `<p style="color:var(--tx2);font-size:13.5px;margin-top:12px">${Number(r.diferencia) < -0.004 ? 'Revisa si faltó registrar una salida de dinero o si se dio vuelto de más.' : Number(r.diferencia) > 0.004 ? 'Puede que faltara registrar una venta o una entrada de dinero.' : '¡Excelente! Todo está en orden.'}</p>`, pie: '<button class="btn btn-pri btn-blq" type="button" data-cerrar>Listo</button>', alCerrar: despues });
+        const cierre = { diferencia: r.diferencia, fondo_inicial: r.fondo, efectivo_esperado: r.esperado, efectivo_contado: r.contado, resumen: r.resumen, nota: m.q('#z-nota').value.trim(), cerrada_por: B.actor ? B.actor.nombre : 'Dueño', cerrada_en: new Date().toISOString() };
+        const rm = modal({ titulo: 'Caja cerrada', html: resumenCierre(cierre) + `<p style="color:var(--tx2);font-size:13.5px;margin-top:12px">${Number(r.diferencia) < -0.004 ? 'Revisa si faltó registrar una salida de dinero o si se dio vuelto de más.' : Number(r.diferencia) > 0.004 ? 'Puede que faltara registrar una venta o una entrada de dinero.' : '¡Excelente! Todo está en orden.'}</p>`,
+          pie: `<button class="btn btn-ok" type="button" id="z-wa">${I.wa}Enviar resumen por WhatsApp</button><button class="btn btn-pri" type="button" data-cerrar>Listo</button>`, alCerrar: despues });
+        rm.q('#z-wa').onclick = () => enviarCierreWhatsApp(cierre);
       } catch (e) { m.q('#z-err').textContent = msgError(e); }
     }, 'Cerrando…');
   }
@@ -517,12 +698,21 @@
   async function inventario(main) {
     const dueno = puede('inv.editar'), verCostos = puede('ver.costos');
     main.innerHTML = `${tip('inventario')}<div class="v-cab"><div><h1>Inventario</h1><p id="n-resumen">Tus productos y cuánto hay de cada uno.</p></div>
-      ${dueno ? `<div class="v-acc"><button class="btn btn-pri btn-lg" type="button" id="n-nuevo">${I.mas}Nuevo producto</button></div>` : ''}</div>
-      <div class="pos-buscar" style="position:static"><input class="inp" id="n-q" type="search" placeholder="Buscar por nombre o código…" autocomplete="off" aria-label="Buscar"></div>
+      ${dueno ? `<div class="v-acc"><button class="btn btn-sec btn-lg" type="button" id="n-imp">${I.excel}Importar Excel</button><button class="btn btn-pri btn-lg" type="button" id="n-nuevo">${I.mas}Nuevo producto</button></div>` : ''}</div>
+      <div class="pos-buscar" style="position:static"><input class="inp" id="n-q" type="search" placeholder="Buscar por nombre o código…" autocomplete="off" aria-label="Buscar">
+        ${window.BEscaner && BEscaner.disponible() ? `<button class="btn btn-sec btn-escanear" type="button" id="n-esc" title="Buscar con la cámara" aria-label="Buscar con la cámara">${I.escaner}<span>Escanear</span></button>` : ''}</div>
       <div class="chips" id="n-filtros"></div>
       <div class="inv-lista" id="n-lista"><div class="giro" style="margin:30px auto"></div></div>
       <div class="inv-tabla" id="n-tabla"></div>`;
-    if (dueno) $('n-nuevo').onclick = () => formProducto(null, () => inventario(main));
+    if (dueno) { $('n-nuevo').onclick = () => formProducto(null, () => inventario(main)); $('n-imp').onclick = () => window.BImportar.importar(() => inventario(main)); }
+    const ne = $('n-esc');
+    if (ne) ne.onclick = () => BEscaner.abrir({ titulo: 'Buscar producto', alLeer: codigo => {
+      const p = buscarPorCodigo(codigo);
+      if (p) { detalleProducto(p.id, () => inventario(main)); return false; }
+      if (dueno) { toast(`El código ${codigo} no existe. Créalo ahora.`, 'av', 4000); formProducto(null, () => inventario(main), codigo); }
+      else toast(`No hay ningún producto con el código ${codigo}`, 'av');
+      return false;
+    } });
     const q = $('n-q'); q.value = INV.q; q.oninput = () => { INV.q = q.value; pintarInv(); };
     try { await N.cargarProductos(); if (main.dataset.v === 'inventario') pintarInv(); }
     catch (e) { $('n-lista').innerHTML = `<div class="b-banda mal">${esc(msgError(e))}</div>`; }
@@ -638,7 +828,7 @@
     return sb.storage.from('inventario_fotos').getPublicUrl(ruta).data.publicUrl;
   }
 
-  function formProducto(p, despues) {
+  function formProducto(p, despues, codigoInicial) {
     const nuevo = !p, esServ = p && p.tipo === 'servicio', verCostos = puede('ver.costos');
     const cats = [...new Set(B.productos.map(x => x.categoria).filter(Boolean))].sort();
     let fotoBlob = null, fotoUrl = p ? p.imagen_url || '' : '', quitarFoto = false;
@@ -655,7 +845,7 @@
         <div class="dos" id="f-stock-campos">${nuevo ? `<label class="campo"><span>¿Cuántos tienes ahora?</span><input class="inp num" id="f-stock" inputmode="decimal" placeholder="0"></label>` : ''}
           <label class="campo"><span>Avisarme cuando queden</span><input class="inp num" id="f-min" inputmode="decimal" value="${p ? esc(p.stock_minimo || '') : ''}" placeholder="Ej.: 5"></label></div>
         <div class="dos"><label class="campo"><span>Categoría</span><input class="inp" id="f-cat" list="f-cats" maxlength="60" value="${esc(p ? p.categoria || '' : '')}" placeholder="Ej.: Bebidas"><datalist id="f-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
-          <label class="campo"><span>Código de barras</span><input class="inp" id="f-cod" maxlength="60" value="${esc(p ? p.codigo_barras || '' : '')}" placeholder="Escanéalo o escríbelo"></label></div>
+          <label class="campo"><span>Código de barras</span><div class="inp-btn"><input class="inp" id="f-cod" maxlength="60" value="${esc(p ? p.codigo_barras || '' : (codigoInicial || ''))}" placeholder="Escanéalo o escríbelo">${window.BEscaner && BEscaner.disponible() ? `<button class="btn btn-sec" type="button" id="f-esc" aria-label="Escanear código">${I.escaner}</button>` : ''}</div></label></div>
         ${!nuevo && p.tipo === 'producto' ? '<small style="color:var(--tx3)">Para cambiar la existencia usa "Entró mercadería" o "Corregir" en el producto.</small>' : ''}
         <div class="err" id="f-err"></div>`,
       pie: `<button class="btn btn-sec" type="button" data-cerrar>Cancelar</button><button class="btn btn-pri" type="button" id="f-ok">${nuevo ? 'Guardar producto' : 'Guardar cambios'}</button>`,
@@ -678,6 +868,7 @@
       catch (err) { toast(msgError(err), 'mal'); m.q('#f-prev').innerHTML = fotoHtml(p || { nombre: '?' }, 'foto'); }
     };
     m.q('#f-quitar').onclick = () => { fotoBlob = null; quitarFoto = true; m.q('#f-prev').innerHTML = fotoHtml({ nombre: m.q('#f-nombre').value || '?' }, 'foto'); m.q('#f-quitar').hidden = true; };
+    const fe = m.q('#f-esc'); if (fe) fe.onclick = () => BEscaner.abrir({ titulo: 'Escanear código del producto', alLeer: c => { m.q('#f-cod').value = c; return false; } });
     const idNuevo = uuid();   // mismo id en cada intento: un doble clic nunca crea dos productos
     m.q('#f-ok').onclick = () => conBoton(m.q('#f-ok'), async () => {
       const err = m.q('#f-err'); err.textContent = '';
@@ -979,14 +1170,15 @@
         <label class="campo"><span>Moneda</span><select class="inp" id="g-mon"><option value="NIO" ${c.moneda !== 'USD' ? 'selected' : ''}>Córdobas (C$)</option><option value="USD" ${c.moneda === 'USD' ? 'selected' : ''}>Dólares ($)</option></select><small>Cámbiala solo al empezar, antes de vender.</small></label>
         <div class="dos"><label class="campo"><span>Teléfono</span><input class="inp" id="g-tel" maxlength="30" inputmode="tel" value="${esc(c.telefono || '')}"></label>
         <label class="campo"><span>Dirección</span><input class="inp" id="g-dir" maxlength="150" value="${esc(c.direccion || '')}"></label></div>
-        <label class="campo"><span>RUC (opcional)</span><input class="inp" id="g-ruc" maxlength="30" value="${esc(c.ruc || '')}" autocomplete="off"></label>
+        <div class="dos"><label class="campo"><span>RUC (opcional)</span><input class="inp" id="g-ruc" maxlength="30" value="${esc(c.ruc || '')}" autocomplete="off"></label>
+        <label class="campo"><span>Tu WhatsApp (para recibir cierres)</span><input class="inp" id="g-wa" maxlength="20" inputmode="tel" value="${esc(c.whatsapp || '')}" placeholder="Ej.: 8888 8888"></label></div>
         <small style="color:var(--tx3)">El nombre, el teléfono y la dirección salen en el ticket.</small><div class="err" id="g-err"></div>`,
       pie: `<button class="btn btn-sec" type="button" data-cerrar>Cancelar</button><button class="btn btn-pri" type="button" id="g-ok">Guardar</button>`,
     });
     m.q('#g-ok').onclick = () => conBoton(m.q('#g-ok'), async () => {
       const nom = m.q('#g-nom').value.trim();
       if (!nom) { m.q('#g-err').textContent = 'Escribe el nombre de tu negocio.'; return; }
-      const fila = { auth_user_id: B.uid, nombre_comercial: nom, moneda: m.q('#g-mon').value, telefono: m.q('#g-tel').value.trim() || null, direccion: m.q('#g-dir').value.trim() || null, ruc: m.q('#g-ruc').value.trim() || null, onboarding_completado: true, onboarding_step: 5 };
+      const fila = { auth_user_id: B.uid, nombre_comercial: nom, moneda: m.q('#g-mon').value, telefono: m.q('#g-tel').value.trim() || null, direccion: m.q('#g-dir').value.trim() || null, ruc: m.q('#g-ruc').value.trim() || null, whatsapp: m.q('#g-wa').value.trim() || null, onboarding_completado: true, onboarding_step: 5 };
       if (!c.auth_user_id) Object.assign(fila, { pais: 'NI', zona_horaria: 'America/Managua', tipo_negocio: 'retail' });
       try {
         const d = await leer(sb.from('configuracion_empresa').upsert(fila, { onConflict: 'auth_user_id' }).select('*').maybeSingle());
@@ -1136,7 +1328,7 @@
         const puntos = `<div class="wiz-pasos">${Array.from({ length: total }, (_, i) => `<i class="${i <= paso ? 'act' : ''}"></i>`).join('')}</div>`;
         const cuerpo = m.q('.modal-cuerpo');
         if (paso === 0) cuerpo.innerHTML = puntos + `<div class="wiz-hero"><div class="em">👋</div><h3>¡Bienvenido a Negocio360 Base!</h3><p>Todo lo que necesitas para controlar tu negocio, fácil y rápido.</p></div>
-          <div class="wiz-lista"><div><span>🛒</span><b>Vender</b> — cobra en segundos y da el vuelto exacto.</div><div><span>📦</span><b>Inventario</b> — tus productos con foto y cuánto queda.</div><div><span>💵</span><b>Caja</b> — abre y cierra el día sabiendo si cuadra.</div><div><span>📊</span><b>Reportes</b> — cuánto vendes y cuánto ganas.</div></div>
+          <div class="wiz-lista"><div><span>🛒</span><b>Vender</b> — cobra en segundos y da el vuelto exacto.</div><div><span>📦</span><b>Inventario</b> — tus productos con foto y cuánto queda.</div><div><span>💵</span><b>Caja</b> — abre y cierra el día sabiendo si cuadra.</div><div><span>📒</span><b>Fiado</b> — anota lo que te deben y cobra los abonos.</div><div><span>📊</span><b>Reportes</b> — cuánto vendes y cuánto ganas.</div></div>
           <button class="btn btn-pri btn-lg btn-blq" type="button" data-sig style="margin-top:16px">Empezar</button>`;
         if (paso === 1) {
           cuerpo.innerHTML = puntos + `<div class="wiz-hero"><div class="em">🏪</div><h3>Tu negocio</h3><p>Sale en tus tickets.</p></div>
@@ -1158,7 +1350,7 @@
           }, 'Guardando…');
         }
         if (paso === 2) cuerpo.innerHTML = puntos + `<div class="wiz-hero"><div class="em">📦</div><h3>Agrega tus productos</h3><p>Ponles nombre, precio, cuántos tienes y una foto (puedes tomarla con el celular).</p></div>
-          <div class="wiz-lista"><div><span>💡</span>Empieza con los que más vendes. Los demás los agregas con calma.</div><div><span>📷</span>La foto es opcional, pero te ayuda a encontrarlos rápido al vender.</div></div>
+          <div class="wiz-lista"><div><span>💡</span>Empieza con los que más vendes. Los demás los agregas con calma.</div><div><span>📥</span>¿Tienes muchos? En Inventario toca <b>"Importar Excel"</b> y súbelos todos de una vez.</div><div><span>📷</span>Con la cámara del celular puedes <b>escanear el código de barras</b> al vender.</div></div>
           <div class="grid g2" style="margin-top:16px"><button class="btn btn-sec btn-lg" type="button" data-sig>Lo hago después</button><button class="btn btn-pri btn-lg" type="button" id="w-prod">Agregar ahora</button></div>`;
         if (paso === 3) cuerpo.innerHTML = puntos + `<div class="wiz-hero"><div class="em">☀️</div><h3>Así es tu día</h3><p>Siempre los mismos 3 pasos.</p></div>
           <div class="pasos-dia"><div><i>1</i><span><b>Al abrir:</b> ve a <b>Caja</b> y ábrela con el efectivo que tienes para dar vuelto.</span></div><div><i>2</i><span><b>Durante el día:</b> vende desde <b>Vender</b>. Todo se descuenta y se suma solo.</span></div><div><i>3</i><span><b>Al cerrar:</b> cuenta el efectivo y <b>cierra la caja</b>. El sistema te dice si cuadra.</span></div></div>
@@ -1183,6 +1375,7 @@
     },
   };
 
-  window.BVistas = { inicio, vender, inventario, caja, reportes, miNegocio, usuarios };
+  window.BVistas = { inicio, vender, inventario, caja, reportes, miNegocio, usuarios,
+    _fiarA(c) { V.cliente = c; N.ir('vender'); setTimeout(() => toast(`Agrega los productos y cobra: se fiará a ${c.nombre}.`, 'ok', 4000), 300); } };
   window.BTutorial = BTutorial;
 })();

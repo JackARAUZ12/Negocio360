@@ -1296,8 +1296,9 @@
         // Limpiar datos de código tras registro exitoso
         sessionStorage.removeItem('codigo_validado');
 
-        // Redirección directa (sin modal, sin alerta)
-        window.location.href = 'personalizacion.html';
+        // Redirección directa (sin modal, sin alerta).
+        // Plan Base (US$5): va directo a su sistema sencillo, donde lo recibe su tutorial de inicio.
+        window.location.href = codigoData.plan === 'basico' ? 'basico.html' : 'personalizacion.html';
 
       } catch (err) {
         console.error('[Negocio360] Error en registro:', err);

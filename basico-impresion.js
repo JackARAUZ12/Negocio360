@@ -80,13 +80,16 @@
       ${n.ruc ? `<div class="c">RUC: ${esc(n.ruc)}</div>` : ''}${n.dir ? `<div class="c">${esc(n.dir)}</div>` : ''}${n.tel ? `<div class="c">Tel. ${esc(n.tel)}</div>` : ''}
       ${t.encabezado ? `<div class="c">${esc(t.encabezado).replace(/\n/g, '<br>')}</div>` : ''}
       <div class="sep"></div>
-      <div class="c b">${esc(t.titulo || 'TICKET DE VENTA')}${v.prueba ? ' (PRUEBA)' : ''}</div>
+      <div class="c b">${esc(v.titulo || t.titulo || 'TICKET DE VENTA')}${v.prueba ? ' (PRUEBA)' : ''}</div>
       <div class="f"><span>${esc(v.numero)}</span><span>${esc(fechaHora(v.fecha))}</span></div>
       ${t.vendedor && v.vendedor ? `<div>Atendió: ${esc(v.vendedor)}</div>` : ''}
       <div class="sep"></div>${filas}<div class="sep"></div>
+      ${v.descuento > 0 ? `<div class="f"><span>Subtotal</span><span>${esc(din(v.subtotal))}</span></div><div class="f"><span>Descuento</span><span>-${esc(din(v.descuento))}</span></div>` : ''}
       <div class="f b g"><span>TOTAL</span><span>${esc(din(v.total))}</span></div>
       ${t.metodo ? `<div class="f"><span>Pago</span><span>${esc(v.metodo || '')}</span></div>` : ''}
       ${v.recibido != null ? `<div class="f"><span>Recibido</span><span>${esc(din(v.recibido))}</span></div><div class="f"><span>Vuelto</span><span>${esc(din(v.vuelto || 0))}</span></div>` : ''}
+      ${v.cliente ? `<div class="sep"></div><div>Cliente: ${esc(v.cliente)}</div>${v.deudaAhora != null ? `<div class="f b"><span>Saldo pendiente</span><span>${esc(din(v.deudaAhora))}</span></div>` : ''}` : ''}
+      ${v.abono ? `<div class="sep"></div><div class="f"><span>Debía</span><span>${esc(din(v.abono.antes))}</span></div><div class="f b"><span>Abonó</span><span>${esc(din(v.abono.monto))}</span></div><div class="f b g"><span>Saldo</span><span>${esc(din(v.abono.ahora))}</span></div>` : ''}
       ${t.pie ? `<div class="sep"></div><div class="c">${esc(t.pie).replace(/\n/g, '<br>')}</div>` : ''}
     </div>`;
   }
@@ -113,12 +116,14 @@
     return `<div class="hj">
       <div class="cab"><div style="display:flex;gap:12px;align-items:center">${lg ? `<img src="${esc(lg)}" alt="">` : ''}<div><h1>${esc(n.nombre)}</h1>
         ${n.ruc ? `<div>RUC: ${esc(n.ruc)}</div>` : ''}${n.dir ? `<div>${esc(n.dir)}</div>` : ''}${n.tel ? `<div>Tel. ${esc(n.tel)}</div>` : ''}${t.encabezado ? `<div>${esc(t.encabezado).replace(/\n/g, '<br>')}</div>` : ''}</div></div>
-        <div class="doc"><b>${esc(t.titulo || 'TICKET DE VENTA')}${v.prueba ? ' (PRUEBA)' : ''}</b><div>${esc(v.numero)}</div><div>${esc(fechaHora(v.fecha))}</div>${t.vendedor && v.vendedor ? `<div>Atendió: ${esc(v.vendedor)}</div>` : ''}</div></div>
+        <div class="doc"><b>${esc(v.titulo || t.titulo || 'TICKET DE VENTA')}${v.prueba ? ' (PRUEBA)' : ''}</b><div>${esc(v.numero)}</div><div>${esc(fechaHora(v.fecha))}</div>${t.vendedor && v.vendedor ? `<div>Atendió: ${esc(v.vendedor)}</div>` : ''}</div></div>
       <table><thead><tr><th>Producto</th><th class="d">Cant.</th><th class="d">Precio</th><th class="d">Importe</th></tr></thead><tbody>
         ${v.items.map(it => `<tr><td>${esc(it.nombre)}</td><td class="d">${cant(it.cantidad)}</td><td class="d">${esc(din(it.precio))}</td><td class="d">${esc(din(it.cantidad * it.precio))}</td></tr>`).join('')}</tbody></table>
-      <div class="tot"><div class="g"><span>TOTAL</span><span>${esc(din(v.total))}</span></div>
+      <div class="tot">${v.descuento > 0 ? `<div><span>Subtotal</span><span>${esc(din(v.subtotal))}</span></div><div><span>Descuento</span><span>-${esc(din(v.descuento))}</span></div>` : ''}<div class="g"><span>TOTAL</span><span>${esc(din(v.total))}</span></div>
         ${t.metodo ? `<div><span>Forma de pago</span><span>${esc(v.metodo || '')}</span></div>` : ''}
-        ${v.recibido != null ? `<div><span>Recibido</span><span>${esc(din(v.recibido))}</span></div><div><span>Vuelto</span><span>${esc(din(v.vuelto || 0))}</span></div>` : ''}</div>
+        ${v.recibido != null ? `<div><span>Recibido</span><span>${esc(din(v.recibido))}</span></div><div><span>Vuelto</span><span>${esc(din(v.vuelto || 0))}</span></div>` : ''}
+        ${v.cliente ? `<div><span>Cliente</span><span>${esc(v.cliente)}</span></div>${v.deudaAhora != null ? `<div><span>Saldo pendiente</span><span>${esc(din(v.deudaAhora))}</span></div>` : ''}` : ''}
+        ${v.abono ? `<div><span>Debía</span><span>${esc(din(v.abono.antes))}</span></div><div><span>Abonó</span><span>${esc(din(v.abono.monto))}</span></div><div class="g"><span>Saldo</span><span>${esc(din(v.abono.ahora))}</span></div>` : ''}</div>
       ${t.pie ? `<div class="pie">${esc(t.pie).replace(/\n/g, '<br>')}</div>` : ''}</div>`;
   }
   function esperarImagenes(el) {
@@ -198,14 +203,18 @@
       e.bold(1).tam(c.letra === 'pequena' ? 1 : 2, c.letra === 'pequena' ? 1 : 2); partir(n.nombre, Math.floor(W / (c.letra === 'pequena' ? 1 : 2))).forEach(l => e.ln(l)); e.tam(1, 1).bold(0);
       if (n.ruc) e.ln('RUC: ' + n.ruc); if (n.dir) partir(n.dir, W).forEach(l => e.ln(l)); if (n.tel) e.ln('Tel. ' + n.tel);
       if (t.encabezado) String(t.encabezado).split('\n').forEach(x => partir(x, W).forEach(l => e.ln(l)));
-      e.ln('-'.repeat(W)).bold(1).ln((t.titulo || 'TICKET DE VENTA') + (v.prueba ? ' (PRUEBA)' : '')).bold(0).al(0);
+      e.ln('-'.repeat(W)).bold(1).ln((v.titulo || t.titulo || 'TICKET DE VENTA') + (v.prueba ? ' (PRUEBA)' : '')).bold(0).al(0);
       e.ln(dosCol(v.numero, fechaHora(v.fecha), W));
       if (t.vendedor && v.vendedor) e.ln('Atendió: ' + v.vendedor);
       e.ln('-'.repeat(W));
       v.items.forEach(it => { partir(it.nombre, W).forEach(l => e.ln(l)); e.ln(dosCol('  ' + cant(it.cantidad) + ' x ' + din(it.precio), din(it.cantidad * it.precio), W)); });
-      e.ln('-'.repeat(W)).bold(1).tam(1, 2).ln(dosCol('TOTAL', din(v.total), W)).tam(1, 1).bold(0);
+      e.ln('-'.repeat(W));
+      if (v.descuento > 0) { e.ln(dosCol('Subtotal', din(v.subtotal), W)); e.ln(dosCol('Descuento', '-' + din(v.descuento), W)); }
+      e.bold(1).tam(1, 2).ln(dosCol('TOTAL', din(v.total), W)).tam(1, 1).bold(0);
       if (t.metodo) e.ln(dosCol('Pago', v.metodo || '', W));
       if (v.recibido != null) { e.ln(dosCol('Recibido', din(v.recibido), W)); e.ln(dosCol('Vuelto', din(v.vuelto || 0), W)); }
+      if (v.cliente) { e.ln('-'.repeat(W)); partir('Cliente: ' + v.cliente, W).forEach(l => e.ln(l)); if (v.deudaAhora != null) e.bold(1).ln(dosCol('Saldo pendiente', din(v.deudaAhora), W)).bold(0); }
+      if (v.abono) { e.ln('-'.repeat(W)).ln(dosCol('Debía', din(v.abono.antes), W)).bold(1).ln(dosCol('Abonó', din(v.abono.monto), W)).tam(1, 2).ln(dosCol('Saldo', din(v.abono.ahora), W)).tam(1, 1).bold(0); }
       if (t.pie) { e.ln('-'.repeat(W)).al(1); String(t.pie).split('\n').forEach(x => partir(x, W).forEach(l => e.ln(l))); }
       e.al(0).feed(c.matricial ? 6 : 4);
       if (c.cortar && !c.matricial) e.cortar();

@@ -23,7 +23,8 @@
   const esDueno = () => !B.actor || B.actor.tipo === 'admin';
   /* ---------- permisos por módulo y por acción (los edita el dueño) ---------- */
   const PERMISOS = [
-    { g: 'Vender', ico: '🛒', items: [['vender', 'Puede vender (punto de venta)']] },
+    { g: 'Vender', ico: '🛒', items: [['vender', 'Puede vender (punto de venta)'], ['vender.descuento', 'Hacer descuentos y cambiar precios al vender']] },
+    { g: 'Fiado', ico: '📒', items: [['fiado', 'Ver clientes y vender fiado'], ['fiado.abonar', 'Recibir abonos de fiado'], ['fiado.clientes', 'Agregar y editar clientes y su límite de crédito']] },
     { g: 'Inventario', ico: '📦', items: [['inventario', 'Ver el inventario'], ['inv.editar', 'Agregar y editar productos'], ['inv.ajustar', 'Registrar mercadería que entra y corregir existencias']] },
     { g: 'Caja', ico: '💵', items: [['caja', 'Ver la caja'], ['caja.abrir', 'Abrir y cerrar la caja'], ['caja.mov', 'Registrar entradas y salidas de dinero']] },
     { g: 'Reportes', ico: '📊', items: [['reportes', 'Ver reportes de ventas'], ['rep.anular', 'Anular ventas'], ['rep.exportar', 'Descargar Excel e imprimir reportes']] },
@@ -31,8 +32,8 @@
   ];
   const PRESETS = {
     solo_vender: { t: 'Solo vender', d: 'Vende y ve el inventario.', p: ['vender', 'inventario'] },
-    vendedor: { t: 'Vendedor con caja', d: 'Vende, abre y cierra la caja.', p: ['vender', 'inventario', 'caja', 'caja.abrir', 'caja.mov', 'configuracion'] },
-    encargado: { t: 'Encargado', d: 'Casi todo, menos ver costos y ganancias.', p: ['vender', 'inventario', 'inv.editar', 'inv.ajustar', 'caja', 'caja.abrir', 'caja.mov', 'reportes', 'rep.exportar', 'configuracion'] },
+    vendedor: { t: 'Vendedor con caja', d: 'Vende, fía, recibe abonos, abre y cierra la caja.', p: ['vender', 'inventario', 'caja', 'caja.abrir', 'caja.mov', 'fiado', 'fiado.abonar', 'configuracion'] },
+    encargado: { t: 'Encargado', d: 'Casi todo, menos ver costos y ganancias.', p: ['vender', 'vender.descuento', 'inventario', 'inv.editar', 'inv.ajustar', 'caja', 'caja.abrir', 'caja.mov', 'fiado', 'fiado.abonar', 'fiado.clientes', 'reportes', 'rep.exportar', 'configuracion'] },
   };
   // Empleados creados antes de los permisos (sin marca 'b2'): conservan lo que ya tenían.
   const PERM_ANTERIOR = ['vender', 'inventario', 'caja', 'caja.abrir', 'caja.mov', 'configuracion'];
@@ -89,6 +90,8 @@
     wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.5 14.4c-.3-.2-1.8-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.8 1-.9 1.2-.2.2-.4.2-.6.1-.3-.2-1.3-.5-2.4-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.5-.5c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.5s1.1 2.9 1.2 3.1c.2.2 2.1 3.2 5.1 4.5.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.8-.7 2-1.4.2-.7.2-1.3.2-1.4-.1-.1-.3-.2-.6-.3M12 21.8a9.9 9.9 0 0 1-5-1.4l-.4-.2-3.7 1 1-3.7-.2-.4A9.9 9.9 0 1 1 12 21.8m8.4-18.3A11.8 11.8 0 0 0 .2 11.9c0 2.1.5 4.1 1.6 5.9L.1 24l6.3-1.7a11.9 11.9 0 0 0 5.7 1.5c6.5 0 11.9-5.3 11.9-11.9 0-3.2-1.2-6.2-3.5-8.4z"/></svg>',
     impr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>',
     camara: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
+    fiado: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>',
+    escaner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/></svg>',
     sol: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     config: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     excel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m9 13 4 5M13 13l-4 5"/></svg>',
@@ -365,6 +368,7 @@
     { k: 'vender', t: 'Vender', ico: 'vender', central: true },
     { k: 'inventario', t: 'Inventario', ico: 'inventario' },
     { k: 'caja', t: 'Caja', ico: 'caja' },
+    { k: 'fiado', t: 'Fiado', ico: 'fiado' },
     { k: 'reportes', t: 'Reportes', ico: 'reportes' },
     { k: 'config', t: 'Configuración', ico: 'config', abajo: true },
   ];
