@@ -106,7 +106,7 @@
     if (lista && !document.getElementById('plan-resumen')) {
       const u = p.uso || {}, l = p.limites || {};
       const div = document.createElement('div'); div.id = 'plan-resumen'; div.className = 'plan-resumen';
-      div.innerHTML = `<b>Tu plan: ${p.nombre}</b> · Usuarios ${u.usuarios || 0} de ${l.usuarios || 0} · Bodegas ${u.bodegas || 0} de ${l.bodegas || 0} · Paquetes de rubro ${u.rubros || 0} de ${l.rubros || 0}`
+      div.innerHTML = `<b>Tu plan: ${p.nombre}</b> · Usuarios ${u.usuarios || 0} de ${l.usuarios || 0}${l.sucursales ? ` · Sucursales ${u.sucursales || 0} de ${l.sucursales}` : ''} · Bodegas ${u.bodegas || 0} de ${l.bodegas || 0} · Paquetes de rubro ${u.rubros || 0} de ${l.rubros || 0}`
         + ` · <a href="https://wa.me/${WA}?text=${encodeURIComponent('Hola, quiero ampliar mi plan de Negocio360.')}" target="_blank" rel="noopener">Ampliar mi plan</a>`;
       lista.parentNode.insertBefore(div, lista);
     }

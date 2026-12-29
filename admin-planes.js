@@ -30,7 +30,7 @@
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:18px">
         <div><h2 style="margin:0;font-size:22px">Plan Negocio (US$10)</h2>
-          <p style="margin:4px 0 0;${gris};font-size:14px">El Negocio360 completo para un local: 3 usuarios, 1 bodega y 1 paquete de rubro. Sin módulos de Empresa (salarios, contabilidad, sucursales…).</p></div>
+          <p style="margin:4px 0 0;${gris};font-size:14px">El Negocio360 completo para un local: 3 usuarios, 1 bodega y 1 paquete de rubro. Sucursal extra US$8 (máximo 2). Sin módulos de Empresa (salarios, contabilidad…).</p></div>
         <button class="btn btn-primary" type="button" id="ap-nuevo">+ Crear código Negocio</button>
       </div>
       <div id="ap-cod-box" style="display:none;${caja};padding:16px;margin-bottom:18px">
@@ -44,9 +44,9 @@
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px" id="ap-kpis"></div>
       <h3 style="font-size:16px;margin:0 0 8px">Cuentas del plan Negocio</h3>
-      <div style="overflow-x:auto;${caja}"><table class="data-table" style="width:100%;min-width:900px"><thead><tr>
-        <th>Cliente</th><th>Estado</th><th style="text-align:center">Usuarios</th><th style="text-align:center">Bodegas</th><th style="text-align:center">Paquetes de rubro</th><th style="text-align:center">Catálogo360</th><th style="text-align:right">Cobro mensual</th></tr></thead>
-        <tbody id="ap-cuentas"><tr><td colspan="7" style="padding:20px;text-align:center">Cargando…</td></tr></tbody></table></div>
+      <div style="overflow-x:auto;${caja}"><table class="data-table" style="width:100%;min-width:1000px"><thead><tr>
+        <th>Cliente</th><th>Estado</th><th style="text-align:center">Usuarios</th><th style="text-align:center">Sucursales</th><th style="text-align:center">Bodegas</th><th style="text-align:center">Paquetes de rubro</th><th style="text-align:center">Catálogo360</th><th style="text-align:right">Cobro mensual</th></tr></thead>
+        <tbody id="ap-cuentas"><tr><td colspan="8" style="padding:20px;text-align:center">Cargando…</td></tr></tbody></table></div>
       <p style="font-size:12.5px;${gris};margin:8px 0 0">Los números grandes son lo permitido; debajo, lo que la cuenta usa hoy. No se puede bajar un adicional por debajo de lo que la cuenta ya usa.</p>
       <h3 style="font-size:16px;margin:22px 0 8px">Códigos Negocio</h3>
       <div style="overflow-x:auto;${caja}"><table class="data-table" style="width:100%;min-width:560px"><thead><tr><th>Código</th><th>Nota</th><th style="text-align:center">Usos</th><th>Estado</th><th></th></tr></thead>
@@ -85,11 +85,13 @@
   function celda(c, tipo, limite, uso, extra) {
     const ad = c.plan_info || {};
     const precio = (ad.precios_adicionales || {})[tipo];
+    const max = (ad.maximos_adicionales || {})[tipo];
+    const tope = max != null && extra >= Number(max);
     return `<td style="text-align:center;white-space:nowrap">
       <button class="btn btn-secondary btn-sm" type="button" data-ad="${tipo}" data-delta="-1" data-uid="${esc(c.auth_user_id)}" ${extra <= 0 ? 'disabled' : ''} title="Quitar 1 adicional">−</button>
       <b style="display:inline-block;min-width:26px;font-size:16px">${limite}</b>
-      <button class="btn btn-secondary btn-sm" type="button" data-ad="${tipo}" data-delta="1" data-uid="${esc(c.auth_user_id)}" title="Agregar 1 (${usd(precio)}/mes)">+</button>
-      <div style="font-size:11.5px;${gris}">usa ${uso}${extra > 0 ? ` · ${extra} extra` : ''}</div></td>`;
+      <button class="btn btn-secondary btn-sm" type="button" data-ad="${tipo}" data-delta="1" data-uid="${esc(c.auth_user_id)}" ${tope ? 'disabled' : ''} title="${tope ? 'Máximo del plan: ' + max + ' extra. Para más, plan Empresa' : 'Agregar 1 (' + usd(precio) + '/mes)'}">+</button>
+      <div style="font-size:11.5px;${gris}">usa ${uso}${extra > 0 ? ` · ${extra} extra` : ''}${tope ? ' · máximo' : ''}</div></td>`;
   }
 
   async function cargar() {
@@ -114,17 +116,18 @@
         return `<tr><td><b>${esc(c.nombre || 'Sin nombre')}</b><br><small style="${gris}">${esc(c.email || '')}${c.telefono ? ' · ' + esc(c.telefono) : ''}</small></td>
           <td><span class="badge ${est === 'activa' ? 'badge-success' : 'badge-danger'}">${esc(est)}</span></td>
           ${celda(c, 'usuario', l.usuarios || 0, u.usuarios || 0, (l.usuarios || 0) - (b.usuarios || 0))}
+          ${celda(c, 'sucursal', l.sucursales || 0, u.sucursales || 0, Number(ad.sucursal || 0))}
           ${celda(c, 'bodega', l.bodegas || 0, u.bodegas || 0, Number(ad.bodega || 0))}
           ${celda(c, 'rubro', l.rubros || 0, u.rubros || 0, Number(ad.rubro || 0))}
           <td style="text-align:center"><button class="btn btn-sm ${tieneCat ? 'btn-primary' : 'btn-secondary'}" type="button" data-ad="catalogo360" data-delta="${tieneCat ? -1 : 1}" data-uid="${esc(c.auth_user_id)}">${tieneCat ? 'Sí · quitar' : 'Agregar'}</button>
             <div style="font-size:11.5px;${gris}">${usd((p.precios_adicionales || {}).catalogo360)}/mes</div></td>
           <td style="text-align:right"><b style="font-size:16px">${usd(p.total_mensual)}</b>${Number(p.total_mensual) > Number(p.precio_base) ? `<br><small style="${gris}">${usd(p.precio_base)} + adicionales</small>` : ''}</td></tr>`;
-      }).join('') || `<tr><td colspan="7" style="padding:20px;text-align:center;${gris}">Todavía no hay cuentas del plan Negocio.</td></tr>`;
+      }).join('') || `<tr><td colspan="8" style="padding:20px;text-align:center;${gris}">Todavía no hay cuentas del plan Negocio.</td></tr>`;
       document.getElementById('ap-codigos').innerHTML = (co.data || []).map(k => `<tr><td><b style="font-family:monospace">${esc(k.codigo)}</b></td><td>${esc(k.descripcion || '')}</td><td style="text-align:center">${k.usos_actuales || 0} / ${k.usos_maximos || 1}</td>
         <td><span class="badge ${k.activo && (k.usos_actuales || 0) < (k.usos_maximos || 1) ? 'badge-success' : 'badge-secondary'}">${!k.activo ? 'Usado o desactivado' : (k.usos_actuales || 0) >= (k.usos_maximos || 1) ? 'Usado' : 'Disponible'}</span></td>
         <td style="text-align:right"><button class="btn btn-secondary btn-sm" type="button" data-copiar="${esc(k.codigo)}">Copiar</button></td></tr>`).join('') || `<tr><td colspan="5" style="padding:16px;text-align:center;${gris}">Aún no hay códigos Negocio.</td></tr>`;
     } catch (e) {
-      const el = document.getElementById('ap-cuentas'); if (el) el.innerHTML = `<tr><td colspan="7" style="padding:20px;color:#b91c1c">No se pudo cargar: ${esc(e.message)}</td></tr>`;
+      const el = document.getElementById('ap-cuentas'); if (el) el.innerHTML = `<tr><td colspan="8" style="padding:20px;color:#b91c1c">No se pudo cargar: ${esc(e.message)}</td></tr>`;
     } finally { cargando = false; }
   }
 
@@ -132,7 +135,7 @@
     const p = c.plan_info || {}, l = p.limites || {}, b = p.base || {}, ad = p.adicionales || {};
     const actual = tipo === 'usuario' ? (l.usuarios || 0) - (b.usuarios || 0) : Number(ad[tipo] || 0);
     const nuevo = Math.max(0, actual + delta);
-    const nombres = { usuario: 'usuario', bodega: 'bodega', rubro: 'paquete de rubro', catalogo360: 'Catálogo360' };
+    const nombres = { usuario: 'usuario', sucursal: 'sucursal', bodega: 'bodega', rubro: 'paquete de rubro', catalogo360: 'Catálogo360' };
     const precio = Number((p.precios_adicionales || {})[tipo] || 0);
     const nuevoTotal = Number(p.total_mensual || 0) + (tipo === 'catalogo360' ? (delta > 0 ? precio : -precio) : delta * precio);
     if (!confirm(`${delta > 0 ? 'Agregar' : 'Quitar'} 1 ${nombres[tipo]} a ${c.nombre || c.email}?\n\nCobro mensual: ${usd(p.total_mensual)} → ${usd(nuevoTotal)}`)) return;
