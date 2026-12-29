@@ -8864,6 +8864,16 @@ async function imprimirTicketVentaRapidaCSS(venta, items, resumen) {
   <div class="centro">${esc(cfg.mensaje_pie_ticket || 'Gracias por su compra')}</div>
 </body></html>`;
 
+  // Plantilla de diseño elegida por el negocio (si no eligió ninguna, o es
+  // "Clásico", o algo falla: se imprime exactamente el ticket de arriba).
+  const htmlPlantilla = n360HtmlPlantilla(cfg, esEpson, () => n360DatosTicket(cfg, venta, items,
+    [{ etq: 'Subtotal', monto: resumen.subtotal }]
+      .concat(resumen.ivaActivo ? [{ etq: `IVA (${resumen.ivaPct}%)`, monto: resumen.impuesto }] : []),
+    resumen.total,
+    Number(resumen.retencionIr) > 0 ? [{ etq: `Retención IR${resumen.retencionPct ? ` (${resumen.retencionPct}%)` : ''}`, monto: -resumen.retencionIr },
+                                       { etq: 'Total a pagar', monto: resumen.total - resumen.retencionIr, negrita: true }] : [],
+    fechaTxt, ancho, i => round2(i.cantidad * i.precio)));
+
   // Reutiliza la ventana que ya se abrió DE INMEDIATO al hacer clic
   // en "Confirmar" (antes de guardar la venta) -- así el navegador
   // nunca la bloquea, ya que window.open() ocurrió en el instante
@@ -8882,7 +8892,7 @@ async function imprimirTicketVentaRapidaCSS(venta, items, resumen) {
     return;
   }
   win.document.open();
-  win.document.write(html);
+  win.document.write(htmlPlantilla || html);
   win.document.close();
   let yaImprimio = false;
   const imprimirUnaVez = () => {
@@ -8942,6 +8952,47 @@ function ventanaImpresionSinPopup() {
     setTimeout(() => { try { f.remove(); } catch (_) {} }, 180000);
     return w;
   } catch (e) { console.warn('ventanaImpresionSinPopup:', e); return null; }
+}
+/* ============================================================
+   PLANTILLAS DE TICKET (ticket-plantillas.js)
+   Solo para la impresión del navegador en 58/76/80 mm. Los montos y
+   textos salen de aquí, ya calculados; la plantilla solo decide cómo
+   se ven. Si no hay plantilla, es "Clásico" o algo falla → null, y se
+   imprime el ticket clásico de siempre.
+   ============================================================ */
+function n360DatosTicket(cfg, venta, items, totales, total, despues, fechaTxt, ancho, subtotalDe) {
+  return {
+    ancho, simbolo: sym(), conv: n => convertirParaMostrar(parseFloat(n || 0), S.moneda),
+    negocio: {
+      nombre: cfg.nombre_ticket || S.empresaConfig?.nombre_comercial || 'Negocio360',
+      ruc: cfg.ruc_ticket || '', rucEmpresa: S.empresaConfig?.ruc || '',
+      direccion: cfg.direccion_ticket || '', telefono: cfg.telefono_ticket || '',
+      logo: S.empresaConfig?.logo_principal_url || S.empresaConfig?.logo_url || '',
+    },
+    venta: {
+      numero: venta.numero_venta || '', fecha: fechaTxt, metodo: venta.metodo_pago_nombre || '—',
+      atendido: atendidoComprobante(venta) || '',
+      cliente: venta.cliente_id ? (venta.cliente_nombre || '') : '',
+      clienteNumero: venta.cliente_id ? (venta._clienteNumero || '') : '',
+    },
+    items: (items || []).map(i => {
+      const [nombreReal, ...lineasDetalle] = String(i.nombre || '').split('\n');
+      return {
+        nombre: nombreReal + (i.escalaNombre ? ` (${i.escalaNombre})` : ''), detalle: lineasDetalle,
+        sku: cfg.mostrar_sku_ticket ? (i.sku || i.producto_sku || '') : '',
+        cant: cantTicket(i), precio: Number(precioTicket(i)) || 0, subtotal: Number(subtotalDe(i)) || 0,
+      };
+    }),
+    totales, total: Number(total) || 0, despues: despues || [],
+    vueltoHTML: window.N360Vuelto ? N360Vuelto.ticketHTML(venta.numero_venta) : '',
+    pie: cfg.mensaje_pie_ticket || 'Gracias por su compra',
+  };
+}
+function n360HtmlPlantilla(cfg, esEpson, armarDatos) {
+  try {
+    if (esEpson || !window.N360TicketPlantillas || !N360TicketPlantillas.usaPlantilla(cfg && cfg.diseno_ticket)) return null;
+    return N360TicketPlantillas.render(cfg.diseno_ticket, armarDatos()) || null;
+  } catch (e) { console.warn('Plantilla de ticket: se imprime el clásico.', e); return null; }
 }
 function imprimirTicketNuevaVenta(venta, items, resumen) {
   imprimirConMejorViaDisponible(venta, items, VR.config || {}, () => imprimirTicketNuevaVentaCSS(venta, items, resumen), resumen);
@@ -9083,6 +9134,15 @@ async function imprimirTicketNuevaVentaCSS(venta, items, resumen) {
   <div class="centro">${esc(cfg.mensaje_pie_ticket || 'Gracias por su compra')}</div>
 </body></html>`;
 
+  // Plantilla de diseño elegida por el negocio (si no eligió ninguna, o es
+  // "Clásico", o algo falla: se imprime exactamente el ticket de arriba).
+  const htmlPlantilla = n360HtmlPlantilla(cfg, esEpson, () => n360DatosTicket(cfg, venta, items,
+    [{ etq: 'Subtotal', monto: resumen.subtotal }]
+      .concat(resumen.descuento > 0 ? [{ etq: 'Descuento', monto: -resumen.descuento }] : [])
+      .concat((resumen.ivaPct != null ? resumen.ivaPct > 0 : S.ivaActivo) ? [{ etq: `IVA (${resumen.ivaPct != null ? resumen.ivaPct : S.ivaPorcentaje}%)`, monto: resumen.ivaMonto != null ? resumen.ivaMonto : resumen.impuestos }] : [])
+      .concat((resumen.otros || []).map(o => ({ etq: `${o.nombre} (${o.porcentaje}%)`, monto: o.monto }))),
+    resumen.total, [], fechaTxt, ancho, i => (i.subtotal != null ? i.subtotal : round2(i.cantidad * i.precio))));
+
   // Reutiliza la ventana que ya se abrió DE INMEDIATO al hacer clic en
   // "Confirmar e imprimir" (antes de guardar la venta) -- mismo motivo
   // exacto que en Venta Rápida.
@@ -9098,7 +9158,7 @@ async function imprimirTicketNuevaVentaCSS(venta, items, resumen) {
     return;
   }
   win.document.open();
-  win.document.write(html);
+  win.document.write(htmlPlantilla || html);
   win.document.close();
   let yaImprimio = false;
   const imprimirUnaVez = () => {
