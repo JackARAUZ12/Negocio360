@@ -117,7 +117,7 @@
         nota: 'Precios en dólares, pago mensual. Puedes pagar en córdobas al tipo de cambio del día.',
         items: [
           {
-            nombre: 'Básico', precio: '5', periodo: '/mes', destacado: false, insignia: '',
+            nombre: 'Base', precio: '5', periodo: '/mes', destacado: false, insignia: '',
             descripcion: 'Para ordenar tu negocio desde el primer día.',
             incluye_titulo: 'Incluye:',
             caracteristicas: [
@@ -133,12 +133,12 @@
               { texto: 'Créditos y proformas', incluido: false },
               { texto: 'Sucursales y bodegas', incluido: false },
             ],
-            boton_texto: 'Elegir Básico', boton_enlace: 'register.html',
+            boton_texto: 'Elegir Base', boton_enlace: 'register.html',
           },
           {
             nombre: 'Profesional', precio: '10', periodo: '/mes', destacado: true, insignia: 'Más elegido',
             descripcion: 'Para el negocio que vende al crédito y tiene empleados.',
-            incluye_titulo: 'Todo lo del Básico, más:',
+            incluye_titulo: 'Todo lo del plan Base, más:',
             caracteristicas: [
               { texto: 'Créditos con cuotas, abonos y mora', incluido: true },
               { texto: 'Proformas convertibles a venta', incluido: true },

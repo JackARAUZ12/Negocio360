@@ -21,6 +21,32 @@
     productos: [], metodos: [], vista: 'inicio', online: navigator.onLine !== false,
   };
   const esDueno = () => !B.actor || B.actor.tipo === 'admin';
+  /* ---------- permisos por módulo y por acción (los edita el dueño) ---------- */
+  const PERMISOS = [
+    { g: 'Vender', ico: '🛒', items: [['vender', 'Puede vender (punto de venta)']] },
+    { g: 'Inventario', ico: '📦', items: [['inventario', 'Ver el inventario'], ['inv.editar', 'Agregar y editar productos'], ['inv.ajustar', 'Registrar mercadería que entra y corregir existencias']] },
+    { g: 'Caja', ico: '💵', items: [['caja', 'Ver la caja'], ['caja.abrir', 'Abrir y cerrar la caja'], ['caja.mov', 'Registrar entradas y salidas de dinero']] },
+    { g: 'Reportes', ico: '📊', items: [['reportes', 'Ver reportes de ventas'], ['rep.anular', 'Anular ventas'], ['rep.exportar', 'Descargar Excel e imprimir reportes']] },
+    { g: 'Otros', ico: '⚙️', items: [['ver.costos', 'Ver costos y ganancias'], ['configuracion', 'Configurar la impresora de su equipo']] },
+  ];
+  const PRESETS = {
+    solo_vender: { t: 'Solo vender', d: 'Vende y ve el inventario.', p: ['vender', 'inventario'] },
+    vendedor: { t: 'Vendedor con caja', d: 'Vende, abre y cierra la caja.', p: ['vender', 'inventario', 'caja', 'caja.abrir', 'caja.mov', 'configuracion'] },
+    encargado: { t: 'Encargado', d: 'Casi todo, menos ver costos y ganancias.', p: ['vender', 'inventario', 'inv.editar', 'inv.ajustar', 'caja', 'caja.abrir', 'caja.mov', 'reportes', 'rep.exportar', 'configuracion'] },
+  };
+  // Empleados creados antes de los permisos (sin marca 'b2'): conservan lo que ya tenían.
+  const PERM_ANTERIOR = ['vender', 'inventario', 'caja', 'caja.abrir', 'caja.mov', 'configuracion'];
+  function permisosDe(perfil) {
+    if (!perfil || perfil.tipo === 'admin') return null;     // null = todo
+    let m = perfil.modulos; if (typeof m === 'string') { try { m = JSON.parse(m); } catch (_) { m = []; } }
+    m = Array.isArray(m) ? m : [];
+    return new Set(m.includes('b2') ? m : PERM_ANTERIOR);
+  }
+  function puede(x) {
+    if (esDueno()) return true;
+    const s = B.actor && B.actor.permisos ? new Set(B.actor.permisos) : new Set(PERM_ANTERIOR);
+    return s.has(x);
+  }
 
   /* ---------- formato ---------- */
   function simbolo() { return (B.cfg.moneda === 'USD') ? '$' : 'C$'; }
@@ -63,6 +89,9 @@
     wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.5 14.4c-.3-.2-1.8-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.8 1-.9 1.2-.2.2-.4.2-.6.1-.3-.2-1.3-.5-2.4-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.5-.5c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.5s1.1 2.9 1.2 3.1c.2.2 2.1 3.2 5.1 4.5.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.8-.7 2-1.4.2-.7.2-1.3.2-1.4-.1-.1-.3-.2-.6-.3M12 21.8a9.9 9.9 0 0 1-5-1.4l-.4-.2-3.7 1 1-3.7-.2-.4A9.9 9.9 0 1 1 12 21.8m8.4-18.3A11.8 11.8 0 0 0 .2 11.9c0 2.1.5 4.1 1.6 5.9L.1 24l6.3-1.7a11.9 11.9 0 0 0 5.7 1.5c6.5 0 11.9-5.3 11.9-11.9 0-3.2-1.2-6.2-3.5-8.4z"/></svg>',
     impr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>',
     camara: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
+    sol: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    config: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    excel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m9 13 4 5M13 13l-4 5"/></svg>',
     buscar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   };
 
@@ -226,7 +255,7 @@
       $('b-salir-bloq').onclick = async () => { try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {} location.replace('login.html'); };
       return;
     }
-    // Una cuenta que ya NO es del plan Básico usa el sistema completo.
+    // Una cuenta que ya NO es del plan Base usa el sistema completo.
     if (B.plan && B.plan !== 'basico' && !/[?&]probar=1/.test(location.search)) { location.replace('dashboard.html'); return; }
     await cargarPerfiles();
     pintarMarco();
@@ -260,7 +289,8 @@
     if (!empleados().length) { B.actor = { id: d ? d.id : null, nombre: d ? (d.nombre === 'Admin' ? 'Dueño' : d.nombre) : 'Dueño', tipo: 'admin' }; return true; }
     try {
       const g = JSON.parse(sessionStorage.getItem(SES_ACTOR()) || 'null');
-      if (g && B.perfiles.some(p => p.id === g.id)) { B.actor = g; return true; }
+      const pf = g && B.perfiles.find(p => p.id === g.id);
+      if (pf) { B.actor = actorDe(pf); return true; }
     } catch (_) {}
     return new Promise(res => mostrarSelectorActor(res));
   }
@@ -269,7 +299,7 @@
     const m = modal({
       titulo: '¿Quién va a usar el sistema?', sinCerrar: true,
       html: `<p style="color:var(--tx2);font-size:14px;margin-bottom:14px">Elige tu nombre y escribe tu código.</p><div class="quien-lista">${lista.map(p => `
-        <button class="quien" type="button" data-p="${esc(p.id)}"><span class="b-av" style="background:${colorDe(p.nombre)}">${esc(iniciales(p.tipo === 'admin' && p.nombre === 'Admin' ? 'Dueño' : p.nombre))}</span><span>${esc(p.tipo === 'admin' && p.nombre === 'Admin' ? 'Dueño' : p.nombre)}<small>${p.tipo === 'admin' ? 'Dueño · acceso completo' : 'Empleado · vender y caja'}</small></span></button>`).join('')}</div>
+        <button class="quien" type="button" data-p="${esc(p.id)}"><span class="b-av" style="background:${colorDe(p.nombre)}">${esc(iniciales(p.tipo === 'admin' && p.nombre === 'Admin' ? 'Dueño' : p.nombre))}</span><span>${esc(p.tipo === 'admin' && p.nombre === 'Admin' ? 'Dueño' : p.nombre)}<small>${p.tipo === 'admin' ? 'Dueño · acceso completo' : 'Empleado'}</small></span></button>`).join('')}</div>
         <button class="btn btn-ghost btn-blq" type="button" data-salir style="margin-top:12px">Cerrar sesión</button>`,
     });
     m.q('[data-salir]').onclick = () => salir();
@@ -277,11 +307,15 @@
       const p = lista.find(x => x.id === b.dataset.p);
       pedirPin(p, ok => {
         if (!ok) return;
-        B.actor = { id: p.id, nombre: p.tipo === 'admin' && p.nombre === 'Admin' ? 'Dueño' : p.nombre, tipo: p.tipo === 'admin' ? 'admin' : 'restringido' };
-        try { sessionStorage.setItem(SES_ACTOR(), JSON.stringify(B.actor)); } catch (_) {}
+        B.actor = actorDe(p);
+        try { sessionStorage.setItem(SES_ACTOR(), JSON.stringify({ id: p.id })); } catch (_) {}
         m.cerrar(); listo(true);
       });
     });
+  }
+  function actorDe(p) {
+    const pm = permisosDe(p);
+    return { id: p.id, nombre: p.tipo === 'admin' && p.nombre === 'Admin' ? 'Dueño' : p.nombre, tipo: p.tipo === 'admin' ? 'admin' : 'restringido', permisos: pm ? [...pm] : null };
   }
   async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join(''); }
   function pedirPin(p, cb) {
@@ -331,22 +365,52 @@
     { k: 'vender', t: 'Vender', ico: 'vender', central: true },
     { k: 'inventario', t: 'Inventario', ico: 'inventario' },
     { k: 'caja', t: 'Caja', ico: 'caja' },
-    { k: 'reportes', t: 'Reportes', ico: 'reportes', soloDueno: true },
+    { k: 'reportes', t: 'Reportes', ico: 'reportes' },
+    { k: 'config', t: 'Configuración', ico: 'config', abajo: true },
   ];
-  function vistasPermitidas() { return VISTAS.filter(v => !v.soloDueno || esDueno()); }
+  function vistaPermitida(k) { return k === 'inicio' || (k === 'config' ? (esDueno() || puede('configuracion')) : puede(k)); }
+  function vistasPermitidas() { return VISTAS.filter(v => vistaPermitida(v.k)); }
   function pintarMarco() {
     $('b-nombre-negocio').textContent = B.cfg.nombre_comercial || 'Mi negocio';
     const lg = $('b-logo');
-    if (B.cfg.logo_url && /^https?:/.test(B.cfg.logo_url)) lg.innerHTML = `<img src="${esc(B.cfg.logo_url)}" alt="">`; else lg.textContent = iniciales(B.cfg.nombre_comercial || 'N');
+    const logo = logoNegocio();
+    if (logo) lg.innerHTML = `<img src="${esc(logo)}" alt="" onerror="this.remove()">`; else lg.textContent = iniciales(B.cfg.nombre_comercial || 'N');
+    lg.classList.toggle('con-img', !!logo);
+    pintarTemaBtn();
     $('b-demo').classList.toggle('oculto', !B.demo);
     $('b-btn-perfil').onclick = abrirMenuPerfil;
     $('b-btn-ayuda').onclick = () => window.BTutorial.ayuda(B.vista);
+    const bt = $('b-btn-tema'); if (bt) bt.onclick = () => aplicarTema(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   }
+  function logoNegocio() { const u = B.cfg && B.cfg.logo_principal_url; return u && /^https:\/\//.test(u) ? u : ''; }
+
+  /* ---------- tema: claro, oscuro o automático (como el teléfono) ---------- */
+  function temaGuardado() { try { const t = localStorage.getItem('n360b_tema'); return t === 'dark' || t === 'light' ? t : 'auto'; } catch (_) { return 'auto'; } }
+  function temaEfectivo(t) { return t === 'auto' ? (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t; }
+  function aplicarTema(t) {
+    t = t || temaGuardado();
+    try { if (t === 'auto') localStorage.removeItem('n360b_tema'); else localStorage.setItem('n360b_tema', t); } catch (_) {}
+    const ef = temaEfectivo(t);
+    document.documentElement.setAttribute('data-theme', ef);
+    const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = ef === 'dark' ? '#0b1120' : '#ffffff';
+    pintarTemaBtn();
+  }
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (temaGuardado() === 'auto') aplicarTema('auto'); }); } catch (_) {}
+  function pintarTemaBtn() {
+    const b = $('b-btn-tema'); if (!b) return;
+    const osc = document.documentElement.getAttribute('data-theme') === 'dark';
+    b.innerHTML = osc ? I.sol : I.tema;
+    b.title = b.ariaLabel = osc ? 'Cambiar a modo claro' : 'Cambiar a modo noche';
+  }
+
   function pintarMenus() {
     const vs = vistasPermitidas();
-    $('b-side').innerHTML = vs.map(v => `<a href="#${v.k}" data-v="${v.k}">${I[v.ico]}<span>${v.t}</span></a>`).join('') +
-      `<div class="b-side-pie">Negocio360 Básico<br>${esc(B.email)}</div>`;
-    $('b-nav').innerHTML = vs.map(v => v.central
+    const enlace = v => `<a href="#${v.k}" data-v="${v.k}">${I[v.ico]}<span>${v.t}</span></a>`;
+    $('b-side').innerHTML = `<div class="b-side-tit">Menú</div>` + vs.filter(v => !v.abajo).map(enlace).join('') +
+      `<div class="b-side-abajo">${vs.filter(v => v.abajo).map(enlace).join('')}
+        <div class="b-side-pie"><span class="b-av" style="background:${colorDe(B.actor ? B.actor.nombre : 'D')}">${esc(iniciales(B.actor ? B.actor.nombre : 'D'))}</span><div><b>${esc(B.actor ? B.actor.nombre : 'Dueño')}</b><small>${esDueno() ? 'Dueño · acceso completo' : 'Empleado'}</small></div></div>
+        <div class="b-side-plan">Negocio360 Base</div></div>`;
+    $('b-nav').innerHTML = vs.filter(v => !v.abajo).map(v => v.central
       ? `<a href="#${v.k}" data-v="${v.k}" class="vender"><span class="ic">${I[v.ico]}</span><em>${v.t}</em></a>`
       : `<a href="#${v.k}" data-v="${v.k}">${I[v.ico]}<span>${v.t}</span></a>`).join('');
     marcarMenu();
@@ -365,7 +429,8 @@
     m.innerHTML = `
       ${esDueno() ? `<button type="button" data-a="negocio">${I.negocio}Mi negocio</button><button type="button" data-a="usuarios">${I.usuarios}Usuarios</button>` : ''}
       <button type="button" data-a="tutorial">${I.tutorial}Tutorial de inicio</button>
-      <button type="button" data-a="tema">${I.tema}Modo claro / oscuro</button>
+      ${vistaPermitida('config') ? `<button type="button" data-a="config">${I.config}Configuración</button>` : ''}
+      <button type="button" data-a="tema">${document.documentElement.getAttribute('data-theme') === 'dark' ? I.sol + 'Modo claro' : I.tema + 'Modo noche'}</button>
       ${empleados().length ? `<button type="button" data-a="cambiar">${I.cambiar}Cambiar de usuario</button>` : ''}
       <hr><button type="button" data-a="salir">${I.salir}Cerrar sesión</button>`;
     document.body.appendChild(m);
@@ -378,7 +443,8 @@
       if (a === 'negocio') window.BVistas.miNegocio();
       else if (a === 'usuarios') window.BVistas.usuarios();
       else if (a === 'tutorial') window.BTutorial.bienvenida(true);
-      else if (a === 'tema') { const h = document.documentElement, o = h.getAttribute('data-theme') === 'dark'; h.setAttribute('data-theme', o ? 'light' : 'dark'); try { localStorage.setItem('n360b_tema', o ? 'light' : 'dark'); } catch (_) {} }
+      else if (a === 'tema') aplicarTema(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      else if (a === 'config') ir('config');
       else if (a === 'cambiar') cambiarUsuario();
       else if (a === 'salir') salir();
     };
@@ -387,7 +453,7 @@
   /* ---------- navegación ---------- */
   function irSegunHash() {
     let k = (location.hash || '#inicio').slice(1).split('?')[0];
-    if (!vistasPermitidas().some(v => v.k === k)) k = 'inicio';
+    if (!VISTAS.some(v => v.k === k) || !vistaPermitida(k)) k = 'inicio';
     if (B.vista === k && $('b-main').dataset.v === k) return;
     B.vista = k;
     marcarMenu();
@@ -408,9 +474,20 @@
     return B.productos;
   }
 
+  const _scripts = {};
+  function cargarScript(url) {
+    if (!_scripts[url]) _scripts[url] = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = url; s.async = true; s.crossOrigin = 'anonymous';
+      s.onload = () => res(); s.onerror = () => { delete _scripts[url]; rej(new Error('No se pudo cargar una herramienta. Revisa tu internet e intenta de nuevo.')); };
+      document.head.appendChild(s);
+    });
+    return _scripts[url];
+  }
+
   window.B = B;
   window.BN = { sb, $, esc, r2, dinero, cant, simbolo, hoyISO, fechaCorta, horaCorta, iniciales, colorDe, fotoHtml, uuid, I, toast, msgError, esErrorRed,
-    modal, confirmar, conBoton, rpcSegura, leer, leerTodo, esDueno, ir, cargarProductos, cargarPerfiles, dueno, empleados, pintarMarco, pintarQuien, sha256, comprobarRed, marcarRed };
+    modal, confirmar, conBoton, rpcSegura, leer, leerTodo, esDueno, ir, cargarProductos, cargarPerfiles, dueno, empleados, pintarMarco, pintarQuien, sha256, comprobarRed, marcarRed,
+    puede, PERMISOS, PRESETS, permisosDe, actorDe, aplicarTema, temaGuardado, logoNegocio, cargarScript, vistaPermitida, pintarMenus };
   if (!window.__n360bSinArranque) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
   }

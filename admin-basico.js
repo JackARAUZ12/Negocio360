@@ -1,7 +1,7 @@
 /* ============================================================
-   ADMIN-BASICO.JS — Panel admin: Plan Básico (US$5)
-   - Crear códigos de acceso del plan Básico
-   - Ver las cuentas del plan Básico
+   ADMIN-BASICO.JS — Panel admin: Plan Base (US$5)
+   - Crear códigos de acceso del plan Base
+   - Ver las cuentas del plan Base
    - Subir o bajar los usuarios permitidos (cada extra = US$1)
    - Pasar una cuenta al sistema completo
    No toca nada de las demás cuentas.
@@ -26,9 +26,9 @@
     el.dataset.listo = '1';
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:18px">
-        <div><h2 style="margin:0;font-size:22px">Plan Básico (US$5)</h2>
+        <div><h2 style="margin:0;font-size:22px">Plan Base (US$5)</h2>
           <p style="margin:4px 0 0;color:var(--text-secondary,#64748b);font-size:14px">Dashboard, Vender, Inventario, Caja y Reportes. Incluye ${BASE} usuarios (dueño + 1). Cada usuario extra: US$1.</p></div>
-        <button class="btn btn-primary" type="button" id="ab-nuevo">+ Crear código Básico</button>
+        <button class="btn btn-primary" type="button" id="ab-nuevo">+ Crear código Base</button>
       </div>
       <div id="ab-cod-box" style="display:none;border:1px solid var(--border,#e2e8f0);border-radius:14px;padding:16px;margin-bottom:18px;background:var(--bg-card,#fff)">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end">
@@ -37,14 +37,14 @@
           <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Usos<input class="form-control" id="ab-usos" type="number" min="1" max="50" value="1"></label>
           <div style="display:flex;gap:8px"><button class="btn btn-primary" type="button" id="ab-guardar">Guardar código</button><button class="btn btn-secondary" type="button" id="ab-cancelar">Cancelar</button></div>
         </div>
-        <p style="margin:10px 0 0;font-size:12.5px;color:var(--text-secondary,#64748b)">Quien se registre con este código entra directo al sistema Básico, con límite de ${BASE} usuarios.</p>
+        <p style="margin:10px 0 0;font-size:12.5px;color:var(--text-secondary,#64748b)">Quien se registre con este código entra directo a Negocio360 Base, con límite de ${BASE} usuarios.</p>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px" id="ab-kpis"></div>
-      <h3 style="font-size:16px;margin:0 0 8px">Cuentas del plan Básico</h3>
+      <h3 style="font-size:16px;margin:0 0 8px">Cuentas del plan Base</h3>
       <div style="overflow-x:auto;border:1px solid var(--border,#e2e8f0);border-radius:14px"><table class="data-table" style="width:100%;min-width:720px"><thead><tr>
         <th>Cliente</th><th>Estado</th><th>Registrado</th><th style="text-align:center">Usuarios en uso</th><th style="text-align:center">Permitidos</th><th style="text-align:right">Cobro mensual</th><th></th></tr></thead>
         <tbody id="ab-cuentas"><tr><td colspan="7" style="padding:20px;text-align:center">Cargando…</td></tr></tbody></table></div>
-      <h3 style="font-size:16px;margin:22px 0 8px">Códigos Básico</h3>
+      <h3 style="font-size:16px;margin:22px 0 8px">Códigos Base</h3>
       <div style="overflow-x:auto;border:1px solid var(--border,#e2e8f0);border-radius:14px"><table class="data-table" style="width:100%;min-width:560px"><thead><tr><th>Código</th><th>Nota</th><th style="text-align:center">Usos</th><th>Estado</th><th></th></tr></thead>
         <tbody id="ab-codigos"></tbody></table></div>`;
     document.getElementById('ab-nuevo').onclick = () => { document.getElementById('ab-cod-box').style.display = ''; document.getElementById('ab-codigo').value = codigoAzar(); document.getElementById('ab-desc').focus(); };
@@ -61,11 +61,11 @@
     if (!/^[A-Z0-9-]{4,40}$/.test(codigo)) { aviso('Código no válido', 'Usa letras, números y guiones (mínimo 4).', 'warning'); return; }
     btn.disabled = true; const t = btn.textContent; btn.textContent = 'Guardando…';
     try {
-      const { error } = await sb.from('codigos_acceso').insert({ codigo, descripcion: desc ? 'Plan Básico · ' + desc : 'Plan Básico', plan: 'basico', activo: true, usos_maximos: usos, usos_actuales: 0 });
+      const { error } = await sb.from('codigos_acceso').insert({ codigo, descripcion: desc ? 'Plan Base · ' + desc : 'Plan Base', plan: 'basico', activo: true, usos_maximos: usos, usos_actuales: 0 });
       if (error) throw error;
       document.getElementById('ab-cod-box').style.display = 'none';
       try { await navigator.clipboard.writeText(codigo); } catch (_) {}
-      aviso('Código Básico creado', codigo + ' (copiado)');
+      aviso('Código Base creado', codigo + ' (copiado)');
       cargar();
     } catch (e) { aviso(e.code === '23505' ? 'Ese código ya existe' : 'No se pudo crear', e.code === '23505' ? 'Genera otro.' : e.message, 'error'); }
     finally { btn.disabled = false; btn.textContent = t; }
@@ -87,7 +87,7 @@
       const activas = cuentas.filter(c => (c.estado_cuenta || 'activa') === 'activa');
       const extras = activas.reduce((a, c) => a + Math.max(0, (c.limite_perfiles || BASE) - BASE), 0);
       document.getElementById('ab-kpis').innerHTML = [
-        ['Cuentas Básico', cuentas.length], ['Activas', activas.length], ['Usuarios extra', extras], ['Ingreso mensual estimado', 'US$' + (activas.length * 5 + extras)],
+        ['Cuentas Base', cuentas.length], ['Activas', activas.length], ['Usuarios extra', extras], ['Ingreso mensual estimado', 'US$' + (activas.length * 5 + extras)],
       ].map(([t, v]) => `<div style="border:1px solid var(--border,#e2e8f0);border-radius:14px;padding:14px;background:var(--bg-card,#fff)"><div style="font-size:12.5px;color:var(--text-secondary,#64748b);font-weight:600">${t}</div><div style="font-size:22px;font-weight:800;margin-top:4px">${esc(v)}</div></div>`).join('');
       document.getElementById('ab-cuentas').innerHTML = cuentas.map(c => {
         const lim = c.limite_perfiles || BASE, enUso = uso[c.auth_user_id] || 1, ext = Math.max(0, lim - BASE);
@@ -99,7 +99,7 @@
           <td style="text-align:center;white-space:nowrap"><button class="btn btn-secondary btn-sm" type="button" data-menos ${lim <= BASE ? 'disabled' : ''} title="Quitar un usuario extra">−</button> <b style="display:inline-block;min-width:26px">${lim}</b> <button class="btn btn-secondary btn-sm" type="button" data-mas ${lim >= 20 ? 'disabled' : ''} title="Agregar un usuario extra (US$1)">+</button></td>
           <td style="text-align:right">US$${5 + ext}${ext ? `<br><small style="color:var(--text-secondary,#64748b)">5 + ${ext} extra</small>` : ''}</td>
           <td style="text-align:right"><button class="btn btn-secondary btn-sm" type="button" data-completo>Pasar a sistema completo</button></td></tr>`;
-      }).join('') || '<tr><td colspan="7" style="padding:20px;text-align:center;color:var(--text-secondary,#64748b)">Todavía no hay cuentas del plan Básico.</td></tr>';
+      }).join('') || '<tr><td colspan="7" style="padding:20px;text-align:center;color:var(--text-secondary,#64748b)">Todavía no hay cuentas del plan Base.</td></tr>';
       document.getElementById('ab-cuentas').onclick = e => {
         const tr = e.target.closest('tr[data-id]'); if (!tr) return;
         const c = cuentas.find(x => x.id === tr.dataset.id); if (!c) return;
@@ -109,7 +109,7 @@
       };
       document.getElementById('ab-codigos').innerHTML = (co.data || []).map(k => `<tr><td><b style="font-family:monospace">${esc(k.codigo)}</b></td><td>${esc(k.descripcion || '')}</td><td style="text-align:center">${k.usos_actuales || 0} / ${k.usos_maximos || 1}</td>
         <td><span class="badge ${k.activo && (k.usos_actuales || 0) < (k.usos_maximos || 1) ? 'badge-success' : 'badge-secondary'}">${!k.activo ? 'Desactivado' : (k.usos_actuales || 0) >= (k.usos_maximos || 1) ? 'Usado' : 'Disponible'}</span></td>
-        <td style="text-align:right"><button class="btn btn-secondary btn-sm" type="button" data-copiar="${esc(k.codigo)}">Copiar</button></td></tr>`).join('') || '<tr><td colspan="5" style="padding:16px;text-align:center;color:var(--text-secondary,#64748b)">Aún no hay códigos Básico.</td></tr>';
+        <td style="text-align:right"><button class="btn btn-secondary btn-sm" type="button" data-copiar="${esc(k.codigo)}">Copiar</button></td></tr>`).join('') || '<tr><td colspan="5" style="padding:16px;text-align:center;color:var(--text-secondary,#64748b)">Aún no hay códigos Base.</td></tr>';
       document.getElementById('ab-codigos').onclick = async e => { const b = e.target.closest('[data-copiar]'); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copiar); aviso('Copiado', b.dataset.copiar); } catch (_) { prompt('Copia el código:', b.dataset.copiar); } };
     } catch (e) {
       const el = document.getElementById('ab-cuentas'); if (el) el.innerHTML = `<tr><td colspan="7" style="padding:20px;color:#b91c1c">No se pudo cargar: ${esc(e.message)}</td></tr>`;
@@ -141,7 +141,7 @@
     try {
       const { data, error } = await sb.from('usuarios').update({ plan: 'premium', limite_perfiles: Math.max(5, c.limite_perfiles || 0) }).eq('id', c.id).eq('plan', 'basico').select('id');
       if (error) throw error;
-      if (!data || !data.length) throw new Error('No se encontró la cuenta en plan Básico.');
+      if (!data || !data.length) throw new Error('No se encontró la cuenta en plan Base.');
       aviso('Cuenta pasada al sistema completo', nombre);
     } catch (e) { aviso('No se pudo cambiar', e.message, 'error'); }
     cargar();

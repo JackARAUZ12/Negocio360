@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#2563EB">
+<meta name="robots" content="noindex">
+<title>Negocio360 Básico</title>
+<link rel="icon" href="./negocio360-logo-dark-bg.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>(function(){try{var t=localStorage.getItem('n360b_tema');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="basico.css?v=20261228a">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<div id="b-carga"><div><div class="giro"></div><span>Cargando tu negocio…</span></div></div>
+<div id="b-app" class="oculto">
+  <div id="b-demo" class="demo-banda oculto">Estás en una cuenta de demostración: prueba todo con confianza. <a href="index.html#planes">Ver planes</a></div>
+  <header class="b-top">
+    <div class="b-marca"><div class="b-logo" id="b-logo">N</div><div style="min-width:0"><b id="b-nombre-negocio">Mi negocio</b><small>Negocio360 Básico</small></div></div>
+    <span class="b-red" id="b-red" title="Estado de la conexión"><i></i><span>En línea</span></span>
+    <button class="b-icono" type="button" id="b-btn-ayuda" aria-label="Ayuda de esta pantalla" title="Ayuda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></button>
+    <button class="b-quien" type="button" id="b-btn-perfil" aria-haspopup="menu"><span class="b-av" id="b-av">D</span><span id="b-quien-nombre">Dueño</span></button>
+  </header>
+  <div id="b-red-banda" class="b-banda mal oculto" role="status"></div>
+  <nav class="b-side" id="b-side" aria-label="Menú"></nav>
+  <main class="b-main" id="b-main"></main>
+  <nav class="b-nav" id="b-nav" aria-label="Menú"></nav>
+</div>
+<div id="b-toasts" aria-live="polite"></div>
+<div id="b-imprimir" class="oculto"></div>
+<script src="heic-convertir.js?v=20261206a"></script>
+<script src="basico-nucleo.js?v=20261228a"></script>
+<script src="basico-vistas.js?v=20261228a"></script>
+</body>
+</html>
