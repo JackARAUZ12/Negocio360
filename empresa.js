@@ -132,6 +132,7 @@
     E.usuario = u || {};
     // Solo cuentas activas del plan Empresa. Todo lo demás sigue con su pantalla de siempre.
     if (!u || (u.estado_cuenta && u.estado_cuenta !== 'activa') || u.plan !== 'empresa') { location.replace('dashboard.html?detalle=1'); return; }
+    try { localStorage.setItem('n360_tema_empresa', E.uid); } catch (_) {}   // los módulos se abren ya con la apariencia Empresa
     // Con usuarios (PIN) activos, solo el perfil administrador ve el Centro.
     if (u.multiusuario_activo !== false && !(window.N360VerComo && window.N360VerComo.activo)) {
       let p = null; try { p = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); } catch (_) {}
@@ -218,7 +219,7 @@
   function cambiarTema() {
     const t = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', t);
-    try { localStorage.setItem('n360e_tema', t); } catch (_) {}
+    try { localStorage.setItem('n360e_tema', t); localStorage.setItem('n360_theme', t); } catch (_) {}  // mismo modo en el Centro y en los módulos
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'light' ? '#f3f5f8' : '#0a0e13';
     temaIcono();
   }

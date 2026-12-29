@@ -1,0 +1,157 @@
+/* ============================================================
+   TEMA-EMPRESA.CSS — Apariencia del plan Empresa (US$20)
+   Solo se aplica con <html class="n360-empresa"> (cuentas Empresa).
+   Cambia colores, letra, menú, encabezado, tarjetas, botones,
+   tablas y ventanas. No oculta ni mueve funciones.
+   Identidad: grafito + esmeralda (igual que el Centro de Empresa).
+   ============================================================ */
+
+/* ---------- Colores: modo claro ---------- */
+html.n360-empresa {
+  /* familia general (Ventas, Caja, Clientes, Reportes, Dashboard…) */
+  --bg-base: #f3f5f8; --bg-surface: #ffffff; --bg-surface-2: #f7f9fb;
+  --bg-sidebar: #0b1016; --bg-header: rgba(255,255,255,.84);
+  --bg-hover: #eef2f6; --bg-active: rgba(5,150,105,.10);
+  --text-primary: #0d1722; --text-secondary: #4a5a6c; --text-muted: #8191a3; --text-accent: #047857;
+  --border: #e3e8ef; --border-focus: #10b981;
+  --accent: #059669; --accent-soft: #e8f7f1;
+  --accent-5: #0e7490; --accent-5-soft: #e6f4f7;
+  --shadow-sm: 0 1px 2px rgba(13,23,34,.05), 0 1px 3px rgba(13,23,34,.04);
+  --shadow-md: 0 6px 18px rgba(13,23,34,.07), 0 2px 4px rgba(13,23,34,.04);
+  --shadow-lg: 0 18px 44px rgba(13,23,34,.12), 0 4px 10px rgba(13,23,34,.05);
+  --radius-sm: 9px; --radius-md: 13px; --radius-lg: 17px; --radius-xl: 22px;
+  --font-main: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* familia Productos */
+  --bg-app: #f3f5f8; --bg-card: #ffffff; --bg-input: #ffffff; --bg-header: rgba(255,255,255,.84);
+  --bg-table-alt: #f7f9fb; --bg-modal: #ffffff; --bg-sidebar-hover: #151d27;
+  --text-sidebar: #a5b2c2; --text-sidebar-act: #ffffff;
+  --accent-hover: #047857; --accent-light: #e8f7f1; --accent-rgb: 5,150,105;
+  --e-sello: #059669; --e-linea: #10b981;
+}
+/* ---------- Colores: modo oscuro (grafito) ---------- */
+html.n360-empresa[data-theme="dark"] {
+  --bg-base: #0a0e13; --bg-surface: #131a23; --bg-surface-2: #18212c;
+  --bg-sidebar: #0b1016; --bg-header: rgba(13,18,25,.86);
+  --bg-hover: #1b2531; --bg-active: rgba(16,185,129,.16);
+  --text-primary: #e8eef5; --text-secondary: #a5b2c2; --text-muted: #6f7d8f; --text-accent: #34d399;
+  --border: #222d3b; --border-focus: #34d399;
+  --accent: #10b981; --accent-soft: rgba(16,185,129,.14);
+  --accent-5: #22d3ee; --accent-5-soft: rgba(34,211,238,.12);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-md: 0 8px 22px rgba(0,0,0,.38);
+  --shadow-lg: 0 20px 48px rgba(0,0,0,.5);
+  --bg-app: #0a0e13; --bg-card: #131a23; --bg-input: #0f151d; --bg-header: rgba(13,18,25,.86);
+  --bg-table-alt: #161e28; --bg-modal: #131a23; --bg-overlay: rgba(3,6,10,.66);
+  --bg-skeleton: #1b2531; --bg-skeleton-shine: #222d3b;
+  --text-inverse: #04130d;
+  --accent-hover: #34d399; --accent-light: rgba(16,185,129,.14);
+  --e-sello: #34d399; --e-linea: #10b981;
+}
+
+/* ---------- Letra ---------- */
+html.n360-empresa body { font-family: var(--font-main); -webkit-font-smoothing: antialiased; }
+html.n360-empresa h1, html.n360-empresa h2, html.n360-empresa .header-title, html.n360-empresa .page-title,
+html.n360-empresa .greeting-text h1, html.n360-empresa .modal-title, html.n360-empresa .kpi-value,
+html.n360-empresa .stat-card-value, html.n360-empresa .logo-text, html.n360-empresa .sidebar-logo-text {
+  font-family: 'Sora', 'Inter', system-ui, sans-serif; letter-spacing: -.02em;
+}
+html.n360-empresa .kpi-value, html.n360-empresa .stat-card-value { font-variant-numeric: tabular-nums; }
+html.n360-empresa .kpi-value .currency-symbol { margin-right: 4px; letter-spacing: 0; }
+
+/* ---------- Menú lateral: siempre grafito ---------- */
+html.n360-empresa #sidebar {
+  background: linear-gradient(180deg, #0d131b 0%, #0b1016 100%); border-right: 1px solid #18212c; color: #a5b2c2;
+}
+html.n360-empresa #sidebar .sidebar-logo { border-bottom-color: #18212c; }
+html.n360-empresa #sidebar .logo-icon, html.n360-empresa #sidebar .sidebar-logo-icon {
+  background: linear-gradient(135deg, #10b981, #0e7490); box-shadow: 0 6px 16px rgba(16,185,129,.28); border-radius: 11px;
+}
+html.n360-empresa #sidebar .logo-text, html.n360-empresa #sidebar .sidebar-logo-text { color: #ffffff; }
+html.n360-empresa #sidebar .sidebar-logo-sub { color: #6f7d8f; }
+/* Sello EMPRESA bajo el nombre */
+html.n360-empresa #sidebar .logo-text::after, html.n360-empresa #sidebar .sidebar-logo-text::after {
+  content: "◆ EMPRESA"; display: block; margin-top: 3px; width: max-content;
+  font: 800 9.5px/1 'Inter', sans-serif; letter-spacing: .14em; color: #34d399;
+  background: rgba(16,185,129,.14); padding: 4px 8px; border-radius: 999px;
+}
+html.n360-empresa #sidebar .nav-section-title, html.n360-empresa #sidebar .sidebar-section-label { color: #5b6a7d; letter-spacing: .12em; }
+html.n360-empresa #sidebar .nav-item, html.n360-empresa #sidebar .sidebar-item { color: #a5b2c2; border-radius: 11px; }
+html.n360-empresa #sidebar .nav-item:hover, html.n360-empresa #sidebar .sidebar-item:hover { background: #151d27; color: #ffffff; }
+html.n360-empresa #sidebar .nav-item.active, html.n360-empresa #sidebar .sidebar-item.active {
+  background: rgba(16,185,129,.16); color: #34d399; font-weight: 700; box-shadow: inset 3px 0 0 #10b981;
+}
+html.n360-empresa #sidebar .sidebar-item.active .sidebar-icon { filter: none; }
+html.n360-empresa #sidebar .sidebar-footer, html.n360-empresa #sidebar .sidebar-user { border-color: #18212c; }
+html.n360-empresa #sidebar input, html.n360-empresa #sidebar .sidebar-search input {
+  background: #121922; border-color: #222d3b; color: #e8eef5;
+}
+html.n360-empresa #sidebar ::-webkit-scrollbar-thumb { background: #222d3b; }
+
+/* ---------- Encabezado ---------- */
+html.n360-empresa #header, html.n360-empresa .header {
+  background: var(--bg-header); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(16,185,129,.10);
+}
+html.n360-empresa .header-title { font-weight: 700; }
+html.n360-empresa .plan-badge, html.n360-empresa .header-plan-badge {
+  background: var(--accent-soft); color: var(--text-accent); border-color: transparent; font-weight: 700;
+}
+html.n360-empresa .user-avatar, html.n360-empresa .sidebar-user-avatar { background: linear-gradient(135deg, #10b981, #0e7490); }
+
+/* ---------- Tarjetas ---------- */
+html.n360-empresa .kpi-card, html.n360-empresa .stat-card, html.n360-empresa .card, html.n360-empresa .table-card,
+html.n360-empresa .section-card, html.n360-empresa .panel {
+  border-radius: var(--radius-lg); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+html.n360-empresa .kpi-card:hover, html.n360-empresa .stat-card:hover { box-shadow: var(--shadow-md); }
+html.n360-empresa .kpi-icon { border-radius: 12px; }
+
+/* ---------- Botones ---------- */
+html.n360-empresa .btn-primary, html.n360-empresa .btn.btn-primary {
+  border-radius: 11px; font-weight: 700; box-shadow: 0 4px 14px rgba(5,150,105,.22);
+}
+html.n360-empresa .btn-primary:not([style*="background"]), html.n360-empresa .btn.btn-primary:not([style*="background"]) {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+html.n360-empresa .btn-primary:not([style*="background"]):hover, html.n360-empresa .btn.btn-primary:not([style*="background"]):hover {
+  background: var(--accent-hover, #047857); border-color: var(--accent-hover, #047857);
+}
+html.n360-empresa[data-theme="dark"] .btn-primary:not([style*="background"]),
+html.n360-empresa[data-theme="dark"] .btn.btn-primary:not([style*="background"]) { color: #04130d; }
+html.n360-empresa .btn-secondary, html.n360-empresa .btn-ghost, html.n360-empresa .btn-outline { border-radius: 11px; }
+html.n360-empresa .filter-btn.active, html.n360-empresa .cat-tab.active, html.n360-empresa .tab.active, html.n360-empresa .tab-btn.active {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+html.n360-empresa[data-theme="dark"] .filter-btn.active, html.n360-empresa[data-theme="dark"] .cat-tab.active { color: #04130d; }
+
+/* ---------- Campos ---------- */
+html.n360-empresa input:focus, html.n360-empresa select:focus, html.n360-empresa textarea:focus {
+  border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(16,185,129,.16); outline: none;
+}
+html.n360-empresa[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.n360-empresa[data-theme="dark"] select, html.n360-empresa[data-theme="dark"] textarea {
+  color-scheme: dark;
+}
+html.n360-empresa input[type="checkbox"], html.n360-empresa input[type="radio"], html.n360-empresa input[type="range"] { accent-color: var(--accent); }
+
+/* ---------- Tablas ---------- */
+html.n360-empresa .data-table thead th, html.n360-empresa table thead th {
+  font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted);
+}
+html.n360-empresa .data-table tbody tr:hover td { background: var(--bg-hover); }
+
+/* ---------- Ventanas ---------- */
+html.n360-empresa .modal, html.n360-empresa .modal-box, html.n360-empresa .modal-content { border-radius: var(--radius-xl); }
+html.n360-empresa .modal-overlay, html.n360-empresa .modal-backdrop { backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+
+/* ---------- Detalles ---------- */
+html.n360-empresa ::selection { background: rgba(16,185,129,.28); }
+html.n360-empresa ::-webkit-scrollbar-thumb { background-color: rgba(127,140,160,.35); border-radius: 999px; }
+html.n360-empresa a[data-mg-centro] { box-shadow: 0 6px 16px rgba(16,185,129,.25); }
+
+/* ---------- Etiqueta del plan: siempre "Empresa" (solo visual) ---------- */
+html.n360-empresa #plan-text, html.n360-empresa #planBadge { font-size: 0 !important; }
+html.n360-empresa #plan-text::after, html.n360-empresa #planBadge::after {
+  content: "Empresa"; font-size: 12px; font-weight: 800; letter-spacing: .02em;
+}

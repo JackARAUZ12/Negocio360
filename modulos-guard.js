@@ -835,6 +835,8 @@
     if (!session) return; // el checkAuth propio de cada página se encarga del login
 
     await cargarPlan(client, session.user.id);
+    // Apariencia del plan Empresa (solo visual). Solo cambia si el plan se pudo leer.
+    try { if (PLAN && window.N360TemaEmpresa) window.N360TemaEmpresa.sincronizar(PLAN.plan, session.user.id); } catch (_) {}
     const cfg = await cargarConfigModulos(client, session.user.id);
     if (protegerPaginaActual(cfg)) return;
     ocultarEnSidebar(cfg);
