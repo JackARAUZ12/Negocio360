@@ -203,6 +203,7 @@ function navigate(section) {
   if (section === 'alertas') window.AdminAlertas?.cargar();
   if (section === 'sitio-publico') window.AdminSitio?.cargar();
   if (section === 'plan-basico') window.AdminBasico?.cargar();
+  if (section === 'plan-negocio') window.AdminPlanes?.cargar();
 }
 
 // ── AUTENTICACIÓN & VERIFICACIÓN ADMIN ────────────────────

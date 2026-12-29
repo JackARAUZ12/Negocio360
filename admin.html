@@ -186,6 +186,13 @@
         Clientes por Período
       </button>
 
+      <button class="nav-item" data-section="plan-negocio">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/>
+        </svg>
+        Plan Negocio ($10)
+      </button>
+
       <button class="nav-item" data-section="plan-basico">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M3 9l1.5-5h15L21 9M3 9h18v11H3zM9 20v-6h6v6"/>
@@ -599,6 +606,10 @@
     </section>
 
     <!-- ══════════ PÁGINA: PLAN BASE ($5) ══════════ -->
+    <section class="page-content" id="page-plan-negocio">
+      <div id="ap-app"></div>
+    </section>
+
     <section class="page-content" id="page-plan-basico">
       <div id="ab-app"></div>
     </section>
@@ -2053,6 +2064,7 @@
             <option value="prueba">Prueba</option>
             <option value="premium">Premium</option>
             <option value="basico">Base (US$5)</option>
+            <option value="negocio">Negocio (US$10)</option>
           </select>
         </form>
 
@@ -2235,7 +2247,7 @@
     }
   });
 </script>
-<script src="admin.js?v=20261228b"></script>
+<script src="admin.js?v=20261229a"></script>
 <script src="admin-freelancers.js?v=20261021a"></script>
 <script src="admin-estadisticas.js?v=20261112a"></script>
 <script src="admin-salud.js?v=20261118a"></script>
@@ -2246,6 +2258,7 @@
 <script src="sitio-publico-default.js?v=20261228a"></script>
 <script src="admin-sitio.js?v=20261228a"></script>
 <script src="admin-basico.js?v=20261228b"></script>
+<script src="admin-planes.js?v=20261229a"></script>
 
 <script src="bienvenida-negocio360.js?v=15"></script>
 </body>

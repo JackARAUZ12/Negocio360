@@ -1230,6 +1230,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderColorPresets();
   renderTiposNegocio();
   renderModulosSecundarios();
+  // Plan de la cuenta (29-dic-2026): en planes nuevos (Negocio) no se ofrecen los módulos de Empresa.
+  // Plan Clásico: plan_efectivo devuelve "todo permitido" y nada cambia.
+  try { db.rpc('plan_efectivo').then(({ data }) => { if (data && data.clasico === false) { window.__planN360 = data; renderModulosSecundarios(); if (currentStep === 6) renderModuloEspecial(); } }).catch(() => {}); } catch (_) {}
   applyThemeToPage('dark'); // Tema inicial
 
   // 4e. Pre-seleccionar Nicaragua (detección por IP sería ideal,
@@ -1852,7 +1855,9 @@ let moduloEspecialActivo = false;
 function renderModulosSecundarios() {
   const wrap = document.getElementById('modulosSecundariosWrap');
   if (!wrap) return;
-  wrap.innerHTML = `<div class="modulo-grid">${MODULOS_SECUNDARIOS.map(m => `
+  const excl = (window.__planN360 && window.__planN360.excluidos) || [];
+  excl.forEach(k => modulosSecundariosSeleccionados.delete(k));
+  wrap.innerHTML = `<div class="modulo-grid">${MODULOS_SECUNDARIOS.filter(m => !excl.includes(m.key)).map(m => `
     <div class="modulo-card" data-key="${m.key}" onclick="toggleModuloSecundario('${m.key}')">
       <div class="modulo-card-check">✓</div>
       <div class="modulo-card-icon">${m.icono}</div>
@@ -1894,6 +1899,20 @@ function renderModuloEspecial() {
   else if (tipoNegocioSeleccionado === 'clinica') especial = { icono:'🏥', nombre:'Módulo de Clínica', desc:'Pacientes y expediente clínico (médicos con su código de usuario), consultas firmadas, sala de espera sobre la Agenda y cobro por Ventas.' };
 
   if (!especial) { wrap.style.display = 'none'; moduloEspecialActivo = false; return; }
+
+  // Rubro que es del plan Empresa y la cuenta es de otro plan: se explica, no se enciende.
+  const FLAG_RUBRO = { transporte: 'usa_modulo_transporte', financiera: 'usa_modulo_microfinanciera', clinica: 'usa_modulo_clinica', fisioterapia: 'usa_modulo_clinica' };
+  const planN = window.__planN360;
+  if (planN && FLAG_RUBRO[tipoNegocioSeleccionado] && (planN.flags_excluidos || []).includes(FLAG_RUBRO[tipoNegocioSeleccionado])) {
+    moduloEspecialActivo = false;
+    wrap.style.display = '';
+    card.innerHTML = `<div class="modulo-card" style="max-width:360px;cursor:default;opacity:.95">
+        <div class="modulo-card-icon">🔒</div>
+        <div><div class="modulo-card-nombre">${especial.nombre}</div>
+        <div style="font-size:.72rem;color:var(--muted);margin-top:4px">Este paquete es del <b>plan Empresa</b>. Empezarás con todo el sistema de tu plan ${planN.nombre}; si lo necesitas, escríbenos por <a href="https://wa.me/50581294177?text=${encodeURIComponent('Hola, quiero el ' + especial.nombre + ' de Negocio360')}" target="_blank" rel="noopener">WhatsApp</a>.</div></div>
+      </div>`;
+    return;
+  }
 
   moduloEspecialActivo = true;
   wrap.style.display = '';

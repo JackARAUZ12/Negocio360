@@ -181,7 +181,47 @@
     }
   }
 
+  /* ---------- PLAN DE LA CUENTA (29-dic-2026) ----------
+     plan_efectivo() en el servidor dice qué módulos trae el plan. El plan
+     Clásico (todas las cuentas actuales) devuelve "todo permitido", así que
+     para ellas nada cambia. Si no se puede leer el plan, se deja pasar. */
+  let PLAN = null;
+  async function cargarPlan(client, uid, forzar) {
+    const k = 'n360_plan_' + uid;
+    if (!forzar) { try { const c = JSON.parse(sessionStorage.getItem(k) || 'null'); if (c && Date.now() - c.t < 3 * 60 * 1000) { PLAN = c.v; return PLAN; } } catch (_) {} }
+    try {
+      const { data, error } = await client.rpc('plan_efectivo');
+      if (error || !data) return PLAN;
+      PLAN = data;
+      try { sessionStorage.setItem(k, JSON.stringify({ t: Date.now(), v: data })); } catch (_) {}
+    } catch (_) {}
+    return PLAN;
+  }
+  function excluidoPorPlan(key) {
+    return !!(PLAN && PLAN.clasico === false && Array.isArray(PLAN.excluidos) && PLAN.excluidos.includes(key));
+  }
+  const WA_VENTAS = '50581294177';
+  function mostrarAvisoPlan(mod) {
+    if (document.getElementById('n360-aviso-plan')) return;
+    const nombre = (PLAN && PLAN.nombre) || 'actual';
+    const d = document.createElement('div');
+    d.id = 'n360-aviso-plan';
+    d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:20px;font-family:Inter,system-ui,sans-serif';
+    const msg = encodeURIComponent('Hola, quiero el módulo ' + (mod.label || '') + ' de Negocio360 (plan Empresa).');
+    d.innerHTML = '<div style="background:#fff;color:#0f172a;border-radius:20px;max-width:440px;width:100%;padding:28px 24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.3)">'
+      + '<div style="font-size:44px;line-height:1">🔒</div>'
+      + '<h2 style="font-size:20px;margin:12px 0 6px">' + (mod.icon || '') + ' ' + (mod.label || 'Este módulo') + '</h2>'
+      + '<p style="color:#475569;font-size:14.5px;line-height:1.5;margin:0 0 6px">Este módulo es del <b>plan Empresa</b>. Tu plan <b>' + nombre + '</b> no lo incluye.</p>'
+      + (mod.desc ? '<p style="color:#64748b;font-size:13px;line-height:1.5;margin:0 0 16px">' + String(mod.desc).replace(/[<>&]/g, '') + '</p>' : '<div style="height:12px"></div>')
+      + '<div style="display:grid;gap:8px"><a href="https://wa.me/' + WA_VENTAS + '?text=' + msg + '" target="_blank" rel="noopener" style="background:#16a34a;color:#fff;text-decoration:none;font-weight:700;padding:13px;border-radius:12px">Quiero el plan Empresa (WhatsApp)</a>'
+      + '<a href="dashboard.html" style="color:#1e40af;text-decoration:none;font-weight:600;padding:10px">Volver al inicio</a></div></div>';
+    (document.body || document.documentElement).appendChild(d);
+  }
+
   function estaActivo(cfg, key, flagPropio, flagsAlternos) {
+    // Módulo que el plan de la cuenta no trae (solo planes nuevos, nunca el Clásico)
+    if (excluidoPorPlan(key)) return false;
     // Modulo secundario con su propio interruptor dedicado (Hotel,
     // Restaurante, Mis Negocios...): sin ese interruptor encendido,
     // SIEMPRE se considera inactivo, sin importar nada mas -- asi
@@ -328,6 +368,7 @@
     // Configuración. (Antes exigía un interruptor que nada en el sistema podía
     // encender, y el botón de Configuración rebotaba siempre al dashboard.)
     // Las restricciones de perfil/sucursal de más abajo SÍ se siguen aplicando.
+    if (mod && excluidoPorPlan(mod.key)) { mostrarAvisoPlan(mod); return true; }
     const libreDeInterruptor = !!mod && mod.key === 'negocios_vinculados';
     if (mod && !libreDeInterruptor && !estaActivo(cfg, mod.key, mod.flagPropio, mod.flagsAlternos)) {
       location.href = 'dashboard.html';
@@ -696,7 +737,7 @@
     }
     async function ciclo() {
       try {
-        if (document.hidden || !perfilPermitido() || !(await activoParaEstaCuenta())) return;
+        if (document.hidden || excluidoPorPlan('contabilidad') || !perfilPermitido() || !(await activoParaEstaCuenta())) return;
         lanzar();
       } catch (e) { console.warn('contabilidad en fondo:', e); }
     }
@@ -776,6 +817,7 @@
     const { data: { session } } = await client.auth.getSession();
     if (!session) return; // el checkAuth propio de cada página se encarga del login
 
+    await cargarPlan(client, session.user.id);
     const cfg = await cargarConfigModulos(client, session.user.id);
     if (protegerPaginaActual(cfg)) return;
     ocultarEnSidebar(cfg);
@@ -807,6 +849,10 @@
     cargarConfigModulos,
     estaActivo,
     ocultarEnSidebar,
+    cargarPlan,
+    excluidoPorPlan,
+    planActual: () => PLAN,
+    mostrarAvisoPlan,
   };
 
 })();
