@@ -882,6 +882,25 @@ async function saveMovimiento() {
   const metodoPago       = STATE.metodosPago.find(m => m.id === metodoPagoId);
   const metodoPagoNombre = metodoPago?.nombre || 'Efectivo';
 
+  // 🔒 Tarjeta/Transferencia con bancos creados: el banco es obligatorio. Si la lista de bancos aún no había
+  // cargado (el selector quedó oculto), se vuelve a leer y se pide el banco en vez de guardar sin banco.
+  {
+    const nm = (metodoPago?.nombre || '').toLowerCase();
+    if (nm.includes('tarjeta') || nm.includes('transferencia')) {
+      if (!(STATE.bancos || []).length) {
+        try {
+          const { data: bs } = await sbClient.from('bancos').select('*').eq('auth_user_id', STATE.userId).eq('activo', true).order('created_at');
+          if (bs && bs.length) STATE.bancos = bs;
+        } catch (_) {}
+      }
+      if ((STATE.bancos || []).length && document.getElementById('mov-wrap-banco')?.style.display === 'none') {
+        actualizarBancoMovimiento();
+        showToast('Selecciona el banco donde entró o salió el dinero', 'error');
+        return;
+      }
+    }
+  }
+
   // Banco (solo si el selector esta visible: Tarjeta/Transferencia con bancos creados)
   let bancoId = null, montoMonedaBanco = null;
   if (document.getElementById('mov-wrap-banco')?.style.display !== 'none') {
