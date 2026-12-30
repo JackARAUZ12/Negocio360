@@ -56,6 +56,35 @@
     return simbolo() + ' ' + v.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   function cant(n) { const v = Number(n) || 0; return Number.isInteger(v) ? String(v) : v.toLocaleString('es-NI', { maximumFractionDigits: 3 }); }
+
+  /* ---------- unidades de medida (mismo catálogo y formato que el sistema Clásico) ----------
+     Sin unidad (o "unidad") = el producto se vende por unidad, como siempre. */
+  const UNIDAD_BASE = { codigo: 'unidad', nombre: 'Unidad', plural: 'Unidades', abreviatura: 'u', tipo: 'conteo', fraccionable: false };
+  function unidadDe(p) {
+    const cat = window.N360Unidades;
+    const cod = p && (p.unidad_codigo || (p.unidad_medida && cat && (cat.porTexto(p.unidad_medida) || {}).codigo));
+    const u = cod && cat ? cat.porCodigo(cod) : null;
+    return u || UNIDAD_BASE;
+  }
+  function esPorUnidad(p) { return unidadDe(p).codigo === 'unidad'; }
+  // ¿Se vende en partes (1.5 lb, 0.75 m)? Por peso, volumen o medida siempre; si el producto lo marcó, también.
+  function seFracciona(p) { const u = unidadDe(p); return u.codigo !== 'unidad' && (u.fraccionable || (p && p.permite_fraccion === true)); }
+  // "1.5 lb" · "3" (por unidad, como siempre) · "2 doc"
+  function cantU(n, p) { const u = unidadDe(p); return u.codigo === 'unidad' ? cant(n) : `${cant(n)} ${u.abreviatura}`; }
+  // "/lb" para precios: C$ 80.00 /lb (vacío si es por unidad)
+  function porU(p) { const u = unidadDe(p); return u.codigo === 'unidad' ? '' : `/${u.abreviatura}`; }
+  // "libra"/"libras" en minúscula, para los textos ("¿Cuántas libras entraron?")
+  function nombreU(p, plural) { const u = unidadDe(p); return String(plural ? u.plural : u.nombre).toLowerCase(); }
+  // Cantidades: 3 decimales (0.625 lb), igual que el servidor y el sistema Clásico; por unidad, 2 como antes.
+  function rq(n, p) { const v = Number(n) || 0; return seFracciona(p) ? Math.round(v * 1000) / 1000 : r2(v); }
+  // Lee "1.5", "1,5", "1/2", "1 1/2", "¾"… Devuelve NaN si no se entiende.
+  function leerCant(t) {
+    let s = String(t == null ? '' : t).trim().toLowerCase().replace(/¼/g, ' 1/4').replace(/½/g, ' 1/2').replace(/¾/g, ' 3/4').replace(',', '.').replace(/\s+/g, ' ').trim();
+    if (s === '') return NaN;
+    let m = s.match(/^(\d+(?:\.\d+)?) (\d+)\/(\d+)$/); if (m) return Number(m[3]) > 0 ? Number(m[1]) + Number(m[2]) / Number(m[3]) : NaN;
+    m = s.match(/^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/); if (m) return Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : NaN;
+    return /^\d*\.?\d+$|^\d+\.$/.test(s) ? Number(s) : NaN;
+  }
   function hoyISO() { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
   function fechaCorta(s) { try { return new Date(s).toLocaleDateString('es-NI', { day: 'numeric', month: 'short' }); } catch (_) { return s; } }
   function horaCorta(s) { try { return new Date(s).toLocaleTimeString('es-NI', { hour: 'numeric', minute: '2-digit' }); } catch (_) { return ''; } }
@@ -473,7 +502,7 @@
   /* ---------- productos (caché compartida entre pantallas) ---------- */
   async function cargarProductos() {
     B.productos = await leerTodo(() => sb.from('productos')
-      .select('id, nombre, precio, costo, stock_actual, stock_minimo, imagen_url, categoria, codigo_barras, sku, tipo, activo, created_at')
+      .select('id, nombre, precio, costo, stock_actual, stock_minimo, imagen_url, categoria, codigo_barras, sku, tipo, activo, created_at, unidad_codigo, unidad_medida, permite_fraccion')
       .eq('auth_user_id', B.uid).eq('activo', true).in('tipo', ['producto', 'servicio']).order('nombre').order('id'));
     return B.productos;
   }
@@ -489,7 +518,7 @@
   }
 
   window.B = B;
-  window.BN = { sb, $, esc, r2, dinero, cant, simbolo, hoyISO, fechaCorta, horaCorta, iniciales, colorDe, fotoHtml, uuid, I, toast, msgError, esErrorRed,
+  window.BN = { sb, $, esc, r2, dinero, cant, unidadDe, esPorUnidad, seFracciona, cantU, porU, rq, nombreU, leerCant, simbolo, hoyISO, fechaCorta, horaCorta, iniciales, colorDe, fotoHtml, uuid, I, toast, msgError, esErrorRed,
     modal, confirmar, conBoton, rpcSegura, leer, leerTodo, esDueno, ir, cargarProductos, cargarPerfiles, dueno, empleados, pintarMarco, pintarQuien, sha256, comprobarRed, marcarRed,
     puede, PERMISOS, PRESETS, permisosDe, actorDe, aplicarTema, temaGuardado, logoNegocio, cargarScript, vistaPermitida, pintarMenus };
   if (!window.__n360bSinArranque) {

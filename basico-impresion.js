@@ -54,6 +54,8 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const din = v => N().dinero(v);
   const cant = v => N().cant(v);
+  // "1.5 lb" para productos por peso/medida; por unidad queda igual que antes
+  const cantI = it => it && it.ab ? `${cant(it.cantidad)} ${it.ab}` : cant(it.cantidad);
   const fechaHora = d => new Date(d).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' });
   function logoUrl() { return N().logoNegocio(); }
 
@@ -73,7 +75,7 @@
     const tam = c.letra === 'grande' ? 1.15 : c.letra === 'pequena' ? 0.88 : 1;
     if (!f.rollo) return htmlHoja(v, c, f, n, lg);
     const fs = (f.util <= 50 ? 11 : 12.5) * tam;
-    const filas = v.items.map(it => `<div class="it"><div class="in">${esc(it.nombre)}</div><div class="iq"><span>${cant(it.cantidad)} × ${esc(din(it.precio))}</span><b>${esc(din(it.cantidad * it.precio))}</b></div></div>`).join('');
+    const filas = v.items.map(it => `<div class="it"><div class="in">${esc(it.nombre)}</div><div class="iq"><span>${esc(cantI(it))} × ${esc(din(it.precio))}</span><b>${esc(din(it.cantidad * it.precio))}</b></div></div>`).join('');
     return `<div class="tk" style="width:${f.util}mm;font-size:${fs}px">
       ${lg ? `<img class="lg" src="${esc(lg)}" alt="">` : ''}
       <div class="c b g">${esc(n.nombre)}</div>
@@ -118,7 +120,7 @@
         ${n.ruc ? `<div>RUC: ${esc(n.ruc)}</div>` : ''}${n.dir ? `<div>${esc(n.dir)}</div>` : ''}${n.tel ? `<div>Tel. ${esc(n.tel)}</div>` : ''}${t.encabezado ? `<div>${esc(t.encabezado).replace(/\n/g, '<br>')}</div>` : ''}</div></div>
         <div class="doc"><b>${esc(v.titulo || t.titulo || 'TICKET DE VENTA')}${v.prueba ? ' (PRUEBA)' : ''}</b><div>${esc(v.numero)}</div><div>${esc(fechaHora(v.fecha))}</div>${t.vendedor && v.vendedor ? `<div>Atendió: ${esc(v.vendedor)}</div>` : ''}</div></div>
       <table><thead><tr><th>Producto</th><th class="d">Cant.</th><th class="d">Precio</th><th class="d">Importe</th></tr></thead><tbody>
-        ${v.items.map(it => `<tr><td>${esc(it.nombre)}</td><td class="d">${cant(it.cantidad)}</td><td class="d">${esc(din(it.precio))}</td><td class="d">${esc(din(it.cantidad * it.precio))}</td></tr>`).join('')}</tbody></table>
+        ${v.items.map(it => `<tr><td>${esc(it.nombre)}</td><td class="d">${esc(cantI(it))}</td><td class="d">${esc(din(it.precio))}</td><td class="d">${esc(din(it.cantidad * it.precio))}</td></tr>`).join('')}</tbody></table>
       <div class="tot">${v.descuento > 0 ? `<div><span>Subtotal</span><span>${esc(din(v.subtotal))}</span></div><div><span>Descuento</span><span>-${esc(din(v.descuento))}</span></div>` : ''}<div class="g"><span>TOTAL</span><span>${esc(din(v.total))}</span></div>
         ${t.metodo ? `<div><span>Forma de pago</span><span>${esc(v.metodo || '')}</span></div>` : ''}
         ${v.recibido != null ? `<div><span>Recibido</span><span>${esc(din(v.recibido))}</span></div><div><span>Vuelto</span><span>${esc(din(v.vuelto || 0))}</span></div>` : ''}
@@ -207,7 +209,7 @@
       e.ln(dosCol(v.numero, fechaHora(v.fecha), W));
       if (t.vendedor && v.vendedor) e.ln('Atendió: ' + v.vendedor);
       e.ln('-'.repeat(W));
-      v.items.forEach(it => { partir(it.nombre, W).forEach(l => e.ln(l)); e.ln(dosCol('  ' + cant(it.cantidad) + ' x ' + din(it.precio), din(it.cantidad * it.precio), W)); });
+      v.items.forEach(it => { partir(it.nombre, W).forEach(l => e.ln(l)); e.ln(dosCol('  ' + cantI(it) + ' x ' + din(it.precio), din(it.cantidad * it.precio), W)); });
       e.ln('-'.repeat(W));
       if (v.descuento > 0) { e.ln(dosCol('Subtotal', din(v.subtotal), W)); e.ln(dosCol('Descuento', '-' + din(v.descuento), W)); }
       e.bold(1).tam(1, 2).ln(dosCol('TOTAL', din(v.total), W)).tam(1, 1).bold(0);

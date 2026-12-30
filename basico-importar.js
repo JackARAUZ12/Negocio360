@@ -22,7 +22,19 @@
     { k: 'categoria', t: 'Categoría', alias: ['categoria', 'categoría', 'familia', 'grupo', 'departamento'] },
     { k: 'codigo', t: 'Código de barras', alias: ['codigo', 'codigo de barras', 'código', 'código de barras', 'sku', 'barras', 'ean', 'referencia'] },
     { k: 'tipo', t: 'Tipo (producto o servicio)', alias: ['tipo'] },
+    // exacto: "Unidades" (que muchos usan para la existencia) NO se toma como unidad de medida
+    { k: 'unidad', t: 'Unidad (unidad, libra, kilo, litro, metro…)', exacto: true, alias: ['unidad', 'unidad de medida', 'unidad medida', 'medida', 'um', 'u m', 'unidad de venta', 'unidad unidad libra kilo litro metro'] },
   ];
+  // Palabras comunes que no están tal cual en el catálogo
+  const SINON = { kilo: 'kilogramo', kilos: 'kilogramo', kgs: 'kilogramo', lbs: 'libra', libras: 'libra', und: 'unidad', unid: 'unidad', unidades: 'unidad', pieza: 'unidad', piezas: 'unidad', pza: 'unidad', pzas: 'unidad', cu: 'unidad',
+    lt: 'litro', lts: 'litro', ltr: 'litro', mt: 'metro', mts: 'metro', gr: 'gramo', grs: 'gramo', gramos: 'gramo', galon: 'galon', gl: 'galon', onzas: 'onza', doc: 'docena', qq: 'quintal' };
+  // Texto de la columna Unidad -> unidad del catálogo. '' = no se escribió; null = no se reconoce
+  function unidadDeTexto(v) {
+    const t = norm(v); if (!t) return '';
+    const U = window.N360Unidades; if (!U) return null;
+    const u = U.porCodigo(SINON[t.replace(/ /g, '')] || t) || U.porTexto(t) || U.porTexto(String(v).trim());
+    return u && u.sistema !== false ? u : null;
+  }
   const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   function numero(v) {
     if (v == null || v === '') return null;
@@ -38,12 +50,13 @@
   async function plantilla() {
     await N.cargarScript(XLSX_URL); const X = window.XLSX;
     const azul = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1E40AF' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true } };
-    const filas = [COLS.map(c => c.t + (c.req ? ' *' : '')), ['Arroz 1 lb', 20, 15, 100, 20, 'Granos', '7441001234567', 'producto'], ['Gaseosa 500 ml', 22, 16, 48, 12, 'Bebidas', '', 'producto'], ['Recarga telefónica', 50, '', '', '', 'Servicios', '', 'servicio']];
+    const filas = [COLS.map(c => c.t + (c.req ? ' *' : '')), ['Arroz 1 lb', 20, 15, 100, 20, 'Granos', '7441001234567', 'producto'], ['Gaseosa 500 ml', 22, 16, 48, 12, 'Bebidas', '', 'producto'], ['Queso seco', 80, 60, 25.5, 5, 'Lácteos', '', 'producto', 'libra'], ['Recarga telefónica', 50, '', '', '', 'Servicios', '', 'servicio']];
+    filas[1].push('unidad'); filas[2].push('unidad'); filas[4].push('');
     const ws = X.utils.aoa_to_sheet(filas);
     COLS.forEach((c, i) => { const a = X.utils.encode_cell({ r: 0, c: i }); ws[a].s = azul; });
-    ws['!cols'] = [{ wch: 30 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 18 }, { wch: 22 }];
+    ws['!cols'] = [{ wch: 30 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 18 }, { wch: 22 }, { wch: 26 }];
     ws['!rows'] = [{ hpt: 30 }];
-    const ins = X.utils.aoa_to_sheet([['Cómo llenar la plantilla'], [''], ['• Una fila por producto. Solo "Nombre" y "Precio de venta" son obligatorios.'], ['• Escribe los números sin letras (ej.: 20 o 20.50).'], ['• "Existencia" es cuántos tienes hoy. Si el producto ya existe en el sistema, su existencia NO se cambia.'], ['• Si un producto ya existe (mismo código o mismo nombre), se actualiza su precio, costo, categoría y mínimo.'], ['• "Tipo": escribe "servicio" para cosas sin inventario (recargas, reparaciones). Vacío = producto.'], ['• Puedes borrar las filas de ejemplo.']]);
+    const ins = X.utils.aoa_to_sheet([['Cómo llenar la plantilla'], [''], ['• Una fila por producto. Solo "Nombre" y "Precio de venta" son obligatorios.'], ['• Escribe los números sin letras (ej.: 20 o 20.50).'], ['• "Unidad": unidad, libra, kilo, gramo, onza, litro, galón, metro, yarda, vara, docena, caja, saco… Vacío = por unidad. Si es por libra, el precio, el costo y la existencia van en libras (ej.: 25.5).'], ['• "Existencia" es cuántos tienes hoy. Si el producto ya existe en el sistema, su existencia NO se cambia.'], ['• Si un producto ya existe (mismo código o mismo nombre), se actualiza su precio, costo, categoría, mínimo y unidad.'], ['• "Tipo": escribe "servicio" para cosas sin inventario (recargas, reparaciones). Vacío = producto.'], ['• Puedes borrar las filas de ejemplo.']]);
     ins['A1'].s = { font: { bold: true, sz: 14 } }; ins['!cols'] = [{ wch: 100 }];
     const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Productos'); X.utils.book_append_sheet(wb, ins, 'Instrucciones');
     X.writeFile(wb, 'Plantilla productos Negocio360.xlsx');
@@ -62,7 +75,7 @@
     if (hi < 0) throw new Error('No encontré los títulos "Nombre" y "Precio" en el archivo. Usa la plantilla.');
     const cab = aoa[hi].map(c => norm(String(c).replace('*', '')));
     const pos = {};
-    COLS.forEach(c => { let i = cab.findIndex(h => c.alias.includes(h)); if (i < 0) i = cab.findIndex(h => c.alias.some(a => h.startsWith(a))); if (i >= 0 && !Object.values(pos).includes(i)) pos[c.k] = i; });
+    COLS.forEach(c => { let i = cab.findIndex(h => c.alias.includes(h)); if (i < 0 && !c.exacto) i = cab.findIndex(h => c.alias.some(a => h.startsWith(a))); if (i >= 0 && !Object.values(pos).includes(i)) pos[c.k] = i; });
     return aoa.slice(hi + 1).map((r, i) => ({ fila: hi + i + 2, r, pos })).filter(x => x.r.some(c => String(c).trim() !== ''));
   }
 
@@ -74,6 +87,10 @@
       const g = k => pos[k] != null ? r[pos[k]] : '';
       const o = { fila, nombre: texto(g('nombre'), 120), precio: numero(g('precio')), costo: numero(g('costo')), stock: numero(g('stock')), minimo: numero(g('minimo')),
         categoria: texto(g('categoria'), 60) || null, codigo: texto(g('codigo'), 60) || null, tipo: /servic/i.test(String(g('tipo'))) ? 'servicio' : 'producto', errores: [] };
+      o.unidad = o.tipo === 'servicio' ? '' : unidadDeTexto(g('unidad'));
+      if (o.unidad === null) { o.errores.push(`Unidad "${texto(g('unidad'), 20)}" no reconocida`); o.unidad = ''; }
+      const fr = o.unidad && o.unidad.codigo !== 'unidad';
+      ['stock', 'minimo'].forEach(k => { if (o[k] != null && isFinite(o[k])) o[k] = fr ? Math.round(o[k] * 1000) / 1000 : r2(o[k]); });
       if (typeof g('codigo') === 'number') o.codigo = String(Math.round(g('codigo')));   // códigos largos que Excel guarda como número
       if (!o.nombre) o.errores.push('Falta el nombre');
       if (o.precio == null) o.errores.push('Falta el precio');
@@ -99,7 +116,7 @@
       html: `<div class="imp-pasos"><div><i>1</i><span>Descarga la plantilla y llénala (o usa tu propio Excel).</span></div><div><i>2</i><span>Súbela aquí y revisa la vista previa.</span></div><div><i>3</i><span>Toca "Importar". ¡Listo!</span></div></div>
         <div class="grid g2" style="margin:12px 0"><button class="btn btn-sec" type="button" id="im-plant">⬇ Descargar plantilla</button>
           <label class="btn btn-pri">📂 Elegir archivo<input type="file" id="im-file" accept=".xlsx,.xls,.csv,.ods" hidden></label></div>
-        <label class="interruptor"><span>Actualizar los productos que ya existen<small>Cambia precio, costo, categoría y mínimo. La existencia no se toca.</small></span><span class="sw"><input type="checkbox" id="im-act" checked><i></i></span></label>
+        <label class="interruptor"><span>Actualizar los productos que ya existen<small>Cambia precio, costo, categoría, mínimo y unidad. La existencia no se toca.</small></span><span class="sw"><input type="checkbox" id="im-act" checked><i></i></span></label>
         <div id="im-prev"></div><div class="err" id="im-err"></div>`,
       pie: `<button class="btn btn-sec" type="button" data-cerrar>Cerrar</button><button class="btn btn-ok" type="button" id="im-ok" disabled>Importar</button>`,
     });
@@ -113,7 +130,7 @@
           <div class="kpi"><small>${actualizar ? 'Se actualizan' : 'Ya existen (se saltan)'}</small><b class="num">${n('actualizar') + n('saltar')}</b></div><div class="kpi"><small>Con error</small><b class="num" style="color:${n('error') ? 'var(--mal)' : 'inherit'}">${n('error')}</b></div></div>
         ${n('error') ? '<div class="b-banda av">Las filas con error no se importan. Corrígelas en tu Excel y vuelve a subirlo, o importa las demás.</div>' : ''}
         <div style="overflow:auto;max-height:340px;border:1px solid var(--borde);border-radius:12px"><table class="tabla"><thead><tr><th>Fila</th><th>Producto</th><th class="der">Precio</th><th class="der">Costo</th><th class="der">Existencia</th><th>Qué pasará</th></tr></thead><tbody>
-          ${res.slice(0, 300).map(x => `<tr><td>${x.fila}</td><td><b>${esc(x.nombre || '—')}</b>${x.codigo ? `<br><small style="color:var(--tx3)">${esc(x.codigo)}</small>` : ''}</td><td class="der num">${x.precio >= 0 ? dinero(x.precio) : '—'}</td><td class="der num">${x.costo >= 0 ? dinero(x.costo) : '—'}</td><td class="der num">${x.tipo === 'servicio' ? 'servicio' : x.stock >= 0 ? cant(x.stock) : '0'}</td>
+          ${res.slice(0, 300).map(x => `<tr><td>${x.fila}</td><td><b>${esc(x.nombre || '—')}</b>${x.codigo ? `<br><small style="color:var(--tx3)">${esc(x.codigo)}</small>` : ''}</td><td class="der num">${x.precio >= 0 ? dinero(x.precio) : '—'}</td><td class="der num">${x.costo >= 0 ? dinero(x.costo) : '—'}</td><td class="der num">${x.tipo === 'servicio' ? 'servicio' : x.stock >= 0 ? cant(x.stock) + (x.unidad && x.unidad.codigo !== 'unidad' ? ' ' + esc(x.unidad.abreviatura) : '') : '0'}</td>
             <td>${x.accion === 'nuevo' ? '<span class="pill ok">Nuevo</span>' : x.accion === 'actualizar' ? '<span class="pill">Actualizar</span>' : x.accion === 'saltar' ? '<span class="pill">Ya existe</span>' : `<span class="pill mal">${esc(x.errores.join(', '))}</span>`}</td></tr>`).join('')}
         </tbody></table></div>${res.length > 300 ? `<small style="color:var(--tx3)">Se muestran 300 de ${res.length} filas.</small>` : ''}`;
       const ok = m.q('#im-ok'), total = n('nuevo') + n('actualizar');
@@ -124,7 +141,7 @@
       const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
       m.q('#im-err').textContent = ''; m.q('#im-prev').innerHTML = '<div class="giro" style="margin:20px auto"></div>';
       try {
-        existentes = await leerTodo(() => sb.from('productos').select('id, nombre, codigo_barras, sku, tipo, activo').eq('auth_user_id', B.uid).eq('activo', true).order('id'));
+        existentes = await leerTodo(() => sb.from('productos').select('id, nombre, codigo_barras, sku, tipo, activo, unidad_codigo').eq('auth_user_id', B.uid).eq('activo', true).order('id'));
         filas = await leerArchivo(f);
         if (!filas.length) throw new Error('El archivo no tiene productos.');
         if (filas.length > MAX) throw new Error(`El archivo tiene ${filas.length} filas. Máximo ${MAX} por vez: divídelo en partes.`);
@@ -141,8 +158,10 @@
       avance();
       for (let i = 0; i < nuevos.length; i += 200) {
         const lote = nuevos.slice(i, i + 200);
-        const filasIns = lote.map(x => ({ id: x.id, auth_user_id: B.uid, nombre: x.nombre, precio: r2(x.precio), costo: r2(x.costo || 0), stock_actual: x.tipo === 'servicio' ? 0 : r2(x.stock || 0),
-          stock_minimo: r2(x.minimo || 0), categoria: x.categoria, codigo_barras: x.codigo, tipo: x.tipo, activo: true, tipo_precio: 'fijo' }));
+        const filasIns = lote.map(x => ({ id: x.id, auth_user_id: B.uid, nombre: x.nombre, precio: r2(x.precio), costo: r2(x.costo || 0), stock_actual: x.tipo === 'servicio' ? 0 : (x.stock || 0),
+          stock_minimo: x.minimo || 0, categoria: x.categoria, codigo_barras: x.codigo, tipo: x.tipo, activo: true, tipo_precio: 'fijo',
+          // misma forma que el sistema Clásico; "por unidad" deja las columnas como siempre (vacías)
+          ...(x.unidad && x.unidad.codigo !== 'unidad' ? { unidad_codigo: x.unidad.codigo, unidad_medida: x.unidad.nombre.toLowerCase(), permite_fraccion: !!x.unidad.fraccionable } : { unidad_codigo: null, unidad_medida: null, permite_fraccion: null }) }));
         let ok = false;
         for (let intento = 0; intento < 4 && !ok; intento++) {
           if (intento) await new Promise(r => setTimeout(r, 1200 * intento));
@@ -157,7 +176,9 @@
         await Promise.all(act.slice(i, i + 5).map(async x => {
           const cambios = { precio: r2(x.precio) };
           if (x.costo != null) cambios.costo = r2(x.costo);
-          if (x.minimo != null) cambios.stock_minimo = r2(x.minimo);
+          if (x.minimo != null) cambios.stock_minimo = x.minimo;
+          // Unidad: solo si la fila la trae y es distinta de la que ya tiene
+          if (x.unidad && x.existente.tipo === 'producto' && x.unidad.codigo !== (x.existente.unidad_codigo || 'unidad')) Object.assign(cambios, { unidad_codigo: x.unidad.codigo, unidad_medida: x.unidad.nombre.toLowerCase(), permite_fraccion: !!x.unidad.fraccionable });
           if (x.categoria) cambios.categoria = x.categoria;
           if (x.codigo && !x.existente.codigo_barras) cambios.codigo_barras = x.codigo;
           const { error } = await sb.from('productos').update(cambios).eq('id', x.existente.id).eq('auth_user_id', B.uid);

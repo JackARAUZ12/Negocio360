@@ -7,14 +7,17 @@
   'use strict';
   const N = window.BN, B = window.B;
   const puede = x => N.puede(x);
-  const { sb, esc, r2, dinero, cant, hoyISO, fechaCorta, horaCorta, iniciales, colorDe, fotoHtml, uuid, I, toast, msgError, modal, confirmar, conBoton, rpcSegura, leer, leerTodo, esDueno } = N;
+  const { sb, esc, r2, dinero, cant, cantU, porU, rq, nombreU, leerCant, unidadDe, esPorUnidad, seFracciona, hoyISO, fechaCorta, horaCorta, iniciales, colorDe, fotoHtml, uuid, I, toast, msgError, modal, confirmar, conBoton, rpcSegura, leer, leerTodo, esDueno } = N;
   const $ = N.$;
   const LS_PEND = () => 'n360b_venta_pendiente_' + B.uid;
+  // Abreviatura de la unidad de un producto para ventas y reportes ('' = se vende por unidad)
+  const abDe = id => { const p = (B.productos || []).find(x => x.id === id); return p && !esPorUnidad(p) ? unidadDe(p).abreviatura : ''; };
+  const conAb = (n, ab) => ab ? `${cant(n)} ${ab}` : cant(n);
 
   /* ---------- ayudas de cada pantalla ---------- */
   const AYUDA = {
     inicio: { ico: '🏠', t: 'Tu resumen del día', p: ['Aquí ves cuánto vendiste hoy y cuánto hay en Caja.', 'Abajo aparecen los productos que se están acabando.', 'Sigue la lista "Primeros pasos" si recién empiezas.'] },
-    vender: { ico: '🛒', t: 'Cómo vender', p: ['Toca un producto para agregarlo (o búscalo, o pásalo por el lector de códigos).', 'Cambia la cantidad con − y +.', 'Toca "Cobrar", elige cómo paga y escribe con cuánto paga: el sistema te dice el vuelto.', 'Al terminar puedes imprimir el ticket o enviarlo por WhatsApp.'] },
+    vender: { ico: '🛒', t: 'Cómo vender', p: ['Toca un producto para agregarlo (o búscalo, o pásalo por el lector de códigos).', 'Cambia la cantidad con − y +. Si es por libra, kilo o metro, escribe cuánto lleva o por cuánto dinero.', 'Toca "Cobrar", elige cómo paga y escribe con cuánto paga: el sistema te dice el vuelto.', 'Al terminar puedes imprimir el ticket o enviarlo por WhatsApp.'] },
     inventario: { ico: '📦', t: 'Tus productos', p: ['Toca "Nuevo producto" para agregar uno, con su foto.', 'Toca un producto para ver su existencia y registrar la mercadería que entró.', 'Los que están por acabarse se marcan en naranja; los agotados, en rojo.'] },
     caja: { ico: '💵', t: 'Tu caja del día', p: ['Al empezar el día, abre la caja con el efectivo que tienes para dar vuelto.', 'Si sacas o metes dinero que no es venta, regístralo como Salida o Entrada.', 'Al terminar, cierra la caja: cuenta el efectivo y el sistema te dice si cuadra.'] },
     fiado: { ico: '📒', t: 'Cómo funciona el fiado', p: ['Agrega a tu cliente con su teléfono y, si quieres, un límite de crédito.', 'Para fiar: en Vender, al cobrar, elige "Fiado" y el cliente. O toca "Fiar" dentro del cliente.', 'Cuando te pague, abre el cliente y toca "Recibir abono": el dinero entra a la caja y su deuda baja.', 'Con "Recordar por WhatsApp" le mandas su saldo con un toque.'] },
@@ -93,7 +96,7 @@
       // por acabarse
       const bajos = prods.filter(p => p.tipo === 'producto' && Number(p.stock_actual) <= Math.max(Number(p.stock_minimo) || 0, 0) + 0.0001 || (p.tipo === 'producto' && Number(p.stock_minimo) > 0 && Number(p.stock_actual) <= Number(p.stock_minimo)))
         .sort((a, b) => Number(a.stock_actual) - Number(b.stock_actual)).slice(0, 8);
-      $('i-bajo').innerHTML = bajos.map(p => `<div class="fila">${fotoHtml(p)}<div class="t"><b>${esc(p.nombre)}</b><small>Mínimo: ${cant(p.stock_minimo || 0)}</small></div><span class="pill ${Number(p.stock_actual) <= 0 ? 'mal' : 'av'}">${Number(p.stock_actual) <= 0 ? 'Agotado' : 'Quedan ' + cant(p.stock_actual)}</span></div>`).join('')
+      $('i-bajo').innerHTML = bajos.map(p => `<div class="fila">${fotoHtml(p)}<div class="t"><b>${esc(p.nombre)}</b><small>Mínimo: ${cantU(p.stock_minimo || 0, p)}</small></div><span class="pill ${Number(p.stock_actual) <= 0 ? 'mal' : 'av'}">${Number(p.stock_actual) <= 0 ? 'Agotado' : 'Quedan ' + cantU(p.stock_actual, p)}</span></div>`).join('')
         || '<div class="vacio"><b>✅</b>Todo tu inventario está bien.</div>';
       if (puede('fiado')) sb.rpc('basico_fiado_clientes').then(({ data }) => {
         const el = $('i-deben'); if (!el) return;
@@ -236,9 +239,9 @@
       const agot = esProd && stk <= 0;
       return `<button class="prod${agot ? ' agotado' : ''}" type="button" data-id="${esc(p.id)}" ${agot ? 'aria-disabled="true"' : ''}>
         ${fotoHtml(p, 'pf')}
-        ${esProd ? `<span class="stk pill ${agot ? 'mal' : (Number(p.stock_minimo) > 0 && stk <= Number(p.stock_minimo) ? 'av' : '')}">${agot ? 'Agotado' : cant(stk)}</span>` : ''}
+        ${esProd ? `<span class="stk pill ${agot ? 'mal' : (Number(p.stock_minimo) > 0 && stk <= Number(p.stock_minimo) ? 'av' : '')}">${agot ? 'Agotado' : cantU(stk, p)}</span>` : ''}
         ${enC ? `<span class="cnt">${cant(enC.cantidad)}</span>` : ''}
-        <div class="pi"><b>${esc(p.nombre)}</b><strong class="num">${dinero(p.precio)}</strong></div></button>`;
+        <div class="pi"><b>${esc(p.nombre)}</b><strong class="num">${dinero(p.precio)}${porU(p) ? `<small class="por-u">${esc(porU(p))}</small>` : ''}</strong></div></button>`;
     }).join('');
     el.onclick = e => { const b = e.target.closest('[data-id]'); if (b) agregar(b.dataset.id); };
   }
@@ -246,22 +249,89 @@
     if (pendiente()) { toast('Primero espera a que se confirme la venta pendiente.', 'av'); return; }
     const p = B.productos.find(x => x.id === id); if (!p) return;
     const it = V.carrito.find(x => x.id === id);
+    // Por libra, litro, metro…: se pregunta cuánto lleva (o por cuánto dinero)
+    if (seFracciona(p)) {
+      if (!it && p.tipo === 'producto' && !(Number(p.stock_actual) > 0)) { toast(`${p.nombre} está agotado`, 'av'); return; }
+      pedirCantidad(p); return;
+    }
     const actual = it ? it.cantidad : 0;
     if (p.tipo === 'producto' && actual + 1 > (Number(p.stock_actual) || 0)) { toast(Number(p.stock_actual) > 0 ? `Solo hay ${cant(p.stock_actual)} de ${p.nombre}` : `${p.nombre} está agotado`, 'av'); return; }
-    if (it) it.cantidad += 1; else V.carrito.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0, lista: Number(p.precio) || 0, costo: Number(p.costo) || 0, cantidad: 1, tipo: p.tipo, sku: p.sku || null });
+    if (it) it.cantidad += 1; else V.carrito.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0, lista: Number(p.precio) || 0, costo: Number(p.costo) || 0, cantidad: 1, tipo: p.tipo, sku: p.sku || null, ab: esPorUnidad(p) ? '' : unidadDe(p).abreviatura, fr: false });
     if (navigator.vibrate) navigator.vibrate(12);
     pintarProductos(); pintarCarrito();
+  }
+  // Teclado de cantidad para productos por peso / medida: "1.5 lb" o "C$ 50 de queso"
+  function pedirCantidad(p) {
+    const u = unidadDe(p), ab = u.abreviatura, pl = nombreU(p, true), precio = Number(p.precio) || 0;
+    const it = V.carrito.find(x => x.id === p.id);
+    const esProd = p.tipo === 'producto', hay = Number(p.stock_actual) || 0;
+    const prEf = it ? it.precio : precio;   // respeta un precio especial ya puesto
+    let modo = 'cant';
+    const rapCant = [['¼', 0.25], ['½', 0.5], ['¾', 0.75], ['1', 1], ['2', 2], ['5', 5]];
+    const rapMonto = [10, 20, 50, 100, 200, 500];
+    const m = modal({
+      titulo: p.nombre,
+      html: `<div class="kp-cab">${fotoHtml(p)}<div><b class="num">${dinero(prEf)} <small>por ${esc(nombreU(p))}</small></b>${esProd ? `<small>Hay ${esc(cantU(hay, p))}</small>` : ''}</div></div>
+        <div class="kp-modos" role="tablist"><button type="button" class="act" data-kmodo="cant" role="tab">⚖️ Cantidad (${esc(ab)})</button><button type="button" data-kmodo="monto" role="tab" ${prEf > 0 ? '' : 'disabled'}>💵 Por monto (${N.simbolo()})</button></div>
+        <label class="campo" style="margin-bottom:8px"><span id="kp-lbl">¿Cuántas ${esc(pl)} lleva?</span><div class="inp-pre"><i id="kp-pre">${esc(ab)}</i><input class="inp grande num" id="kp-v" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${it ? esc(String(it.cantidad)) : ''}" aria-label="Cantidad"></div></label>
+        <div class="kp-rap" id="kp-rap"></div>
+        <div class="kp-res" id="kp-res" aria-live="polite"></div><div class="err" id="kp-err"></div>`,
+      pie: `${it ? '<button class="btn btn-ghost" type="button" id="kp-quitar" style="color:var(--mal)">Quitar</button>' : ''}<button class="btn btn-sec" type="button" data-cerrar>Cancelar</button><button class="btn btn-pri" type="button" id="kp-ok">${it ? 'Actualizar' : 'Agregar'}</button>`,
+    });
+    const inp = m.q('#kp-v');
+    // Cantidad que corresponde a un monto: la de 3 decimales que más se acerca al dinero pedido
+    const deMonto = mon => { const base = Math.round(mon / prEf * 1000) / 1000; let mejor = base; [base - 0.001, base + 0.001].forEach(q => { if (q > 0 && Math.abs(r2(q * prEf) - mon) < Math.abs(r2(mejor * prEf) - mon)) mejor = Math.round(q * 1000) / 1000; }); return mejor; };
+    const calc = () => { const v = leerCant(inp.value); if (!(v > 0)) return null; return modo === 'monto' ? { q: deMonto(v), pedido: r2(v) } : { q: rq(v, p) }; };
+    const pintarRap = () => {
+      m.q('#kp-rap').innerHTML = (modo === 'cant' ? rapCant.map(([t, v]) => `<button type="button" data-rv="${v}">${t}<small>${esc(ab)}</small></button>`) : rapMonto.map(v => `<button type="button" data-rv="${v}"><small>${N.simbolo()}</small>${v}</button>`)).join('');
+    };
+    const pintar = () => {
+      const r = calc(), res = m.q('#kp-res'); m.q('#kp-err').textContent = '';
+      if (!r || !(r.q > 0)) { res.innerHTML = modo === 'monto' ? `Escribe cuánto dinero quiere el cliente y te digo cuánto darle.` : `Escribe la cantidad. Puedes usar decimales o fracciones: 1.5 · 1/2 · 1 1/4`; res.className = 'kp-res'; return; }
+      const sub = r2(r.q * prEf), falta = esProd && r.q > hay + 0.0005;
+      res.className = 'kp-res ' + (falta ? 'mal' : 'ok');
+      res.innerHTML = falta ? `⚠️ Solo hay <b>${esc(cantU(hay, p))}</b>.`
+        : `<span><b class="num">${esc(cant(r.q))} ${esc(ab)}</b> × ${dinero(prEf)}</span><b class="num kp-total">${dinero(sub)}</b>${r.pedido != null && Math.abs(sub - r.pedido) >= 0.005 ? `<small>Lo más cercano a ${dinero(r.pedido)} con la balanza (3 decimales).</small>` : ''}`;
+    };
+    const ponerModo = md => {
+      const r = calc(); modo = md;
+      m.qa('[data-kmodo]').forEach(b => b.classList.toggle('act', b.dataset.kmodo === md));
+      m.q('#kp-lbl').textContent = md === 'monto' ? '¿Cuánto dinero quiere?' : `¿Cuántas ${pl} lleva?`;
+      m.q('#kp-pre').textContent = md === 'monto' ? N.simbolo() : ab;
+      // conserva lo escrito convirtiéndolo: 1.5 lb ⇄ C$ 120
+      if (r && r.q > 0) inp.value = md === 'monto' ? String(r2(r.q * prEf)) : String(r.q); 
+      pintarRap(); pintar(); inp.focus();
+    };
+    m.qa('[data-kmodo]').forEach(b => b.onclick = () => { if (!b.disabled) ponerModo(b.dataset.kmodo); });
+    m.q('#kp-rap').onclick = e => { const b = e.target.closest('[data-rv]'); if (!b) return; inp.value = b.dataset.rv; pintar(); inp.focus(); };
+    inp.oninput = pintar;
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); m.q('#kp-ok').click(); } };
+    const qb = m.q('#kp-quitar'); if (qb) qb.onclick = () => { V.carrito = V.carrito.filter(x => x !== it); m.cerrar(); pintarCarrito(); pintarProductos(); if (!V.carrito.length) abrirCarritoMovil(false); };
+    m.q('#kp-ok').onclick = () => {
+      if (pendiente()) { m.q('#kp-err').textContent = 'Primero espera a que se confirme la venta pendiente.'; return; }
+      const r = calc();
+      if (!r || !(r.q > 0)) { m.q('#kp-err').textContent = modo === 'monto' ? 'Escribe el monto.' : 'Escribe una cantidad válida.'; inp.focus(); return; }
+      if (r.q > 100000) { m.q('#kp-err').textContent = 'La cantidad es demasiado grande.'; return; }
+      if (esProd && r.q > hay + 0.0005) { m.q('#kp-err').textContent = `Solo hay ${cantU(hay, p)} de ${p.nombre}.`; return; }
+      if (it) it.cantidad = r.q;
+      else V.carrito.push({ id: p.id, nombre: p.nombre, precio, lista: precio, costo: Number(p.costo) || 0, cantidad: r.q, tipo: p.tipo, sku: p.sku || null, ab, fr: true });
+      if (navigator.vibrate) navigator.vibrate(12);
+      m.cerrar(); pintarProductos(); pintarCarrito();
+    };
+    pintarRap(); pintar();
+    setTimeout(() => { try { inp.focus(); inp.select(); } catch (_) {} }, 60);
   }
   function totalCarrito() { return totales().total; }
   function pintarCarrito() {
     const el = $('v-carrito'); if (!el) return;
-    const n = V.carrito.reduce((a, it) => a + Number(it.cantidad), 0), T = totales(), tot = T.total;
+    const n = V.carrito.reduce((a, it) => a + (it.fr ? 1 : Number(it.cantidad)), 0), T = totales(), tot = T.total;
     const cajaCerrada = V.caja && !V.caja.abierta;
     el.innerHTML = `<div class="carrito-cab"><b>Venta actual</b>${V.carrito.length ? '<button class="btn btn-sm btn-ghost" type="button" id="v-vaciar">Vaciar</button>' : ''}<button class="b-icono solo-movil" type="button" id="v-cerrar-car" aria-label="Cerrar" style="${window.matchMedia('(min-width:1024px)').matches ? 'display:none' : ''}">${I.x}</button></div>
       <div class="carrito-items">${V.carrito.map(it => `
         <div class="ci" data-id="${esc(it.id)}"><div class="t"><b>${esc(it.nombre)}</b>${puede('vender.descuento')
-          ? `<button type="button" class="ci-precio num" data-precio title="Cambiar precio">${dinero(it.precio)} c/u ✎</button>` : `<small class="num">${dinero(it.precio)} c/u</small>`}${it.precio !== it.lista ? `<small class="ci-esp">Precio especial (antes ${dinero(it.lista)})</small>` : ''}</div>
-          <div class="cant"><button type="button" data-m="-1" aria-label="Quitar uno">−</button><input type="number" inputmode="decimal" min="0" step="any" value="${it.cantidad}" aria-label="Cantidad"><button type="button" data-m="1" aria-label="Agregar uno">+</button></div>
+          ? `<button type="button" class="ci-precio num" data-precio title="Cambiar precio">${dinero(it.precio)} ${it.ab ? '/' + esc(it.ab) : 'c/u'} ✎</button>` : `<small class="num">${dinero(it.precio)} ${it.ab ? '/' + esc(it.ab) : 'c/u'}</small>`}${it.precio !== it.lista ? `<small class="ci-esp">Precio especial (antes ${dinero(it.lista)})</small>` : ''}</div>
+          ${it.fr ? `<div class="cant cant-u"><button type="button" class="kp-abrir num" data-kp aria-label="Cambiar cantidad">${esc(cant(it.cantidad))} ${esc(it.ab)} ✎</button><button type="button" data-quitar aria-label="Quitar ${esc(it.nombre)}">✕</button></div>`
+            : `<div class="cant"><button type="button" data-m="-1" aria-label="Quitar uno">−</button><input type="number" inputmode="decimal" min="0" step="any" value="${it.cantidad}" aria-label="Cantidad"><button type="button" data-m="1" aria-label="Agregar uno">+</button></div>`}
           <span class="sub num">${dinero(r2(it.cantidad * it.precio))}</span></div>`).join('') || '<div class="vacio"><b>🛒</b>Toca un producto para agregarlo.</div>'}</div>
       <div class="carrito-pie">${V.carrito.length && (T.desc > 0 || puede('vender.descuento')) ? `<div class="sub-fila"><span>Subtotal</span><span class="num">${dinero(T.sub)}</span></div>` : ''}
         ${T.desc > 0 ? `<div class="sub-fila desc"><span>Descuento${V.desc.modo === 'porcentaje' ? ' ' + V.desc.valor + '%' : ''}${V.desc.motivo ? ' · ' + esc(V.desc.motivo) : ''} <button type="button" class="lnk" id="v-quitar-desc">Quitar</button></span><span class="num">− ${dinero(T.desc)}</span></div>` : ''}
@@ -280,7 +350,9 @@
       const id = row.dataset.id, it = V.carrito.find(x => x.id === id), p = B.productos.find(x => x.id === id);
       row.querySelectorAll('[data-m]').forEach(b => b.onclick = () => cambiarCant(it, p, r2(it.cantidad + Number(b.dataset.m))));
       const inp = row.querySelector('input');
-      inp.onchange = () => cambiarCant(it, p, Number(String(inp.value).replace(',', '.')));
+      if (inp) inp.onchange = () => cambiarCant(it, p, Number(String(inp.value).replace(',', '.')));
+      const kp = row.querySelector('[data-kp]'); if (kp) kp.onclick = () => { if (p) pedirCantidad(p); else toast('Este producto ya no está en el inventario. Quítalo de la venta.', 'av'); };
+      const qx = row.querySelector('[data-quitar]'); if (qx) qx.onclick = () => cambiarCant(it, p, 0);
       const bp = row.querySelector('[data-precio]'); if (bp) bp.onclick = () => precioEspecial(it);
     });
   }
@@ -491,7 +563,7 @@
   function ventaHecha(data, items, tot, metodo, recibido, vuelto, m, extra) {
     extra = extra || {};
     V.clave = null; V.carrito = []; V.desc = null; V.cliente = null;
-    items.forEach(it => { const p = B.productos.find(x => x.id === it.id); if (p && p.tipo === 'producto') p.stock_actual = Math.max(0, (Number(p.stock_actual) || 0) - it.cantidad); });
+    items.forEach(it => { const p = B.productos.find(x => x.id === it.id); if (p && p.tipo === 'producto') p.stock_actual = Math.max(0, Math.round(((Number(p.stock_actual) || 0) - it.cantidad) * 1000) / 1000); });
     if (m) m.cerrar();
     abrirCarritoMovil(false);
     pintarCarrito(); pintarProductos(); pintarAvisosVender();
@@ -531,7 +603,7 @@
 
   function textoTicket(v) {
     const l = [B.cfg.nombre_comercial || 'Mi negocio', `${v.numero} · ${v.fecha.toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' })}`, ''];
-    v.items.forEach(it => l.push(`${cant(it.cantidad)} x ${it.nombre} — ${dinero(r2(it.cantidad * it.precio))}`));
+    v.items.forEach(it => l.push(`${conAb(it.cantidad, it.ab)} x ${it.nombre} — ${dinero(r2(it.cantidad * it.precio))}`));
     if (v.descuento > 0) l.push('', `Subtotal: ${dinero(v.subtotal)}`, `Descuento: -${dinero(v.descuento)}`);
     l.push('', `TOTAL: ${dinero(v.total)}`, `Pago: ${v.metodo}`);
     if (v.cliente) l.push(`Cliente: ${v.cliente}`, `Saldo pendiente: ${dinero(v.deudaAhora)}`);
@@ -734,9 +806,9 @@
       const col = (k, t, der) => `<th data-o="${k}" class="${der ? 'der' : ''}">${t}${INV.orden === k ? (INV.asc ? ' ▲' : ' ▼') : ''}</th>`;
       $('n-tabla').innerHTML = lista.length ? `<table><thead><tr>${col('nombre', 'Producto')}${col('categoria', 'Categoría')}${col('precio', 'Precio', 1)}${verCostos ? col('costo', 'Costo', 1) + '<th class="der">Ganancia</th>' : ''}${col('stock', 'Existencia', 1)}${verCostos ? col('valor', 'Valor (costo)', 1) : ''}<th>Estado</th></tr></thead><tbody>
         ${lista.map(p => { const g = Number(p.precio) - Number(p.costo || 0); return `<tr data-id="${esc(p.id)}"><td><div class="pn">${fotoHtml(p)}<div style="min-width:0"><b>${esc(p.nombre)}</b><small>${esc(p.codigo_barras || p.sku || '')}</small></div></div></td>
-          <td>${esc(p.categoria || '—')}</td><td class="der num"><b>${dinero(p.precio)}</b></td>
+          <td>${esc(p.categoria || '—')}</td><td class="der num"><b>${dinero(p.precio)}</b>${porU(p) ? `<small class="por-u">${esc(porU(p))}</small>` : ''}</td>
           ${verCostos ? `<td class="der num">${dinero(p.costo || 0)}</td><td class="der num" style="color:${g < 0 ? 'var(--mal)' : 'var(--ok)'}">${dinero(g)}</td>` : ''}
-          <td class="der num"><b>${p.tipo === 'producto' ? cant(p.stock_actual) : '—'}</b></td>
+          <td class="der num"><b>${p.tipo === 'producto' ? cantU(p.stock_actual, p) : '—'}</b></td>
           ${verCostos ? `<td class="der num">${p.tipo === 'producto' ? dinero(Math.max(0, Number(p.stock_actual) || 0) * (Number(p.costo) || 0)) : '—'}</td>` : ''}
           <td>${p.tipo !== 'producto' ? '<span class="pill">Servicio</span>' : agot(p) ? '<span class="pill mal">Agotado</span>' : bajo(p) ? '<span class="pill av">Por acabarse</span>' : '<span class="pill ok">Bien</span>'}</td></tr>`; }).join('')}
         </tbody></table>` : `<div class="vacio"><b>📦</b>${ps.length ? 'No hay productos aquí.' : 'Aún no tienes productos.'}</div>`;
@@ -745,7 +817,7 @@
         const tr = e.target.closest('tr[data-id]'); if (tr) detalleProducto(tr.dataset.id, () => inventario(main));
       };
       $('n-lista').innerHTML = lista.map(p => `<button class="inv-fila" type="button" data-id="${esc(p.id)}">${fotoHtml(p)}<div class="t" style="flex:1;min-width:0"><b style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.nombre)}</b><small style="color:var(--tx3);font-size:12.5px">${dinero(p.precio)}${p.categoria ? ' · ' + esc(p.categoria) : ''}</small></div>
-        <div class="stk">${p.tipo === 'producto' ? `<b class="num" style="color:${agot(p) ? 'var(--mal)' : bajo(p) ? 'var(--av)' : 'inherit'}">${cant(p.stock_actual)}</b><small>${agot(p) ? 'agotado' : 'en existencia'}</small>` : '<small>servicio</small>'}</div></button>`).join('')
+        <div class="stk">${p.tipo === 'producto' ? `<b class="num" style="color:${agot(p) ? 'var(--mal)' : bajo(p) ? 'var(--av)' : 'inherit'}">${cantU(p.stock_actual, p)}</b><small>${agot(p) ? 'agotado' : 'en existencia'}</small>` : '<small>servicio</small>'}</div></button>`).join('')
         || `<div class="vacio"><b>📦</b>${ps.length ? 'No hay productos aquí.' : 'Aún no tienes productos.'}${!ps.length && dueno ? '<br><br><button class="btn btn-pri" type="button" id="n-nuevo2">Agregar mi primer producto</button>' : ''}</div>`;
       const n2 = $('n-nuevo2'); if (n2) n2.onclick = () => formProducto(null, () => inventario(main));
       $('n-lista').onclick = e => { const b = e.target.closest('[data-id]'); if (b) detalleProducto(b.dataset.id, () => inventario(main)); };
@@ -758,10 +830,10 @@
     const m = modal({
       titulo: p.nombre, ancho: false,
       html: `<div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">${fotoHtml(p, 'foto', 'width:92px;height:92px;border-radius:18px;font-size:30px')}<div>
-          <div style="font:800 26px var(--fh)" class="num">${dinero(p.precio)}</div>
-          ${verCostos ? `<div style="color:var(--tx2);font-size:13.5px">Costo ${dinero(p.costo)} · Ganas ${dinero(gan)} por unidad</div>` : ''}
+          <div style="font:800 26px var(--fh)" class="num">${dinero(p.precio)}${porU(p) ? `<small style="font-size:15px;color:var(--tx2)"> por ${esc(nombreU(p))}</small>` : ''}</div>
+          ${verCostos ? `<div style="color:var(--tx2);font-size:13.5px">Costo ${dinero(p.costo)} · Ganas ${dinero(gan)} por ${esc(nombreU(p))}</div>` : ''}
           ${p.codigo_barras ? `<div style="color:var(--tx3);font-size:12.5px">Código: ${esc(p.codigo_barras)}</div>` : ''}</div></div>
-        ${esProd ? `<div class="kpi" style="margin-bottom:12px"><small>Existencia actual</small><b class="num">${cant(p.stock_actual)}</b><em>${Number(p.stock_minimo) > 0 ? 'Te avisamos cuando queden ' + cant(p.stock_minimo) : 'Sin aviso de mínimo'}</em></div>` : '<p style="color:var(--tx2)">Es un servicio: no lleva existencia.</p>'}
+        ${esProd ? `<div class="kpi" style="margin-bottom:12px"><small>Existencia actual</small><b class="num">${cantU(p.stock_actual, p)}</b><em>${Number(p.stock_minimo) > 0 ? 'Te avisamos cuando queden ' + cantU(p.stock_minimo, p) : 'Sin aviso de mínimo'}</em></div>` : '<p style="color:var(--tx2)">Es un servicio: no lleva existencia.</p>'}
         ${ajusta && esProd ? `<div class="grid g2" style="margin-bottom:10px"><button class="btn btn-ok" type="button" data-aj="sumar">＋ Entró mercadería</button><button class="btn btn-sec" type="button" data-aj="restar">－ Se dañó / salió</button></div>
           <button class="btn btn-sec btn-blq" type="button" data-aj="fijar" style="margin-bottom:10px">Corregir: conté y hay…</button>` : ''}
         ${dueno ? `<div class="grid g2"><button class="btn btn-sec" type="button" id="d-editar">Editar</button><button class="btn btn-ghost" type="button" id="d-baja" style="color:var(--mal)">Quitar producto</button></div>` : ''}
@@ -777,30 +849,32 @@
     }
     m.qa('[data-aj]').forEach(b => b.onclick = () => { m.cerrar(); ajustarExistencia(p, b.dataset.aj, despues); });
     if (esProd) leer(sb.from('movimientos_inventario').select('tipo, razon, cantidad, stock_antes, stock_despues, nota, created_at').eq('auth_user_id', B.uid).eq('producto_id', p.id).order('created_at', { ascending: false }).limit(10))
-      .then(ms => { const el = m.q('#d-hist'); if (el) el.innerHTML = ms.map(x => `<div class="fila"><div class="t"><b>${x.tipo === 'entrada' ? 'Entró mercadería' : x.tipo === 'salida' ? 'Salida' : 'Corrección'}${x.nota ? '' : ''}</b><small>${fechaCorta(x.created_at)} ${horaCorta(x.created_at)} · de ${cant(x.stock_antes)} a ${cant(x.stock_despues)}</small></div></div>`).join('') || '<div style="font-size:13px;color:var(--tx3)">Sin ajustes. Las ventas descuentan la existencia solas.</div>'; })
+      .then(ms => { const el = m.q('#d-hist'); if (el) el.innerHTML = ms.map(x => `<div class="fila"><div class="t"><b>${x.tipo === 'entrada' ? 'Entró mercadería' : x.tipo === 'salida' ? 'Salida' : 'Corrección'}${x.nota ? '' : ''}</b><small>${fechaCorta(x.created_at)} ${horaCorta(x.created_at)} · de ${cantU(x.stock_antes, p)} a ${cantU(x.stock_despues, p)}</small></div></div>`).join('') || '<div style="font-size:13px;color:var(--tx3)">Sin ajustes. Las ventas descuentan la existencia solas.</div>'; })
       .catch(() => { const el = m.q('#d-hist-tj'); if (el) el.remove(); });
     else { const el = m.q('#d-hist-tj'); if (el) el.remove(); }
   }
   function ajustarExistencia(p, modo, despues) {
     const tit = { sumar: 'Entró mercadería', restar: 'Salida de producto', fijar: 'Corregir existencia' }[modo];
-    const txt = { sumar: '¿Cuántas unidades entraron?', restar: '¿Cuántas unidades salieron? (dañadas, vencidas, regaladas…)', fijar: 'Cuenta lo que hay en físico y escríbelo aquí.' }[modo];
+    const pu = esPorUnidad(p), pl = nombreU(p, true);
+    const txt = pu ? { sumar: '¿Cuántas unidades entraron?', restar: '¿Cuántas unidades salieron? (dañadas, vencidas, regaladas…)', fijar: 'Cuenta lo que hay en físico y escríbelo aquí.' }[modo]
+      : { sumar: `¿Cuánto entró? (en ${pl})`, restar: `¿Cuánto salió? (en ${pl}: dañado, vencido, regalado…)`, fijar: `Mide o pesa lo que hay y escríbelo aquí (en ${pl}).` }[modo];
     const m = modal({
       titulo: tit,
-      html: `<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">${fotoHtml(p)}<div><b>${esc(p.nombre)}</b><div style="color:var(--tx2);font-size:13.5px">Hay ahora: <b class="num">${cant(p.stock_actual)}</b></div></div></div>
-        <label class="campo"><span>${esc(txt)}</span><input class="inp grande num" id="j-cant" type="text" inputmode="decimal" placeholder="0" autofocus></label>
+      html: `<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">${fotoHtml(p)}<div><b>${esc(p.nombre)}</b><div style="color:var(--tx2);font-size:13.5px">Hay ahora: <b class="num">${cantU(p.stock_actual, p)}</b></div></div></div>
+        <label class="campo"><span>${esc(txt)}</span>${pu ? '' : '<div class="inp-pre">'}<input class="inp grande num" id="j-cant" type="text" inputmode="decimal" placeholder="0" autofocus>${pu ? '' : `<i style="left:auto;right:14px">${esc(unidadDe(p).abreviatura)}</i></div>`}</label>
         <label class="campo"><span>Nota (opcional)</span><input class="inp" id="j-nota" type="text" maxlength="150" placeholder="${modo === 'sumar' ? 'Ej.: pedido del proveedor' : 'Ej.: se venció'}"></label>
-        <div class="b-banda info" id="j-prev" style="margin:0">El nuevo total será: <b class="num" id="j-nuevo">${cant(p.stock_actual)}</b></div><div class="err" id="j-err" style="margin-top:8px"></div>`,
+        <div class="b-banda info" id="j-prev" style="margin:0">El nuevo total será: <b class="num" id="j-nuevo">${cantU(p.stock_actual, p)}</b></div><div class="err" id="j-err" style="margin-top:8px"></div>`,
       pie: `<button class="btn btn-sec" type="button" data-cerrar>Cancelar</button><button class="btn btn-pri" type="button" id="j-ok">Guardar</button>`,
     });
     const clave = uuid();
-    const val = () => Number(String(m.q('#j-cant').value).replace(',', '.'));
-    m.q('#j-cant').oninput = () => { const v = val() || 0, a = Number(p.stock_actual) || 0; m.q('#j-nuevo').textContent = cant(modo === 'sumar' ? a + v : modo === 'restar' ? a - v : v); };
+    const val = () => pu ? Number(String(m.q('#j-cant').value).replace(',', '.')) : rq(leerCant(m.q('#j-cant').value), p);
+    m.q('#j-cant').oninput = () => { const v = val() || 0, a = Number(p.stock_actual) || 0; m.q('#j-nuevo').textContent = cantU(Math.round((modo === 'sumar' ? a + v : modo === 'restar' ? a - v : v) * 1000) / 1000, p); };
     m.q('#j-ok').onclick = () => conBoton(m.q('#j-ok'), async () => {
       const v = val(), raw = String(m.q('#j-cant').value).trim();
       if (raw === '' || !(v >= 0) || (modo !== 'fijar' && v === 0)) { m.q('#j-err').textContent = 'Escribe una cantidad válida.'; return; }
       try {
         const r = await rpcSegura('basico_ajustar_existencia', { p_clave: clave, p_producto_id: p.id, p_modo: modo, p_cantidad: v, p_motivo: m.q('#j-nota').value.trim() || null });
-        p.stock_actual = r.despues; m.cerrar(); toast(`Listo: ahora hay ${cant(r.despues)}`, 'ok'); despues && despues();
+        p.stock_actual = r.despues; m.cerrar(); toast(`Listo: ahora hay ${cantU(r.despues, p)}`, 'ok'); despues && despues();
       } catch (e) { m.q('#j-err').textContent = msgError(e); }
     }, 'Guardando…');
   }
@@ -832,18 +906,31 @@
     const nuevo = !p, esServ = p && p.tipo === 'servicio', verCostos = puede('ver.costos');
     const cats = [...new Set(B.productos.map(x => x.categoria).filter(Boolean))].sort();
     let fotoBlob = null, fotoUrl = p ? p.imagen_url || '' : '', quitarFoto = false;
+    // Unidad de medida: mismo catálogo y mismas columnas que el sistema Clásico
+    const CAT = window.N360Unidades ? window.N360Unidades.sistema() : [];
+    const uIni = unidadDe(p);
+    let uSel = uIni.codigo;
+    const RAPIDAS = [['unidad', 'Por unidad', '🔢'], ['libra', 'Por libra', '⚖️'], ['kilogramo', 'Por kilo', '⚖️'], ['litro', 'Por litro', '🧴'], ['metro', 'Por metro', '📏']].filter(r => r[0] === 'unidad' || CAT.some(u => u.codigo === r[0]));
+    const TIPOS = (window.N360Unidades && window.N360Unidades.TIPOS) || {};
+    const optsOtra = Object.keys(TIPOS).map(t => `<optgroup label="${esc(TIPOS[t])}">${CAT.filter(u => u.tipo === t).map(u => `<option value="${esc(u.codigo)}">${esc(u.nombre)} (${esc(u.abreviatura)})</option>`).join('')}</optgroup>`).join('');
+    const htmlUnidad = CAT.length ? `<div class="campo" id="f-uni-campo"><span>¿Cómo lo vendes?</span>
+          <div class="uni-chips" id="f-uni" role="radiogroup" aria-label="Unidad de venta">${RAPIDAS.map(([c, t, ico]) => `<button type="button" class="uni-chip" data-u="${c}" role="radio">${ico} ${t}</button>`).join('')}<button type="button" class="uni-chip" data-u="__otra" role="radio" id="f-uni-otra-b">➕ Otra</button></div>
+          <select class="inp" id="f-uni-otra" aria-label="Otra unidad" hidden><option value="">Elige la unidad…</option>${optsOtra}</select>
+          <small id="f-uni-ayuda" style="color:var(--tx3)"></small></div>
+        <div class="b-banda av" id="f-uni-av" hidden></div>` : '';
     const m = modal({
       titulo: nuevo ? 'Nuevo producto' : 'Editar producto', ancho: true,
       html: `<div class="foto-sel" style="margin-bottom:16px"><div id="f-prev">${fotoHtml(p || { nombre: '?' }, 'foto')}</div><div class="acc">
           <label class="btn btn-sec btn-sm">${I.camara}Tomar o elegir foto<input type="file" accept="image/*,.heic,.heif" id="f-foto" hidden></label>
           <button class="btn btn-ghost btn-sm" type="button" id="f-quitar" ${fotoUrl ? '' : 'hidden'}>Quitar foto</button><small style="color:var(--tx3)">Opcional. Ayuda a encontrarlo rápido al vender.</small></div></div>
         <label class="campo"><span>Nombre del producto *</span><input class="inp" id="f-nombre" maxlength="120" value="${esc(p ? p.nombre : '')}" placeholder="Ej.: Arroz 1 lb" autofocus></label>
-        <div class="dos"><label class="campo"><span>Precio de venta *</span><div class="inp-pre"><i>${N.simbolo()}</i><input class="inp num" id="f-precio" inputmode="decimal" value="${p ? esc(p.precio) : ''}" placeholder="0.00"></div></label>
-          <label class="campo" ${verCostos ? '' : 'hidden'}><span>Lo compro a (costo)</span><div class="inp-pre"><i>${N.simbolo()}</i><input class="inp num" id="f-costo" inputmode="decimal" value="${p ? esc(p.costo || '') : ''}" placeholder="0.00"></div></label></div>
+        ${htmlUnidad}
+        <div class="dos"><label class="campo"><span id="f-precio-lbl">Precio de venta *</span><div class="inp-pre"><i>${N.simbolo()}</i><input class="inp num" id="f-precio" inputmode="decimal" value="${p ? esc(p.precio) : ''}" placeholder="0.00"></div></label>
+          <label class="campo" ${verCostos ? '' : 'hidden'}><span id="f-costo-lbl">Lo compro a (costo)</span><div class="inp-pre"><i>${N.simbolo()}</i><input class="inp num" id="f-costo" inputmode="decimal" value="${p ? esc(p.costo || '') : ''}" placeholder="0.00"></div></label></div>
         <div class="b-banda info" id="f-gan" style="margin-top:-4px;${verCostos ? '' : 'display:none!important'}">Escribe el precio y el costo para ver cuánto ganas.</div>
         <label class="campo" style="grid-template-columns:auto 1fr;align-items:center;gap:10px;display:${nuevo ? 'grid' : 'none'}"><input type="checkbox" id="f-serv" ${esServ ? 'checked' : ''} style="width:20px;height:20px"><span style="font-weight:500">Es un servicio (no lleva existencia, ej.: recarga, reparación)</span></label>
-        <div class="dos" id="f-stock-campos">${nuevo ? `<label class="campo"><span>¿Cuántos tienes ahora?</span><input class="inp num" id="f-stock" inputmode="decimal" placeholder="0"></label>` : ''}
-          <label class="campo"><span>Avisarme cuando queden</span><input class="inp num" id="f-min" inputmode="decimal" value="${p ? esc(p.stock_minimo || '') : ''}" placeholder="Ej.: 5"></label></div>
+        <div class="dos" id="f-stock-campos">${nuevo ? `<label class="campo"><span id="f-stock-lbl">¿Cuántos tienes ahora?</span><input class="inp num" id="f-stock" inputmode="decimal" placeholder="0"></label>` : ''}
+          <label class="campo"><span id="f-min-lbl">Avisarme cuando queden</span><input class="inp num" id="f-min" inputmode="decimal" value="${p ? esc(p.stock_minimo || '') : ''}" placeholder="Ej.: 5"></label></div>
         <div class="dos"><label class="campo"><span>Categoría</span><input class="inp" id="f-cat" list="f-cats" maxlength="60" value="${esc(p ? p.categoria || '' : '')}" placeholder="Ej.: Bebidas"><datalist id="f-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
           <label class="campo"><span>Código de barras</span><div class="inp-btn"><input class="inp" id="f-cod" maxlength="60" value="${esc(p ? p.codigo_barras || '' : (codigoInicial || ''))}" placeholder="Escanéalo o escríbelo">${window.BEscaner && BEscaner.disponible() ? `<button class="btn btn-sec" type="button" id="f-esc" aria-label="Escanear código">${I.escaner}</button>` : ''}</div></label></div>
         ${!nuevo && p.tipo === 'producto' ? '<small style="color:var(--tx3)">Para cambiar la existencia usa "Entró mercadería" o "Corregir" en el producto.</small>' : ''}
@@ -851,16 +938,43 @@
       pie: `<button class="btn btn-sec" type="button" data-cerrar>Cancelar</button><button class="btn btn-pri" type="button" id="f-ok">${nuevo ? 'Guardar producto' : 'Guardar cambios'}</button>`,
     });
     const num = s => { const v = String(s || '').trim().replace(/[^\d.,-]/g, '').replace(',', '.'); return v === '' ? null : Number(v); };
+    const uObj = () => (window.N360Unidades && window.N360Unidades.porCodigo(uSel)) || unidadDe(null);
+    const pintarUnidad = () => {
+      if (!m.q('#f-uni')) return;
+      const u = uObj(), esRap = RAPIDAS.some(r => r[0] === uSel), pu = u.codigo === 'unidad';
+      m.qa('[data-u]').forEach(b => { const on = b.dataset.u === uSel || (b.dataset.u === '__otra' && !esRap); b.classList.toggle('act', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+      m.q('#f-uni-otra-b').textContent = esRap ? '➕ Otra' : `📐 ${u.nombre} ▾`;
+      const sel = m.q('#f-uni-otra'); if (!esRap) { sel.hidden = false; sel.value = uSel; }
+      const nom = u.nombre.toLowerCase(), pl = u.plural.toLowerCase();
+      m.q('#f-uni-ayuda').textContent = pu ? 'Se vende por pieza: al tocarlo en Vender se suma 1.'
+        : u.fraccionable ? `Al vender escribes cuánto lleva (ej.: 1.5 ${u.abreviatura}) o por cuánto dinero (ej.: ${N.simbolo()} 50).`
+        : `Se vende por ${nom} completa(o): al tocarlo en Vender se suma 1 ${u.abreviatura}.`;
+      m.q('#f-precio-lbl').textContent = pu ? 'Precio de venta *' : `Precio por ${nom} *`;
+      m.q('#f-costo-lbl').textContent = pu ? 'Lo compro a (costo)' : `Costo por ${nom}`;
+      const sl = m.q('#f-stock-lbl'); if (sl) sl.textContent = pu ? '¿Cuántos tienes ahora?' : `¿Cuánto tienes ahora? (en ${pl})`;
+      m.q('#f-min-lbl').textContent = pu ? 'Avisarme cuando queden' : `Avisarme cuando queden (${u.abreviatura})`;
+      const av = m.q('#f-uni-av'), stk = p ? Number(p.stock_actual) || 0 : 0;
+      av.hidden = !(p && p.tipo === 'producto' && uSel !== uIni.codigo && stk !== 0);
+      if (!av.hidden) av.innerHTML = `Tu existencia actual es <b>${esc(cant(stk))}</b>: pasará a leerse como <b>${esc(pu ? cant(stk) : cant(stk) + ' ' + u.abreviatura)}</b>. Si no es correcto, después usa “Corregir: conté y hay…”.`;
+      pintarGan();
+    };
+    if (m.q('#f-uni')) {
+      m.q('#f-uni').onclick = e => { const b = e.target.closest('[data-u]'); if (!b) return; if (b.dataset.u === '__otra') { const sel = m.q('#f-uni-otra'); sel.hidden = false; try { sel.focus(); if (sel.showPicker) sel.showPicker(); } catch (_) {} if (!RAPIDAS.some(r => r[0] === uSel)) return; return; } uSel = b.dataset.u; m.q('#f-uni-otra').hidden = true; pintarUnidad(); };
+      m.q('#f-uni-otra').onchange = e => { if (e.target.value) { uSel = e.target.value; pintarUnidad(); } };
+    }
     const pintarGan = () => {
       const pr = num(m.q('#f-precio').value), co = num(m.q('#f-costo').value), el = m.q('#f-gan');
       if (pr == null) { el.className = 'b-banda info'; el.textContent = 'Escribe el precio y el costo para ver cuánto ganas.'; return; }
       if (co == null) { el.className = 'b-banda info'; el.textContent = 'Si pones el costo, te decimos cuánto ganas por cada venta.'; return; }
       const g = r2(pr - co);
       el.className = 'b-banda ' + (g < 0 ? 'mal' : 'ok');
-      el.innerHTML = g < 0 ? `⚠️ Estás vendiendo <b>por debajo del costo</b>: pierdes ${dinero(-g)} en cada uno.` : `Ganas <b>${dinero(g)}</b> por cada uno${pr > 0 ? ` (${Math.round(g / pr * 100)}%)` : ''}.`;
+            const cada = (() => { const u = uObj(); return u.codigo === 'unidad' || (m.q('#f-serv') && m.q('#f-serv').checked) ? 'cada uno' : `cada ${u.nombre.toLowerCase()}`; })();
+      el.innerHTML = g < 0 ? `⚠️ Estás vendiendo <b>por debajo del costo</b>: pierdes ${dinero(-g)} en ${cada}.` : `Ganas <b>${dinero(g)}</b> por ${cada}${pr > 0 ? ` (${Math.round(g / pr * 100)}%)` : ''}.`;
     };
-    m.q('#f-precio').oninput = pintarGan; m.q('#f-costo').oninput = pintarGan; pintarGan();
-    const serv = m.q('#f-serv'); const ponerServ = () => { m.q('#f-stock-campos').style.display = serv.checked ? 'none' : ''; }; serv.onchange = ponerServ; ponerServ();
+    m.q('#f-precio').oninput = pintarGan; m.q('#f-costo').oninput = pintarGan;
+    const serv = m.q('#f-serv'); const ponerServ = () => { m.q('#f-stock-campos').style.display = serv.checked ? 'none' : ''; const uc = m.q('#f-uni-campo'); if (uc) uc.style.display = serv.checked ? 'none' : ''; if (serv.checked) { const av = m.q('#f-uni-av'); if (av) av.hidden = true; } else pintarUnidad(); pintarGan(); }; serv.onchange = ponerServ;
+    if (esServ) { const uc = m.q('#f-uni-campo'); if (uc) uc.remove(); const av = m.q('#f-uni-av'); if (av) av.remove(); }
+    ponerServ();
     m.q('#f-foto').onchange = async e => {
       const f = e.target.files && e.target.files[0]; if (!f) return;
       m.q('#f-prev').innerHTML = '<div class="foto" style="width:86px;height:86px;border-radius:18px"><div class="giro"></div></div>';
@@ -873,7 +987,11 @@
     m.q('#f-ok').onclick = () => conBoton(m.q('#f-ok'), async () => {
       const err = m.q('#f-err'); err.textContent = '';
       const nombre = m.q('#f-nombre').value.trim(), precio = num(m.q('#f-precio').value), costo = num(m.q('#f-costo').value);
-      const stock = nuevo && !serv.checked ? (num(m.q('#f-stock').value) || 0) : null, minimo = num(m.q('#f-min').value);
+      const uG = uObj(), conUni = !serv.checked && !esServ && !!m.q('#f-uni');
+      const redU = v => v == null ? v : (conUni && uG.codigo !== 'unidad' ? Math.round(v * 1000) / 1000 : v);
+      const stockTxt = nuevo && !serv.checked ? m.q('#f-stock').value : '';
+      const stock = nuevo && !serv.checked ? (redU(conUni && uG.codigo !== 'unidad' && String(stockTxt).trim() ? leerCant(stockTxt) : num(stockTxt)) || 0) : null, minimo = redU(num(m.q('#f-min').value));
+      if (stock != null && !isFinite(stock)) { err.textContent = 'Escribe una existencia válida (ej.: 12 o 12.5).'; return; }
       if (!nombre) { err.textContent = 'Escribe el nombre del producto.'; return; }
       if (precio == null || precio < 0) { err.textContent = 'Escribe el precio de venta.'; return; }
       if ((costo != null && costo < 0) || (stock != null && stock < 0) || (minimo != null && minimo < 0)) { err.textContent = 'Los números no pueden ser negativos.'; return; }
@@ -884,8 +1002,10 @@
       try {
         if (fotoBlob) fotoUrl = await subirFoto(fotoBlob, 'productos');
         const fila = { nombre, precio: r2(precio), costo: verCostos ? r2(costo || 0) : r2(p ? Number(p.costo) || 0 : 0), stock_minimo: minimo || 0, categoria: m.q('#f-cat').value.trim() || null, codigo_barras: cod || null, imagen_url: quitarFoto ? null : (fotoUrl || null) };
+        // Unidad: solo se escribe si es nueva o si cambió (un producto que sigue "por unidad" no se toca)
+        if (conUni && (nuevo ? uG.codigo !== 'unidad' : uG.codigo !== uIni.codigo)) Object.assign(fila, { unidad_codigo: uG.codigo, unidad_medida: uG.nombre.toLowerCase(), permite_fraccion: !!uG.fraccionable });
         if (nuevo) {
-          const ins = { id: idNuevo, auth_user_id: B.uid, tipo: serv.checked ? 'servicio' : 'producto', activo: true, stock_actual: serv.checked ? 0 : r2(stock || 0), tipo_precio: 'fijo', ...fila };
+          const ins = { id: idNuevo, auth_user_id: B.uid, tipo: serv.checked ? 'servicio' : 'producto', activo: true, stock_actual: serv.checked ? 0 : (conUni && uG.codigo !== 'unidad' ? stock || 0 : r2(stock || 0)), tipo_precio: 'fijo', ...fila };
           const { error } = await sb.from('productos').insert(ins);
           if (error && !(error.code === '23505' && /productos_pkey/.test(error.message || ''))) throw error;
           toast('Producto guardado ✅', 'ok');
@@ -972,7 +1092,7 @@
           <div class="kpi"><span class="ki">↩️</span><small>Anuladas</small><b class="num">${anul}</b><em>no cuentan en los totales</em></div></div>
         <div class="grid rep-grid">
           <div class="grid" style="align-content:start">${dias.length > 1 ? `<div class="tj"><h2>Ventas por día</h2>${barras(dias.map(dd => ({ et: dd.et, v: dd.v, hoy: dd.iso === hoyISO() })))}</div>` : ''}
-            <div class="tj"><h2>Lo que más se vende</h2><div class="rank">${top.map(t => `<div><div class="lin"><span><b>${esc(t.n)}</b> · ${cant(t.c)} und.</span><b class="num">${dinero(t.t)}</b></div><div class="bar"><i style="width:${Math.round(t.t / maxT * 100)}%"></i></div></div>`).join('') || '<div class="vacio">Sin ventas en este período.</div>'}</div></div>
+            <div class="tj"><h2>Lo que más se vende</h2><div class="rank">${top.map(t => `<div><div class="lin"><span><b>${esc(t.n)}</b> · ${t.ab ? esc(conAb(t.c, t.ab)) : cant(t.c) + ' und.'}</span><b class="num">${dinero(t.t)}</b></div><div class="bar"><i style="width:${Math.round(t.t / maxT * 100)}%"></i></div></div>`).join('') || '<div class="vacio">Sin ventas en este período.</div>'}</div></div>
             <div class="tj"><h2>Cómo te pagaron</h2><div class="lista">${mets.map(m => `<div class="fila"><div class="t"><b>${esc(m.k)}</b><small>${m.n} venta${m.n === 1 ? '' : 's'}</small></div><span class="m num">${dinero(m.t)}</span></div>`).join('') || '<div class="vacio">—</div>'}</div></div></div>
           <div class="tj" style="align-self:start"><h2>Ventas (${x.ventas.length})</h2><div style="overflow-x:auto"><table class="tabla"><thead><tr><th>Venta</th><th>Fecha</th><th class="solo-pc">Pago</th><th class="solo-pc">Atendió</th>${verCostos ? '<th class="der solo-pc">Ganancia</th>' : ''}<th class="der">Total</th></tr></thead><tbody id="r-filas">
             ${filas() || `<tr><td colspan="6"><div class="vacio">Sin ventas en este período.</div></td></tr>`}
@@ -982,7 +1102,7 @@
     }
   }
   function resumenProductos(det) {
-    const m = {}; det.forEach(l => { const k = l.producto_nombre || 'Producto'; m[k] = m[k] || { n: k, c: 0, t: 0, g: 0 }; m[k].c += Number(l.cantidad || 0); m[k].t += Number(l.subtotal || 0); m[k].g += Number(l.ganancia || 0); });
+    const m = {}; det.forEach(l => { const k = l.producto_nombre || 'Producto'; m[k] = m[k] || { n: k, c: 0, t: 0, g: 0, ab: abDe(l.producto_id) }; m[k].c += Number(l.cantidad || 0); m[k].t += Number(l.subtotal || 0); m[k].g += Number(l.ganancia || 0); });
     return Object.values(m).sort((a, b) => b.t - a.t);
   }
   function resumenMetodos(vig) {
@@ -992,14 +1112,14 @@
   async function detalleVenta(v, despues) {
     const m = modal({ titulo: v.numero_venta, html: '<div class="giro" style="margin:20px auto"></div>' });
     try {
-      const det = await leer(sb.from('venta_detalles').select('producto_nombre, cantidad, precio, subtotal').eq('venta_id', v.id));
+      const det = await leer(sb.from('venta_detalles').select('producto_id, producto_nombre, cantidad, precio, subtotal').eq('venta_id', v.id));
       const anulada = v.estado === 'anulada';
       m.q('.modal-cuerpo').innerHTML = `${anulada ? '<div class="b-banda mal">Esta venta está anulada.</div>' : ''}
         <div style="color:var(--tx2);font-size:13.5px;margin-bottom:8px">${new Date(v.created_at).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' })} · ${esc(v.metodo_pago_nombre || '')}${v.creado_por_nombre ? ' · ' + esc(v.creado_por_nombre) : ''}</div>
-        <div class="lista">${det.map(l => `<div class="fila"><div class="t"><b>${esc(l.producto_nombre)}</b><small>${cant(l.cantidad)} × ${dinero(l.precio)}</small></div><span class="m num">${dinero(l.subtotal)}</span></div>`).join('')}
+        <div class="lista">${det.map(l => `<div class="fila"><div class="t"><b>${esc(l.producto_nombre)}</b><small>${esc(conAb(l.cantidad, abDe(l.producto_id)))} × ${dinero(l.precio)}</small></div><span class="m num">${dinero(l.subtotal)}</span></div>`).join('')}
         <div class="fila"><div class="t"><b>Total</b></div><span class="m num" style="font-size:18px">${dinero(v.total)}</span></div></div>
         <div class="grid g2" style="margin-top:14px"><button class="btn btn-sec" type="button" id="dv-imp">${I.impr}Ticket</button>${anulada || !puede('rep.anular') ? '' : '<button class="btn btn-ghost" type="button" id="dv-anular" style="color:var(--mal)">Anular venta</button>'}</div>`;
-      m.q('#dv-imp').onclick = () => imprimirTicket({ vendedor: v.creado_por_nombre || '', numero: v.numero_venta, total: Number(v.total), metodo: v.metodo_pago_nombre || '', recibido: null, vuelto: null, items: det.map(l => ({ nombre: l.producto_nombre, cantidad: Number(l.cantidad), precio: Number(l.precio) })), fecha: new Date(v.created_at) });
+      m.q('#dv-imp').onclick = () => imprimirTicket({ vendedor: v.creado_por_nombre || '', numero: v.numero_venta, total: Number(v.total), metodo: v.metodo_pago_nombre || '', recibido: null, vuelto: null, items: det.map(l => ({ nombre: l.producto_nombre, cantidad: Number(l.cantidad), precio: Number(l.precio), ab: abDe(l.producto_id) })), fecha: new Date(v.created_at) });
       const an = m.q('#dv-anular');
       if (an) an.onclick = async () => {
         if (!(await confirmar('Anular venta', `¿Anular <b>${esc(v.numero_venta)}</b> de ${dinero(v.total)}? Los productos vuelven al inventario y el dinero sale de Caja. No se puede deshacer.`, 'Sí, anular', true))) return;
@@ -1017,9 +1137,9 @@
     const X = window.XLSX; if (!X || !X.utils) throw new Error('No se pudo preparar el Excel. Intenta de nuevo.');
     // inventario actual (completo)
     let inv = [];
-    try { inv = await leerTodo(() => sb.from('productos').select('nombre, categoria, codigo_barras, sku, tipo, precio, costo, stock_actual, stock_minimo').eq('auth_user_id', B.uid).eq('activo', true).order('nombre').order('id')); } catch (_) { inv = B.productos || []; }
+    try { inv = await leerTodo(() => sb.from('productos').select('nombre, categoria, codigo_barras, sku, tipo, precio, costo, stock_actual, stock_minimo, unidad_codigo, unidad_medida, permite_fraccion').eq('auth_user_id', B.uid).eq('activo', true).order('nombre').order('id')); } catch (_) { inv = B.productos || []; }
     const neg = B.cfg.nombre_comercial || 'Mi negocio', sim = N.simbolo();
-    const FMT = `"${sim}" #,##0.00;[Red]-"${sim}" #,##0.00`, FCANT = '#,##0.##', FPCT = '0.0%';
+    const FMT = `"${sim}" #,##0.00;[Red]-"${sim}" #,##0.00`, FCANT = '#,##0.###', FPCT = '0.0%';
     const AZUL = '1E40AF', BORDE = { style: 'thin', color: { rgb: 'D5DCE8' } };
     const bordes = { top: BORDE, bottom: BORDE, left: BORDE, right: BORDE };
     const st = {
@@ -1046,7 +1166,7 @@
         const base = f._anulada ? st.anul : (i % 2 ? st.zeb : st.txt);
         columnas.forEach((col, c) => {
           let v = typeof col.v === 'function' ? col.v(f) : f[col.v];
-          if (col.tipo === 'n' || col.tipo === 'm' || col.tipo === 'c' || col.tipo === 'p') { v = v == null || v === '' ? null : Number(v); if (v == null || !isFinite(v)) { put(R0 + 1 + i, c, '', 's', base); return; } put(R0 + 1 + i, c, Math.round(v * 100) / 100, 'n', Object.assign({}, base, { alignment: { horizontal: 'right' } }), col.tipo === 'm' ? FMT : col.tipo === 'p' ? FPCT : FCANT); }
+          if (col.tipo === 'n' || col.tipo === 'm' || col.tipo === 'c' || col.tipo === 'p') { v = v == null || v === '' ? null : Number(v); if (v == null || !isFinite(v)) { put(R0 + 1 + i, c, '', 's', base); return; } put(R0 + 1 + i, c, col.tipo === 'c' ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100, 'n', Object.assign({}, base, { alignment: { horizontal: 'right' } }), col.tipo === 'm' ? FMT : col.tipo === 'p' ? FPCT : FCANT); }
           else if (col.tipo === 'd') put(R0 + 1 + i, c, v ? new Date(v + (String(v).length === 10 ? 'T12:00:00' : '')) : '', v ? 'd' : 's', Object.assign({}, base, { alignment: { horizontal: 'center' } }), 'dd/mm/yyyy');
           else put(R0 + 1 + i, c, texto(v), 's', base);
         });
@@ -1099,14 +1219,15 @@
 
     // 3) Detalle de productos vendidos
     const numDe = {}; x.ventas.forEach(v => { numDe[v.id] = v; });
-    const colD = [{ t: 'Nº de venta', v: f => (numDe[f.venta_id] || {}).numero_venta, w: 14 }, { t: 'Fecha', v: f => String((numDe[f.venta_id] || {}).fecha || '').slice(0, 10), tipo: 'd', w: 12 }, { t: 'Producto', v: 'producto_nombre', w: 34 }, { t: 'Cantidad', v: 'cantidad', tipo: 'c', suma: true, w: 11 }, { t: 'Precio', v: 'precio', tipo: 'm', w: 14 }, { t: 'Importe', v: 'subtotal', tipo: 'm', suma: true, w: 15 }];
+    const hayU = x.detVig.some(l => abDe(l.producto_id));   // con libras y unidades mezcladas, no se suma la columna Cantidad
+    const colD = [{ t: 'Nº de venta', v: f => (numDe[f.venta_id] || {}).numero_venta, w: 14 }, { t: 'Fecha', v: f => String((numDe[f.venta_id] || {}).fecha || '').slice(0, 10), tipo: 'd', w: 12 }, { t: 'Producto', v: 'producto_nombre', w: 34 }, { t: 'Cantidad', v: 'cantidad', tipo: 'c', suma: !hayU, w: 11 }, { t: 'Unidad', v: f => abDe(f.producto_id) || 'u', w: 8 }, { t: 'Precio', v: 'precio', tipo: 'm', w: 14 }, { t: 'Importe', v: 'subtotal', tipo: 'm', suma: true, w: 15 }];
     if (verCostos) colD.push({ t: 'Costo unit.', v: 'costo', tipo: 'm', w: 14 }, { t: 'Ganancia', v: 'ganancia', tipo: 'm', suma: true, w: 14 });
     const detOrd = x.detVig.slice().sort((a, b) => String((numDe[a.venta_id] || {}).numero_venta).localeCompare(String((numDe[b.venta_id] || {}).numero_venta)));
     X.utils.book_append_sheet(wb, hoja('Detalle de productos vendidos', colD, detOrd, { totales: true }), 'Detalle');
 
     // 4) Productos más vendidos
     const prods = resumenProductos(x.detVig);
-    const colP = [{ t: 'Producto', v: 'n', w: 34 }, { t: 'Unidades', v: 'c', tipo: 'c', suma: true, w: 12 }, { t: 'Vendido', v: 't', tipo: 'm', suma: true, w: 15 }, { t: '% de las ventas', v: f => tot ? f.t / tot : 0, tipo: 'p', w: 14 }];
+    const colP = [{ t: 'Producto', v: 'n', w: 34 }, { t: hayU ? 'Cantidad' : 'Unidades', v: 'c', tipo: 'c', suma: !hayU, w: 12 }, ...(hayU ? [{ t: 'Unidad', v: f => f.ab || 'u', w: 8 }] : []), { t: 'Vendido', v: 't', tipo: 'm', suma: true, w: 15 }, { t: '% de las ventas', v: f => tot ? f.t / tot : 0, tipo: 'p', w: 14 }];
     if (verCostos) colP.push({ t: 'Ganancia', v: 'g', tipo: 'm', suma: true, w: 15 });
     X.utils.book_append_sheet(wb, hoja('Productos más vendidos', colP, prods, { totales: true }), 'Más vendidos');
 
@@ -1117,7 +1238,7 @@
     X.utils.book_append_sheet(wb, hoja('Ventas por día', colDia, Object.values(porDia).sort((a, b) => a.f.localeCompare(b.f)), { totales: true }), 'Por día');
 
     // 6) Inventario actual
-    const colI = [{ t: 'Producto', v: 'nombre', w: 34 }, { t: 'Categoría', v: 'categoria', w: 16 }, { t: 'Código', v: f => f.codigo_barras || f.sku || '', w: 16 }, { t: 'Tipo', v: f => f.tipo === 'servicio' ? 'Servicio' : 'Producto', w: 10 }, { t: 'Existencia', v: f => f.tipo === 'servicio' ? null : f.stock_actual, tipo: 'c', w: 11 }, { t: 'Mínimo', v: f => f.tipo === 'servicio' ? null : f.stock_minimo, tipo: 'c', w: 9 }, { t: 'Precio', v: 'precio', tipo: 'm', w: 14 }];
+    const colI = [{ t: 'Producto', v: 'nombre', w: 34 }, { t: 'Categoría', v: 'categoria', w: 16 }, { t: 'Código', v: f => f.codigo_barras || f.sku || '', w: 16 }, { t: 'Tipo', v: f => f.tipo === 'servicio' ? 'Servicio' : 'Producto', w: 10 }, { t: 'Existencia', v: f => f.tipo === 'servicio' ? null : f.stock_actual, tipo: 'c', w: 11 }, { t: 'Unidad', v: f => f.tipo === 'servicio' ? '' : unidadDe(f).abreviatura, w: 8 }, { t: 'Mínimo', v: f => f.tipo === 'servicio' ? null : f.stock_minimo, tipo: 'c', w: 9 }, { t: 'Precio', v: 'precio', tipo: 'm', w: 14 }];
     if (verCostos) colI.push({ t: 'Costo', v: 'costo', tipo: 'm', w: 14 }, { t: 'Valor del inventario (costo)', v: f => f.tipo === 'servicio' ? null : Math.max(0, Number(f.stock_actual) || 0) * (Number(f.costo) || 0), tipo: 'm', suma: true, w: 18 });
     colI.push({ t: 'Estado', v: f => f.tipo === 'servicio' ? '' : Number(f.stock_actual) <= 0 ? 'Agotado' : (Number(f.stock_minimo) > 0 && Number(f.stock_actual) <= Number(f.stock_minimo) ? 'Por acabarse' : 'Bien'), w: 13 });
     const wsI = hoja('Inventario actual', colI, inv, { totales: verCostos });
