@@ -1531,6 +1531,16 @@ async function finalizarOnboarding() {
 
     if (upsertErr) throw upsertErr;
 
+    // 11c-ter. Plan Negocio / Empresa: los rubros nuevos (Barbería…) entran por el motor de rubros,
+    // que respeta el plan y deja todo registrado. Si falla, la cuenta queda creada igual (sin el rubro).
+    if (moduloEspecialActivo && tipoNegocioSeleccionado === 'belleza' && window.__planN360 && ['negocio', 'empresa'].includes(window.__planN360.plan)) {
+      try {
+        const { error: eR } = await db.rpc('rubro_aplicar', { p_uid: currentUser.id, p_rubros: ['barberia'], p_principal: 'barberia' });
+        if (eR) console.warn('No se pudo aplicar el rubro Barbería:', eR.message);
+        try { Object.keys(sessionStorage).filter(k => k.startsWith('n360_rubro_')).forEach(k => sessionStorage.removeItem(k)); } catch (_) {}
+      } catch (eR) { console.warn('Rubro Barbería:', eR); }
+    }
+
      // 11c-bis. Marcar onboarding como completado en tabla usuarios
     // Esto es lo que login.html consulta para redirigir correctamente
     const { error: usuarioErr } = await db
@@ -1902,6 +1912,7 @@ function renderModuloEspecial() {
   else if (tipoNegocioSeleccionado === 'heladeria') especial = { icono:'🍦', nombre:'Módulo de Heladería', desc:'Mesas, comandas y barra (donde se preparan los pedidos), cobro por mesa y pantalla para que los clientes pidan solos desde una tablet del local.' };
   else if (tipoNegocioSeleccionado === 'financiera') especial = { icono:'💼', nombre:'Panel Microfinanciera', desc:'Préstamos y ventas al crédito, cobro en ruta, mora, cobradores con su cartera, cierre del día, documentos (pagaré, contrato, plan de pagos) y reportes de cartera.' };
   else if (tipoNegocioSeleccionado === 'agua_potable') especial = { icono:'💧', nombre:'Panel Agua', desc:'Abonados por código, cobro del mes, recibo con cada mes pagado, atrasados, arreglos de pago, cortes y reconexión. Con Caja, Gastos y Reportes de siempre.' };
+  else if (tipoNegocioSeleccionado === 'belleza' && window.__planN360 && ['negocio', 'empresa'].includes(window.__planN360.plan)) especial = { icono:'💈', nombre:'Barbería / Salón / Spa', desc:'Agenda de citas por barbero o estilista, comisión por servicio, propinas y recordatorios por WhatsApp. Tu sistema se acomoda a tu barbería.' };
   else if (tipoNegocioSeleccionado === 'clinica') especial = { icono:'🏥', nombre:'Módulo de Clínica', desc:'Pacientes y expediente clínico (médicos con su código de usuario), consultas firmadas, sala de espera sobre la Agenda y cobro por Ventas.' };
 
   if (!especial) { wrap.style.display = 'none'; moduloEspecialActivo = false; return; }

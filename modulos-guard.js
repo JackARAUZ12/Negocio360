@@ -848,6 +848,14 @@
     try { asegurarCentroEmpresa(session.user.id); } catch (e) { console.warn('modulos-guard centro empresa:', e); }
     try { asegurarTutorialesEnSidebar(); } catch (e) { console.warn("modulos-guard tutoriales:", e); }
     try { if (cfg._aguaMenuExclusivo) menuSoloAgua(); } catch (e) { console.warn('modulos-guard menu agua:', e); }
+    // Perfil de rubro (solo Negocio y Empresa): acomoda menú, inicio y funciones del rubro. Clásico y Base no lo cargan.
+    try {
+      if (PLAN && (PLAN.plan === 'negocio' || PLAN.plan === 'empresa') && !window.N360Rubro) {
+        window.N360RubroCliente = client;
+        const sc = document.createElement('script'); sc.src = 'rubro-perfil.js?v=20261230a'; sc.async = true;
+        document.head.appendChild(sc);
+      }
+    } catch (e) { console.warn('modulos-guard rubro:', e); }
     if (cfg._aguaMenuExclusivo && /(^|\/)dashboard\.html$/i.test(location.pathname)) {
       try { inicioAgua(); setTimeout(() => { try { inicioAgua(); } catch (_) {} }, 3000); } catch (e) { console.warn('modulos-guard inicio agua:', e); }
     }

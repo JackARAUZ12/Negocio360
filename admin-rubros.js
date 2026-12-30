@@ -44,6 +44,11 @@
       <div id="ar-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px"></div>
       <div id="ar-editor" style="display:none;${caja};padding:16px;margin-bottom:18px"></div>
       <div id="ar-lista" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:12px"></div>
+      <h3 style="font-size:16px;margin:24px 0 8px">Rubros de cada cuenta (Negocio y Empresa)</h3>
+      <div style="overflow-x:auto;${caja}"><table class="data-table" style="width:100%;min-width:680px"><thead><tr>
+        <th>Cuenta</th><th>Plan</th><th>Rubros</th><th></th></tr></thead><tbody id="ar-cuentas"></tbody></table></div>
+      <div id="ar-cuenta-editor" style="display:none;${caja};padding:16px;margin-top:12px"></div>
+      <p style="font-size:12.5px;${gris};margin:8px 0 0">Las cuentas Clásico, Catálogo360 y Base no usan rubros y no aparecen aquí.</p>
       <h3 style="font-size:16px;margin:24px 0 8px">Cambios de rubros en cuentas</h3>
       <div style="overflow-x:auto;${caja}"><table class="data-table" style="width:100%;min-width:760px"><thead><tr>
         <th>Fecha</th><th>Cuenta</th><th>Rubros</th><th>Interruptores que cambiaron</th><th>Por</th><th></th></tr></thead>
@@ -51,6 +56,7 @@
       <p style="font-size:12.5px;${gris};margin:8px 0 0">Deshacer devuelve la cuenta a como estaba antes de ese cambio. Solo se puede deshacer el más reciente de cada cuenta.</p>`;
     el.querySelector('#ar-nuevo').onclick = () => editor(null);
     el.querySelector('#ar-lista').onclick = e => { const b = e.target.closest('[data-editar]'); if (b) editor(datos.rubros.find(r => r.clave === b.dataset.editar)); };
+    el.querySelector('#ar-cuentas').onclick = e => { const b = e.target.closest('[data-cuenta]'); if (b) editorCuenta(datos.cuentas.find(c => c.auth_user_id === b.dataset.cuenta)); };
     el.querySelector('#ar-bitacora').onclick = e => { const b = e.target.closest('[data-deshacer]'); if (b) deshacer(Number(b.dataset.deshacer), b); };
     return el;
   }
@@ -76,7 +82,10 @@
       kpi('Cuentas en el motor', R.reduce((a, r) => a + Number(r.cuentas || 0), 0), 'Negocio y Empresa') +
       kpi('Cambios registrados', B.length, 'últimos 50');
     document.getElementById('ar-lista').innerHTML = R.map(r => {
-      const chips = (r.flags || []).map(f => `<span style="display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;background:${f === r.flag_principal ? '#dbeafe' : 'var(--bg-secondary,#f1f5f9)'};${f === r.flag_principal ? 'color:#1d4ed8;font-weight:700' : ''}">${esc(nombreFlag(f))}</span>`).join('');
+      const FUN = { comision_servicio: 'Comisión por servicio', propina: 'Propinas', recordatorio_whatsapp: 'Recordatorio por WhatsApp' };
+      const extra = (r.modulos || []).map(m => `<span style="display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;background:#dcfce7;color:#166534;font-weight:600">📅 ${esc(m === 'agenda' ? 'Agenda' : m)}</span>`).join('')
+        + (r.funciones || []).map(f => `<span style="display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;background:#fef3c7;color:#92400e">✨ ${esc(FUN[f] || f)}</span>`).join('');
+      const chips = extra + (r.flags || []).map(f => `<span style="display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;background:${f === r.flag_principal ? '#dbeafe' : 'var(--bg-secondary,#f1f5f9)'};${f === r.flag_principal ? 'color:#1d4ed8;font-weight:700' : ''}">${esc(nombreFlag(f))}</span>`).join('');
       const planes = (r.planes || []).map(p => `<span style="font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:${p === 'empresa' ? '#0f172a' : '#e2e8f0'};color:${p === 'empresa' ? '#fff' : '#0f172a'};margin-right:4px">${p === 'empresa' ? 'Empresa' : 'Negocio'}</span>`).join('') || `<span style="font-size:12px;color:#b91c1c">Ningún plan</span>`;
       return `<div style="${caja};padding:14px;display:grid;gap:8px;${r.activo ? '' : 'opacity:.55'}">
         <div style="display:flex;gap:10px;align-items:center"><div style="font-size:28px;line-height:1">${esc(r.icono)}</div>
@@ -87,6 +96,13 @@
         <div style="font-size:12px;${gris};display:flex;gap:12px;flex-wrap:wrap"><span>🌐 ${esc(WEB[r.web_modo || ''] || r.web_modo)}</span><span>Con el módulo hoy: <b>${Number(r.cuentas_hoy || 0)}</b></span><span>En el motor: <b>${Number(r.cuentas || 0)}</b></span></div>
       </div>`;
     }).join('') || `<div style="${caja};padding:16px">No hay rubros.</div>`;
+    const nombreR = k => { const r = (datos.rubros || []).find(x => x.clave === k); return r ? r.icono + ' ' + r.nombre : k; };
+    document.getElementById('ar-cuentas').innerHTML = (datos.cuentas || []).map(c => {
+      const rs = (c.rubros || []).length ? c.rubros.map(x => esc(nombreR(x.rubro)) + (x.principal && c.rubros.length > 1 ? ' ★' : '')).join(', ')
+        : (c.deducidos || []).length ? `<span style="${gris}">Sin inscribir · hoy tiene: ${esc(c.deducidos.map(nombreR).join(', '))}</span>` : `<span style="${gris}">General</span>`;
+      return `<tr><td><b>${esc(c.nombre)}</b></td><td>${c.plan === 'empresa' ? 'Empresa' : 'Negocio'}</td><td style="font-size:13.5px">${rs}</td>
+        <td><button class="btn btn-secondary" type="button" data-cuenta="${esc(c.auth_user_id)}" style="padding:5px 10px">Cambiar</button></td></tr>`;
+    }).join('') || `<tr><td colspan="4" style="padding:18px;text-align:center;${gris}">No hay cuentas Negocio ni Empresa.</td></tr>`;
     const ultimoDe = {}; B.forEach(b => { if (!b.deshecho_en && !(b.auth_user_id in ultimoDe)) ultimoDe[b.auth_user_id] = b.id; });
     const lista = j => (j || []).map(x => x.rubro + (x.principal ? ' ★' : '')).join(', ') || 'General';
     document.getElementById('ar-bitacora').innerHTML = B.map(b => {
@@ -164,6 +180,43 @@
       } catch (e) { err.textContent = e.message || String(e); b.disabled = false; b.textContent = 'Guardar ficha'; }
     };
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function editorCuenta(c) {
+    if (!c) return;
+    const box = document.getElementById('ar-cuenta-editor'); box.style.display = '';
+    const lim = c.plan === 'empresa' ? 2 : 1;
+    const actuales = (c.rubros || []).map(x => x.rubro).concat((c.rubros || []).length ? [] : (c.deducidos || []));
+    const disp = (datos.rubros || []).filter(r => r.clave !== 'general' && r.activo && (r.planes || []).includes(c.plan));
+    box.innerHTML = `<h3 style="margin:0 0 6px;font-size:16px">Rubros de ${esc(c.nombre)}</h3>
+      <p style="font-size:13px;${gris};margin:0 0 10px">Plan ${c.plan === 'empresa' ? 'Empresa' : 'Negocio'}: incluye ${lim} rubro${lim === 1 ? '' : 's'} (más los adicionales que tenga). Sin marcar ninguno = General. Quitar un rubro solo oculta su módulo: no borra datos.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:6px">${disp.map(r => `<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;padding:6px 8px;border:1px solid var(--border,#e2e8f0);border-radius:10px">
+        <input type="checkbox" data-r="${esc(r.clave)}" ${actuales.includes(r.clave) ? 'checked' : ''}> ${esc(r.icono)} ${esc(r.nombre)}</label>`).join('')}</div>
+      <label style="display:grid;gap:4px;font-size:13px;font-weight:600;margin-top:10px;max-width:360px">Rubro principal (decide palabras, menú e inicio)<select class="form-control" id="ar-c-principal"></select></label>
+      <div id="ar-c-err" style="color:#b91c1c;font-size:13.5px;margin-top:8px"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-primary" type="button" id="ar-c-ok">Aplicar</button><button class="btn btn-secondary" type="button" id="ar-c-can">Cancelar</button></div>`;
+    const pp = (c.rubros || []).find(x => x.principal);
+    const pintarP = () => {
+      const m = [...box.querySelectorAll('[data-r]:checked')].map(x => x.dataset.r), sel = box.querySelector('#ar-c-principal'), act = sel.value || (pp && pp.rubro) || '';
+      sel.innerHTML = m.length ? m.map(k => `<option value="${esc(k)}">${esc((disp.find(r => r.clave === k) || {}).nombre || k)}</option>`).join('') : '<option value="">General</option>';
+      sel.value = m.includes(act) ? act : (m[0] || '');
+    };
+    box.querySelectorAll('[data-r]').forEach(x => x.onchange = pintarP); pintarP();
+    box.querySelector('#ar-c-can').onclick = () => { box.style.display = 'none'; box.innerHTML = ''; };
+    box.querySelector('#ar-c-ok').onclick = async ev => {
+      const b = ev.currentTarget; if (b.disabled) return;
+      const m = [...box.querySelectorAll('[data-r]:checked')].map(x => x.dataset.r), err = box.querySelector('#ar-c-err'); err.textContent = '';
+      if (!confirm(`¿Aplicar a ${c.nombre}: ${m.length ? m.join(', ') : 'General'}?\n\nSe encienden los módulos del rubro; lo que se quite solo se oculta (sus datos no se borran). Se puede deshacer desde la bitácora.`)) return;
+      b.disabled = true; b.textContent = 'Aplicando…';
+      try {
+        const { data, error } = await sb.rpc('rubro_aplicar', { p_uid: c.auth_user_id, p_rubros: m, p_principal: box.querySelector('#ar-c-principal').value || null });
+        if (error) throw error;
+        aviso('Rubros aplicados', `${(data.encendidos || []).length} encendido(s), ${(data.apagados || []).length} ocultado(s)`);
+        box.style.display = 'none'; box.innerHTML = '';
+        await cargar();
+      } catch (e) { err.textContent = e.message || String(e); b.disabled = false; b.textContent = 'Aplicar'; }
+    };
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   async function deshacer(id, b) {
