@@ -205,6 +205,7 @@ function navigate(section) {
   if (section === 'plan-basico') window.AdminBasico?.cargar();
   if (section === 'plan-negocio') window.AdminPlanes?.cargar();
   if (section === 'plan-empresa') window.AdminPlanesEmpresa?.cargar();
+  if (section === 'rubros') window.AdminRubros?.cargar();
 }
 
 // ── AUTENTICACIÓN & VERIFICACIÓN ADMIN ────────────────────
