@@ -5,6 +5,8 @@
      * expone window.N360Rubro { listo, tiene(f), principal, palabra(k) }
      * Barbería: pone "Agenda" de primero en el menú y, en el
        Dashboard, la tarjeta "Hoy en tu barbería" con las citas del día.
+     * Plan Empresa: "🌐 Mi página web" (Web360) en el menú en lugar de
+       Catálogo360, y aviso de reservas de la página por confirmar.
    Solo cambia lo que se ve: nunca escribe datos ni toca dinero.
    ============================================================ */
 (function () {
@@ -45,6 +47,7 @@
     resolver(R);
     try { document.dispatchEvent(new CustomEvent('n360-rubro', { detail: R })); } catch (_) {}
     try { acomodar(); } catch (e) { console.warn('rubro-perfil acomodar:', e); }
+    try { web360(); } catch (e) { console.warn('rubro-perfil web360:', e); }
   }
 
   // ---------- Barbería ----------
@@ -116,6 +119,45 @@
     } catch (e) {
       caja.innerHTML = '<div style="font-size:13px;color:var(--text-muted,#64748b)">No se pudieron cargar las citas de hoy. <a href="agenda.html">Abrir agenda</a></div>';
     }
+  }
+
+  // ---------- Web360 (solo plan Empresa) ----------
+  function planActual() {
+    try { const c = JSON.parse(sessionStorage.getItem('n360_plan_' + R.uid) || 'null'); return c && c.v ? c.v.plan : null; } catch (_) { return null; }
+  }
+  const ICONO_WEB = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
+  async function web360() {
+    if (!R.uid || planActual() !== 'empresa') return;
+    const nav = document.querySelector('.sidebar-nav');
+    if (nav) {
+      const items = [...nav.querySelectorAll('.nav-item')];
+      const ruta = el => el.getAttribute('onclick') || el.getAttribute('href') || '';
+      // en Empresa la página web reemplaza a Catálogo360 en el menú
+      items.filter(el => /catalogo360\.html/.test(ruta(el))).forEach(el => { el.style.display = 'none'; el.classList.add('mg-oculto-modulo'); });
+      if (!items.some(el => /web360\.html/.test(ruta(el)))) {
+        const ref = items.find(el => /agenda\.html/.test(ruta(el)) && R.es('barberia')) || items.find(el => /dashboard\.html/.test(ruta(el)));
+        const it = document.createElement('div');
+        it.className = 'nav-item'; it.dataset.tooltip = 'Mi página web';
+        it.setAttribute('onclick', "navigate('web360.html')");
+        it.innerHTML = ICONO_WEB + '<span class="nav-label">Mi página web</span>';
+        if (ref) ref.insertAdjacentElement('afterend', it); else nav.prepend(it);
+      }
+    }
+    const archivo = (location.pathname.split('/').pop() || 'dashboard.html');
+    if (!/^(dashboard\.html|agenda\.html)?$/.test(archivo)) return;
+    try {
+      const { data } = await client.rpc('web360_mi_sitio');
+      const n = data && data.reservas_por_confirmar;
+      if (!n || document.getElementById('rb-web-res')) return;
+      const cont = document.getElementById('content'); if (!cont) return;
+      const a = document.createElement('div');
+      a.id = 'rb-web-res'; a.setAttribute('role', 'status');
+      a.style.cssText = 'margin:0 0 14px;padding:12px 14px;border-radius:12px;background:rgba(234,179,8,.14);border:1px solid rgba(234,179,8,.45);font-size:14px;line-height:1.45';
+      a.innerHTML = `🌐 Tienes <b>${n}</b> reserva${n === 1 ? '' : 's'} desde tu página web por confirmar. `
+        + (/agenda\.html$/.test(archivo) ? 'Búscalas en la agenda (dicen <b>🌐 Reservada desde tu página web</b>), ábrelas y cambia el estado a <b>Confirmada</b>.' : '<a href="agenda.html" style="font-weight:700">Ir a la agenda</a>');
+      const ref = cont.querySelector('#rb-hoy') || cont.querySelector('.greeting-row');
+      if (ref) ref.insertAdjacentElement('afterend', a); else cont.prepend(a);
+    } catch (_) {}
   }
 
   cargar();

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Negocio360</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="/web360-publico.css?v=20261230a">
+<style>
+  .p404{min-height:100vh;display:grid;place-items:center;padding:24px;font:16px/1.5 system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;text-align:center}
+  .p404 div{max-width:420px;display:grid;gap:12px;justify-items:center}
+  .p404 a{display:inline-block;padding:12px 20px;border-radius:12px;background:#4f46e5;color:#fff;font-weight:700;text-decoration:none}
+</style>
+</head>
+<body>
+<div id="w-app"></div>
+<script>
+  /* GitHub Pages muestra este archivo para cualquier dirección que no existe.
+     Si es la página web de un negocio (/web/<nombre>), se dibuja aquí mismo
+     sin cambiar la dirección. Si no, mostramos un aviso amable. */
+  (function () {
+    if (/^\/web\/[a-z0-9-]{3,50}\/?$/i.test(location.pathname)) {
+      ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', '/web360-plantillas.js?v=20261230a', '/web360-publico.js?v=20261230a'].reduce(function (p, src) {
+        return p.then(function () { return new Promise(function (ok, mal) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = mal; document.body.appendChild(s); }); });
+      }, Promise.resolve()).catch(function () { document.getElementById('w-app').innerHTML = '<div class="p404"><div><h1>Sin conexión</h1><p>No pudimos cargar la página. Revisa tu internet e intenta de nuevo.</p></div></div>'; });
+    } else {
+      document.getElementById('w-app').innerHTML = '<div class="p404"><div><div style="font-size:48px">🧭</div><h1 style="margin:0">Esta página no existe</h1><p style="margin:0;color:#64748b">Revisa la dirección o vuelve al inicio.</p><a href="/">Ir a Negocio360</a></div></div>';
+    }
+  })();
+</script>
+</body>
+</html>
