@@ -3449,7 +3449,7 @@ async function aplicarCobroAgenda() {
 
   await abrirNuevaVenta();                              // reinicia el estado: lo demás se arma DESPUÉS
   if (d.clienteId && (S.clientesCache || []).some(c => c.id === d.clienteId)) { selectClienteOpcion('existente'); seleccionarCliente(d.clienteId); }
-  else if (d.cliente) showToast(`Cliente de la cita: ${d.cliente}. Elígelo o créalo si hace falta.`, 'warning');
+  else if (d.cliente) showToast(`${d.origen === 'web360' ? 'Cliente del pedido' : 'Cliente de la cita'}: ${d.cliente}. Elígelo o créalo si hace falta.`, 'warning');
 
   let noAgregados = 0;
   for (const it of (d.items || [])) {
@@ -3468,7 +3468,7 @@ async function aplicarCobroAgenda() {
   }
   renderCarrito('servicio'); renderCarrito('producto'); calcularResumen();
   S._agendaCitaId = d.citaId || null;
-  showToast(`Cita de ${d.cliente || 'el cliente'} cargada en la venta.`);
+  showToast(d.origen === 'web360' ? `Pedido web #${Number(d.numero) || ''} de ${d.cliente || 'el cliente'} cargado en la venta.` : `Cita de ${d.cliente || 'el cliente'} cargada en la venta.`);
   if (noAgregados) showToast(`${noAgregados} servicio(s) no se pudieron agregar (ya no existen o están inactivos). Revísalos.`, 'warning');
   if ((d.sinCatalogo || []).length) showToast(`Agrega a mano: ${d.sinCatalogo.join(', ')} (no están en tu catálogo).`, 'warning');
 }

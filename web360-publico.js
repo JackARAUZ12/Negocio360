@@ -2,9 +2,11 @@
    WEB360-PUBLICO.JS — la página web de cada negocio (Negocio360)
    Dirección: negocio360oficial.com/web/<negocio>   (o /web/?n=<negocio>)
    Ver/cancelar una cita: .../web/<negocio>?cita=<token>
+   Ver un pedido:          .../web/<negocio>?pedido=<token>
    Vista previa del editor: /web/?preview=1 (recibe los datos por postMessage)
    Solo usa funciones públicas del servidor (web360_publico, web360_disponibilidad,
-   web360_reservar, web360_mi_cita, web360_cancelar). Nada de datos internos.
+   web360_reservar, web360_mi_cita, web360_cancelar, web360_pedir, web360_mi_pedido,
+   web360_cancelar_pedido). Nada de datos internos.
    ============================================================ */
 (function () {
   'use strict';
@@ -80,11 +82,12 @@
     let md = document.querySelector('meta[name=description]'); if (!md) { md = document.createElement('meta'); md.name = 'description'; document.head.appendChild(md); }
     md.content = (c.eslogan || c.sobre || titulo).slice(0, 160);
     // si la página también reserva citas y no hay productos visibles, no se muestra la sección de catálogo vacía
-    const cita = datos.cita, cat = datos.catalogo && (datos.catalogo.length || !cita) ? datos.catalogo : null;
+    const cita = datos.cita, ped = datos.pedido, cat = datos.catalogo && (datos.catalogo.length || !cita || ped) ? datos.catalogo : null;
+    const cerradoHoy = ped && (ped.dias_cerrados || []).map(Number).includes(new Date((ped.hoy || isoDe(new Date())) + 'T12:00:00').getDay());
     const logo = urlOk(n.logo) ? n.logo : '';
     const portada = urlOk(c.portada) ? c.portada : '';
     const heroClase = portada ? 'h-foto' : 'h-' + (t.hero || 'degradado');
-    const links = [cita && ['#reservar', 'Reservar'], cat && ['#catalogo', cita ? 'Productos' : 'Catálogo'], (c.sobre || c.horario) && ['#nosotros', 'Nosotros'], (n.direccion || c.mapa) && ['#ubicacion', 'Ubicación']].filter(Boolean);
+    const links = [cita && ['#reservar', 'Reservar'], cat && ['#catalogo', ped ? 'Menú' : cita ? 'Productos' : 'Catálogo'], (c.sobre || c.horario) && ['#nosotros', 'Nosotros'], (n.direccion || c.mapa) && ['#ubicacion', 'Ubicación']].filter(Boolean);
     app.innerHTML = `
       ${t.cinta ? `<div class="w-cinta">${esc(t.cinta)}</div>` : ''}
       <header class="w-top"><div class="w-cont">
@@ -98,8 +101,9 @@
           <h1 class="w-tit">${esc(titulo)}</h1>
           ${c.eslogan ? `<p class="w-eslogan">${esc(c.eslogan)}</p>` : ''}
           <div class="w-hero-ctas">
-            ${cita ? `<a class="w-btn w-btn-pri" href="#reservar">📅 Reservar mi cita</a>` : ''}
-            ${cat ? `<a class="w-btn ${cita ? 'w-btn-sec' : 'w-btn-pri'}" href="#catalogo">🛍️ Ver ${cita ? 'productos' : 'catálogo'}</a>` : ''}
+            ${ped ? `<a class="w-btn w-btn-pri" href="#catalogo">🛍️ Hacer mi pedido</a>` : ''}
+            ${cita ? `<a class="w-btn ${ped ? 'w-btn-sec' : 'w-btn-pri'}" href="#reservar">📅 Reservar mi cita</a>` : ''}
+            ${cat && !ped ? `<a class="w-btn ${cita ? 'w-btn-sec' : 'w-btn-pri'}" href="#catalogo">🛍️ Ver ${cita ? 'productos' : 'catálogo'}</a>` : ''}
             ${wa && !(cita && cat) ? `<a class="w-btn w-btn-sec" href="https://wa.me/${wa}" target="_blank" rel="noopener">💬 Escríbenos</a>` : ''}
           </div>
           ${(c.horario || n.direccion) ? `<div class="w-chips-info">${c.horario ? `<span>🕐 ${esc(c.horario.split('\n')[0])}</span>` : ''}${n.direccion ? `<span>📍 ${esc(n.direccion.split('\n')[0])}</span>` : ''}</div>` : ''}
@@ -109,7 +113,11 @@
             <div class="w-sec-cab"><div><h2 class="w-tit">Reserva tu cita</h2><p class="w-suave">Elige tu servicio, quién te atiende y la hora que te queda mejor.</p></div></div>
             <div class="w-card w-res" id="w-res"></div></div></section>` : ''}
         ${cat ? `<section class="w-sec" id="catalogo"><div class="w-cont">
-            <div class="w-sec-cab"><div><h2 class="w-tit">${cita ? 'Nuestros productos' : 'Catálogo'}</h2><p class="w-suave">Arma tu lista y cotiza por WhatsApp.</p></div></div>
+            <div class="w-sec-cab"><div><h2 class="w-tit">${ped ? 'Haz tu pedido' : cita ? 'Nuestros productos' : 'Catálogo'}</h2><p class="w-suave">${ped
+              ? esc([ped.llevar && 'Para llevar', ped.domicilio && 'a domicilio' + (Number(ped.envio) > 0 ? ' (envío ' + din(ped.envio) + ')' : '')].filter(Boolean).join(' o ').replace(/^a d/, 'A d') + '.' + (Number(ped.minimo) > 0 ? ' Pedido mínimo ' + din(ped.minimo) + '.' : ''))
+              : 'Arma tu lista y cotiza por WhatsApp.'}</p></div></div>
+            ${ped && cerradoHoy ? '<div class="w-aviso" style="margin:0 0 16px">🕐 Hoy no estamos recibiendo pedidos en línea. Puedes ver el menú.</div>' : ''}
+            ${ped && ped.aviso ? `<div class="w-aviso" style="margin:0 0 16px">💬 ${esc(ped.aviso)}</div>` : ''}
             <div id="w-cat"></div></div></section>` : ''}
         ${(c.sobre || c.horario || n.direccion || c.mapa) ? `<section class="w-sec" id="nosotros"><div class="w-cont w-dos">
             ${c.sobre ? `<div class="w-card w-bloque"><h3>Sobre nosotros</h3><p>${esc(c.sobre)}</p></div>` : ''}
@@ -289,17 +297,20 @@
       <div class="w-prod-img">${urlOk(p.imagen) ? `<img src="${esc(p.imagen)}" alt="${esc(p.nombre)}" loading="lazy" referrerpolicy="no-referrer">` : `<span class="w-ini" aria-hidden="true">${esc(iniciales(p.nombre))}</span>`}${p.agotado ? '<span class="w-agot">Agotado</span>' : ''}</div>
       <div class="w-prod-cuerpo">${p.categoria ? `<small class="w-suave">${esc(p.categoria)}</small>` : ''}<b>${esc(p.nombre)}</b>${p.descripcion ? `<small class="w-suave">${esc(p.descripcion)}</small>` : ''}
         ${p.precio != null ? `<span class="w-precio">${din(p.precio)}</span>` : ''}</div>
-      <button type="button" class="w-btn ${K.lista[p.id] ? 'w-btn-pri' : 'w-btn-sec'}" data-add="${esc(p.id)}" ${p.agotado ? 'disabled' : ''}>${p.agotado ? 'Agotado' : K.lista[p.id] ? `✓ En tu lista (${K.lista[p.id]})` : '+ Agregar a mi lista'}</button></article>`).join('');
-    g.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const id = b.dataset.add; K.lista[id] = Math.min(999, (K.lista[id] || 0) + 1); guardarLista(); grid(); toast('Agregado a tu lista'); });
+      <button type="button" class="w-btn ${K.lista[p.id] ? 'w-btn-pri' : 'w-btn-sec'}" data-add="${esc(p.id)}" ${p.agotado ? 'disabled' : ''}>${p.agotado ? 'Agotado' : K.lista[p.id] ? `✓ ${D.pedido ? 'En tu pedido' : 'En tu lista'} (${K.lista[p.id]})` : D.pedido ? '+ Agregar' : '+ Agregar a mi lista'}</button></article>`).join('');
+    g.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const id = b.dataset.add; K.lista[id] = Math.min(999, (K.lista[id] || 0) + 1); guardarLista(); grid(); toast(D.pedido ? 'Agregado a tu pedido' : 'Agregado a tu lista'); });
   }
   function itemsLista() { return Object.keys(K.lista).map(id => ({ p: D.catalogo.find(x => x.id === id), n: K.lista[id] })).filter(x => x.p && x.n > 0); }
   function pintarFlot() {
     const f = document.getElementById('w-flot'); if (!f) return;
     const it = itemsLista(), n = it.reduce((a, x) => a + x.n, 0);
-    f.innerHTML = n ? `<button type="button" class="w-btn w-btn-pri" id="w-ver-lista">🧾 Mi lista <span class="w-burbuja">${n}</span></button>` : '';
+    const tot = it.reduce((a, x) => a + (Number(x.p.precio) || 0) * x.n, 0);
+    f.innerHTML = n ? (D.pedido ? `<button type="button" class="w-btn w-btn-pri" id="w-ver-lista">🛍️ Mi pedido · ${din(tot)} <span class="w-burbuja">${n}</span></button>`
+                                : `<button type="button" class="w-btn w-btn-pri" id="w-ver-lista">🧾 Mi lista <span class="w-burbuja">${n}</span></button>`) : '';
     const b = f.querySelector('#w-ver-lista'); if (b) b.onclick = abrirLista;
   }
   function abrirLista() {
+    if (D.pedido) return abrirPedido();
     const wa = telWa(D.negocio.whatsapp);
     const pintarP = () => {
       const it = itemsLista(), conPrecio = it.every(x => x.p.precio != null), tot = it.reduce((a, x) => a + (Number(x.p.precio) || 0) * x.n, 0);
@@ -325,6 +336,137 @@
     document.addEventListener('keydown', esc_);
     document.body.appendChild(fondo); pintarP();
     const x = fondo.querySelector('[data-cerrar]'); if (x) x.focus();
+  }
+
+  // ---------- pedido (restaurante, panadería, heladería…) ----------
+  const PD = { paso: 1, tipo: null, clave: null, enviando: false };
+  function abrirPedido() {
+    const P = D.pedido, wa = telWa(D.negocio.whatsapp);
+    const hoyCerrado = (P.dias_cerrados || []).map(Number).includes(new Date((P.hoy || isoDe(new Date())) + 'T12:00:00').getDay());
+    if (!PD.tipo) PD.tipo = P.llevar ? 'llevar' : 'domicilio';
+    let datos = {}; try { const g = JSON.parse(localStorage.getItem('w360_datos') || '{}'); datos = { n: g.n || '', t: g.t || '', d: g.d || '', r: g.r || '' }; } catch (_) {}
+    const fondo = document.createElement('div'); fondo.className = 'w-panel-fondo';
+    const cerrar = () => { fondo.remove(); document.removeEventListener('keydown', esc_); };
+    const esc_ = e => { if (e.key === 'Escape') cerrar(); };
+    fondo.onclick = e => { if (e.target === fondo) cerrar(); };
+    document.addEventListener('keydown', esc_);
+    const cuentas = () => { const it = itemsLista(), sub = it.reduce((a, x) => a + (Number(x.p.precio) || 0) * x.n, 0), env = PD.tipo === 'domicilio' ? Number(P.envio) || 0 : 0; return { it, sub, env, tot: sub + env }; };
+    const leer = () => { const g = id => fondo.querySelector('#' + id); if (g('wp-nom')) { datos.n = g('wp-nom').value; datos.t = g('wp-tel').value; datos.h = g('wp-hora').value; datos.o = g('wp-nota').value; if (g('wp-dir')) { datos.d = g('wp-dir').value; datos.r = g('wp-ref').value; } } };
+    const pintarP = () => {
+      const { it, sub, env, tot } = cuentas(), falta = Math.max(0, (Number(P.minimo) || 0) - sub);
+      const cab = `<div class="w-panel-cab"><b style="font-size:18px">${PD.paso === 1 ? '🛍️ Tu pedido' : PD.paso === 2 ? '📝 Tus datos' : '🎉 ¡Pedido enviado!'}</b><button type="button" class="w-btn w-btn-sec" style="min-height:38px;padding:0 12px" data-cerrar aria-label="Cerrar">✕</button></div>`;
+      if (PD.paso === 3) {
+        const r = PD.resultado, link = `${location.origin}/web/${D.slug}?pedido=${r.token}`;
+        const msg = `Hola 👋, acabo de hacer el pedido #${r.numero} desde su página:\n${r.lineas.map(x => `• ${x.n} × ${x.nombre}`).join('\n')}\nTotal: ${din(r.total)} (${r.tipo === 'domicilio' ? 'a domicilio' : 'para llevar'})\n\nSeguimiento: ${link}`;
+        fondo.innerHTML = `<div class="w-panel" role="dialog" aria-modal="true" aria-label="Pedido enviado">${cab}<div class="w-panel-cuerpo">
+          <div class="w-exito" style="text-align:center"><div style="font-size:46px">✅</div><h3 style="margin:6px 0">Pedido #${r.numero} recibido</h3>
+          <p class="w-suave" style="margin:0 0 12px">El negocio lo va a confirmar. Te avisarán por WhatsApp${r.tipo === 'domicilio' ? ' cuando vaya en camino' : ' cuando esté listo'}.</p>
+          <div class="w-resumen" style="text-align:left"><b>Total: ${din(r.total)}</b><span>${r.tipo === 'domicilio' ? '🛵 A domicilio' : '🥡 Para llevar'} · ${esc(r.hora)}</span></div></div></div>
+          <div class="w-panel-pie"><a class="w-btn w-btn-pri" href="${esc(link)}">Ver cómo va mi pedido</a>
+          ${wa ? `<a class="w-btn w-btn-wa" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}">💬 Avisar al negocio por WhatsApp</a>` : ''}</div></div>`;
+      } else if (PD.paso === 1) {
+        fondo.innerHTML = `<div class="w-panel" role="dialog" aria-modal="true" aria-label="Tu pedido">${cab}
+          <div class="w-panel-cuerpo">${it.length ? it.map(x => `<div class="w-item"><div class="w-op-txt"><b>${esc(x.p.nombre)}</b><small class="w-suave">${din(x.p.precio)} c/u · ${din((Number(x.p.precio) || 0) * x.n)}</small></div>
+            <div class="w-cant"><button type="button" data-m="${esc(x.p.id)}" data-d="-1" aria-label="Quitar uno">−</button><span>${x.n}</span><button type="button" data-m="${esc(x.p.id)}" data-d="1" aria-label="Agregar uno">+</button></div></div>`).join('') : '<p class="w-suave">Tu pedido está vacío. Agrega algo del menú.</p>'}</div>
+          <div class="w-panel-pie">${it.length ? `<div style="display:flex;justify-content:space-between;font-size:17px"><span>Subtotal</span><b>${din(sub)}</b></div>` : ''}
+            ${falta > 0 && it.length ? `<div class="w-suave" style="font-size:13.5px">Te faltan ${din(falta)} para el pedido mínimo de ${din(P.minimo)}.</div>` : ''}
+            ${hoyCerrado ? '<div class="w-aviso" style="margin:0">Hoy no estamos recibiendo pedidos en línea.</div>' : ''}
+            <button type="button" class="w-btn w-btn-pri" id="wp-sig" ${!it.length || falta > 0 || hoyCerrado ? 'disabled' : ''}>Continuar →</button>
+            ${it.length ? '<button type="button" class="w-btn w-btn-sec" id="w-vaciar">Vaciar</button>' : ''}</div></div>`;
+        fondo.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const id = b.dataset.m; K.lista[id] = Math.min(999, (K.lista[id] || 0) + Number(b.dataset.d)); if (K.lista[id] <= 0) delete K.lista[id]; PD.clave = null; guardarLista(); grid(); pintarP(); });
+        const vac = fondo.querySelector('#w-vaciar'); if (vac) vac.onclick = () => { K.lista = {}; PD.clave = null; guardarLista(); grid(); pintarP(); };
+        const sig = fondo.querySelector('#wp-sig'); if (sig) sig.onclick = () => { PD.paso = 2; pintarP(); };
+      } else {
+        const tipos = [P.llevar && ['llevar', '🥡 Para llevar', 'Lo recoges en el local'], P.domicilio && ['domicilio', '🛵 A domicilio', Number(P.envio) > 0 ? 'Envío ' + din(P.envio) : 'Te lo llevamos']].filter(Boolean);
+        fondo.innerHTML = `<div class="w-panel" role="dialog" aria-modal="true" aria-label="Tus datos">${cab}
+          <form class="w-panel-cuerpo" id="wp-form" novalidate>
+            ${tipos.length > 1 ? `<div class="w-tipos" role="radiogroup" aria-label="Cómo lo quieres">${tipos.map(([k, t, d]) => `<button type="button" role="radio" class="w-tipo" data-tipo="${k}" aria-checked="${PD.tipo === k}"><b>${t}</b><small>${esc(d)}</small></button>`).join('')}</div>`
+              : `<div class="w-resumen"><b>${tipos[0][1]}</b><span>${esc(tipos[0][2])}</span></div>`}
+            <div class="w-campo"><label for="wp-nom">Tu nombre</label><input id="wp-nom" autocomplete="name" maxlength="80" value="${esc(datos.n)}"></div>
+            <div class="w-campo"><label for="wp-tel">Tu WhatsApp</label><input id="wp-tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="8888 8888" value="${esc(datos.t)}"></div>
+            ${PD.tipo === 'domicilio' ? `<div class="w-campo"><label for="wp-dir">Dirección de entrega</label><textarea id="wp-dir" rows="2" maxlength="300" autocomplete="street-address" placeholder="Barrio, calle, número de casa">${esc(datos.d)}</textarea></div>
+              <div class="w-campo"><label for="wp-ref">Punto de referencia <span class="w-suave">(opcional)</span></label><input id="wp-ref" maxlength="200" placeholder="Ej.: portón verde, frente a la pulpería" value="${esc(datos.r)}"></div>` : ''}
+            <div class="w-campo"><label for="wp-hora">¿Para cuándo?</label><input id="wp-hora" maxlength="40" placeholder="Lo antes posible" value="${esc(datos.h || '')}"></div>
+            <div class="w-campo"><label for="wp-nota">Indicaciones <span class="w-suave">(opcional)</span></label><textarea id="wp-nota" rows="2" maxlength="300" placeholder="Ej.: sin cebolla, cambio de C$ 500">${esc(datos.o || '')}</textarea></div>
+            <div class="w-oculto" aria-hidden="true"><label>No llenar<input id="wp-trampa" tabindex="-1" autocomplete="off"></label></div>
+            <div class="w-error" id="wp-err" role="alert"></div>
+          </form>
+          <div class="w-panel-pie">
+            <div class="w-totales"><span>Subtotal</span><span>${din(sub)}</span>${env ? `<span>Envío</span><span>${din(env)}</span>` : ''}<b>Total</b><b>${din(tot)}</b></div>
+            ${P.aviso ? `<div class="w-suave" style="font-size:13px">💬 ${esc(P.aviso)}</div>` : ''}
+            <button type="button" class="w-btn w-btn-pri" id="wp-enviar">Enviar pedido</button>
+            <button type="button" class="w-btn w-btn-sec" id="wp-ant">← Volver a mi pedido</button></div></div>`;
+        fondo.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => { leer(); PD.tipo = b.dataset.tipo; PD.clave = null; pintarP(); });
+        fondo.querySelector('#wp-ant').onclick = () => { leer(); PD.paso = 1; pintarP(); };
+        fondo.querySelector('#wp-form').onsubmit = ev => { ev.preventDefault(); enviar(); };
+        fondo.querySelector('#wp-enviar').onclick = enviar;
+      }
+      fondo.querySelector('[data-cerrar]').onclick = cerrar;
+    };
+    async function enviar() {
+      if (PD.enviando) return;
+      leer();
+      const err = fondo.querySelector('#wp-err'), b = fondo.querySelector('#wp-enviar'); err.textContent = '';
+      const nombre = (datos.n || '').trim(), tel = (datos.t || '').replace(/\D/g, '');
+      if (nombre.length < 2) { err.textContent = 'Escribe tu nombre.'; fondo.querySelector('#wp-nom').focus(); return; }
+      if (tel.length < 8) { err.textContent = 'Escribe tu número de WhatsApp.'; fondo.querySelector('#wp-tel').focus(); return; }
+      if (PD.tipo === 'domicilio' && (datos.d || '').trim().length < 5) { err.textContent = 'Escribe la dirección de entrega.'; fondo.querySelector('#wp-dir').focus(); return; }
+      if (PREVIEW) { toast('Vista previa: aquí tu cliente enviaría su pedido.'); return; }
+      const { it, tot } = cuentas();
+      if (!PD.clave) PD.clave = uuid();
+      PD.enviando = true; b.disabled = true; b.textContent = 'Enviando…';
+      try {
+        const { data, error } = await cliente().rpc('web360_pedir', { p_slug: D.slug, p: { clave: PD.clave, tipo: PD.tipo, nombre, telefono: datos.t, direccion: datos.d || '', referencia: datos.r || '',
+          hora: (datos.h || '').trim(), nota: (datos.o || '').trim(), items: it.map(x => ({ id: x.p.id, cantidad: x.n })), sitio_web: fondo.querySelector('#wp-trampa').value } });
+        if (error) throw error;
+        try { localStorage.setItem('w360_datos', JSON.stringify({ n: nombre, t: datos.t, d: datos.d || '', r: datos.r || '' })); localStorage.setItem('w360_ultpedido_' + D.slug, data.token); } catch (_) {}
+        PD.resultado = { token: data.token, numero: data.numero, total: data.total != null ? data.total : tot, tipo: PD.tipo, hora: (datos.h || '').trim() || 'Lo antes posible', lineas: it.map(x => ({ n: x.n, nombre: x.p.nombre })) };
+        K.lista = {}; PD.clave = null; PD.paso = 3; guardarLista(); grid(); pintarP();
+      } catch (e) {
+        const m = msgErr(e); err.textContent = m;
+        if (/agot|disponible|repetid|vac[ií]o|cantidad/i.test(m)) PD.clave = null;
+      } finally { PD.enviando = false; const bb = fondo.querySelector('#wp-enviar'); if (bb) { bb.disabled = false; bb.textContent = 'Enviar pedido'; } }
+    }
+    if (PD.paso === 3) PD.paso = 1;
+    document.body.appendChild(fondo); pintarP();
+    const x = fondo.querySelector('[data-cerrar]'); if (x) x.focus();
+  }
+
+  const EST_PED = { por_confirmar: ['🕐', 'Recibido, por confirmar'], aceptado: ['👨‍🍳', 'Aceptado, en preparación'], listo: ['✅', 'Listo'], en_camino: ['🛵', 'En camino'],
+    entregado: ['🎉', 'Entregado'], rechazado: ['❌', 'No pudo atenderse'], cancelado: ['❌', 'Cancelado'] };
+  let _pedT = null;
+  async function miPedido(token, silencioso) {
+    if (!silencioso) { aplicarDiseno('moderna'); app.innerHTML = '<div class="w-mensaje"><div class="w-cargando">Buscando tu pedido…</div></div>'; }
+    clearTimeout(_pedT);
+    try {
+      const { data, error } = await cliente().rpc('web360_mi_pedido', { p_token: token });
+      if (error) throw error;
+      if (!data) { mensaje('No encontramos ese pedido', 'Revisa el enlace o escríbele al negocio.'); return; }
+      if (!silencioso) { try { const pub = await cliente().rpc('web360_publico', { p_slug: data.slug }); if (pub.data) aplicarDiseno(pub.data.plantilla); } catch (_) {} }
+      const est = EST_PED[data.estado] || ['•', data.estado], wa = telWa(data.whatsapp);
+      const pasos = data.tipo === 'domicilio' ? ['por_confirmar', 'aceptado', 'en_camino', 'entregado'] : ['por_confirmar', 'aceptado', 'listo', 'entregado'];
+      const idx = data.estado === 'listo' && data.tipo === 'domicilio' ? 1 : pasos.indexOf(data.estado), fin = ['rechazado', 'cancelado'].includes(data.estado);
+      document.title = `Pedido #${data.numero} · ${data.negocio}`;
+      app.innerHTML = `<div class="w-mensaje"><div class="w-card" style="text-align:left;justify-items:stretch">
+        <div style="font-size:14px;color:var(--suave)">Tu pedido en</div><h1 class="w-tit" style="font-size:30px">${esc(data.negocio)}</h1>
+        <div class="w-estado-ped ${fin ? 'fin' : ''}" role="status"><span style="font-size:26px">${est[0]}</span><div><b>Pedido #${data.numero}: ${esc(est[1])}</b>${data.motivo && fin ? `<small>${esc(data.motivo)}</small>` : ''}</div></div>
+        ${fin ? '' : `<ol class="w-linea">${pasos.map((k, i) => `<li class="${i <= idx ? 'hecho' : ''}">${esc((EST_PED[k] || ['', k])[1].split(',')[0])}</li>`).join('')}</ol>`}
+        <div class="w-resumen">${(data.items || []).map(x => `<span>${x.cantidad} × ${esc(x.nombre)} · ${din(x.total)}</span>`).join('')}
+          ${Number(data.envio) > 0 ? `<span>Envío · ${din(data.envio)}</span>` : ''}<b>Total ${din(data.total)}</b>
+          <span>${data.tipo === 'domicilio' ? '🛵 A domicilio' + (data.direccion ? ': ' + esc(data.direccion) : '') : '🥡 Para llevar'}</span><span>🕐 ${esc(data.hora || 'Lo antes posible')}</span></div>
+        ${data.puede_cancelar ? '<button type="button" class="w-btn w-btn-sec" id="w-cancelar" style="color:#dc2626">Cancelar mi pedido</button>' : ''}
+        ${wa ? `<a class="w-btn w-btn-wa" href="https://wa.me/${wa}?text=${encodeURIComponent('Hola, consulto por mi pedido #' + data.numero)}" target="_blank" rel="noopener">💬 Escribir al negocio</a>` : ''}
+        <a class="w-btn w-btn-pri" href="/web/${esc(data.slug)}">Ir a la página</a>
+        ${fin || data.estado === 'entregado' ? '' : '<small class="w-suave" style="text-align:center">Esta pantalla se actualiza sola.</small>'}<div class="w-error" id="w-err" role="alert"></div></div></div>`;
+      const c = document.getElementById('w-cancelar');
+      if (c) c.onclick = async () => {
+        if (!confirm('¿Seguro que quieres cancelar tu pedido?')) return;
+        c.disabled = true; c.textContent = 'Cancelando…';
+        try { const r = await cliente().rpc('web360_cancelar_pedido', { p_token: token }); if (r.error) throw r.error; toast('Tu pedido fue cancelado'); miPedido(token, true); }
+        catch (e) { document.getElementById('w-err').textContent = msgErr(e); c.disabled = false; c.textContent = 'Cancelar mi pedido'; }
+      };
+      if (!fin && data.estado !== 'entregado') _pedT = setTimeout(() => { if (!document.hidden) miPedido(token, true); else _pedT = setTimeout(() => miPedido(token, true), 30000); }, 30000);
+    } catch (e) { if (!silencioso) mensaje('No pudimos abrir tu pedido', msgErr(e)); }
   }
 
   // ---------- mi cita ----------
@@ -374,6 +516,8 @@
     }
     const token = qs.get('cita');
     if (token && /^[0-9a-f-]{36}$/i.test(token)) return miCita(token);
+    const tp = qs.get('pedido');
+    if (tp && /^[0-9a-f-]{36}$/i.test(tp)) return miPedido(tp);
     const slug = slugActual();
     if (!slug) return mensaje('Página no encontrada', 'La dirección no existe.');
     aplicarDiseno('moderna');

@@ -138,3 +138,40 @@
 /* el aviso emergente del sistema queda encima de la barra de guardar */
 body #toast{bottom:84px}
 @media (max-width:768px){ body #toast{bottom:80px} }
+
+/* ---------- pedidos ---------- */
+.w3-vistas{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:var(--bg-surface,#fff);border:1px solid var(--border);margin-bottom:14px}
+.w3-vistas button{border:0;background:transparent;padding:9px 16px;border-radius:10px;font-weight:700;font-size:14.5px;cursor:pointer;color:var(--text-muted);font-family:inherit;display:inline-flex;align-items:center;gap:6px}
+.w3-vistas button[aria-selected=true]{background:var(--accent);color:#fff}
+.w3-burb{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#ef4444;color:#fff;font-size:11.5px;font-weight:800}
+.w3-ped-barra{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.w3-ped-barra .w3-filtros{margin:0}
+.w3-peds{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-items:start}
+.w3-ped{background:var(--bg-surface,#fff);border:1px solid var(--border);border-left:5px solid var(--border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:7px;font-size:14px}
+.w3-ped.e-nuevo{border-left-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.15)}
+.w3-ped.e-prep{border-left-color:#3b82f6}
+.w3-ped.e-listo,.w3-ped.e-camino{border-left-color:#16a34a}
+.w3-ped.e-fin{border-left-color:#94a3b8;opacity:.92}
+.w3-ped.e-malo{border-left-color:#dc2626;opacity:.85}
+.w3-ped.avisar{box-shadow:0 0 0 3px rgba(22,163,74,.25)}
+.w3-ped header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.w3-ped header small{margin-left:auto}
+.w3-ped-num{font-size:20px}
+.w3-est{font-weight:700;font-size:13px}
+.w3-ped-cli a{color:var(--accent);font-weight:600;text-decoration:none}
+.w3-ped-items{list-style:none;margin:4px 0 0;padding:8px 0 0;border-top:1px dashed var(--border);display:flex;flex-direction:column;gap:3px}
+.w3-ped-items li{display:flex;justify-content:space-between;gap:10px}
+.w3-ped-nota{padding:8px 10px;border-radius:10px;background:rgba(245,158,11,.12);font-size:13.5px}
+.w3-ped-tot{display:flex;justify-content:flex-end;gap:12px;align-items:baseline;border-top:1px dashed var(--border);padding-top:7px}
+.w3-ped-tot b{font-size:17px}
+.w3-ped .w3-acciones{margin-top:6px}
+.w3-ped .w3-btn{min-height:38px;padding:8px 12px;font-size:13.5px}
+.w3-rojo{color:#dc2626}
+.w3-fondo-rojo{background:#dc2626}
+.w3-rech{margin-top:6px;padding:12px;border-radius:12px;background:rgba(220,38,38,.07);border:1px solid rgba(220,38,38,.25)}
+.w3-dos-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+@media (max-width:768px){
+  .w3-peds{grid-template-columns:1fr}
+  .w3-vistas{display:flex}
+  .w3-vistas button{flex:1;justify-content:center}
+}
