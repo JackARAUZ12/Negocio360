@@ -154,7 +154,7 @@
       }
     }
     const archivo = (location.pathname.split('/').pop() || 'dashboard.html');
-    if (/^(dashboard\.html)?$/.test(archivo)) avisoAprobaciones();
+    if (/^(dashboard\.html)?$/.test(archivo)) { avisoAprobaciones(); tarjetaMetas(); }
     if (!/^(dashboard\.html|agenda\.html|hotel-reservaciones\.html)?$/.test(archivo)) return;
     try {
       const { data } = await client.rpc('web360_mi_sitio');
@@ -193,6 +193,34 @@
       a.innerHTML = `✅ Tienes <b>${n}</b> solicitud${n === 1 ? '' : 'es'} esperando tu aprobación. <a href="aprobaciones.html" style="font-weight:700">Revisar ahora</a>`;
       const ref = cont.querySelector('#rb-hoy') || cont.querySelector('.greeting-row');
       if (ref) ref.insertAdjacentElement('afterend', a); else cont.prepend(a);
+    } catch (_) {}
+  }
+
+  // Dashboard: avance de las metas del mes (solo si hay metas puestas; solo administrador)
+  async function tarjetaMetas() {
+    try {
+      const pf = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null');
+      if (pf && pf.tipo !== 'admin') return;
+      const { data: mv } = await client.rpc('metas_ver', { p_mes: null });
+      if (!mv || !mv.permitido || !Object.keys(mv.metas || {}).length || document.getElementById('rb-metas')) return;
+      const { data: rp } = await client.rpc('reporte_vendedores', { p_desde: mv.mes, p_hasta: mv.hoy });
+      if (!rp || !rp.ok) return;
+      const filas = rp.filas || [];
+      const L = Object.entries(mv.metas).map(([id, meta]) => { const f = filas.find(x => x.vendedor_id === id) || {};
+        const v = Math.max(0, Number(f.total || 0) - Number(f.devuelto || 0)); return { nombre: f.nombre || '', meta: Number(meta), v, pct: Number(meta) > 0 ? v / Number(meta) * 100 : 0 }; })
+        .sort((a, b) => b.pct - a.pct).slice(0, 5);
+      const cont = document.getElementById('content'); if (!cont) return;
+      const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const el = document.createElement('div');
+      el.id = 'rb-metas';
+      el.style.cssText = 'margin:0 0 14px;padding:14px 16px;border-radius:14px;background:var(--bg-surface,#fff);border:1px solid var(--border,#e2e8f0)';
+      el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:15px">🎯 Metas del mes</b><a href="vendedores.html#metas" style="font-size:13px;font-weight:600">Ver todo</a></div>`
+        + L.map((x, i) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) 2fr 48px;gap:10px;align-items:center;font-size:13.5px;margin:6px 0">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${['🥇', '🥈', '🥉'][i] && x.pct > 0 ? ['🥇', '🥈', '🥉'][i] + ' ' : ''}${esc(x.nombre)}</span>
+            <span style="height:8px;border-radius:99px;background:var(--bg-hover,#f1f5f9);overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100, x.pct)}%;background:${x.pct >= 100 ? '#16a34a' : 'var(--accent,#16a34a)'};border-radius:99px"></i></span>
+            <b style="text-align:right">${Math.round(x.pct)}%</b></div>`).join('');
+      const ref = cont.querySelector('#rb-aprob') || cont.querySelector('#rb-hoy') || cont.querySelector('.greeting-row');
+      if (ref) ref.insertAdjacentElement('afterend', el); else cont.prepend(el);
     } catch (_) {}
   }
 

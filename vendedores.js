@@ -62,6 +62,7 @@ async function vdTab(t) {
   document.querySelectorAll('.pd-tab').forEach(b => b.classList.toggle('activa', b.dataset.tab === t));
   try { history.replaceState(null, '', '#' + t); } catch (_) {}
   if (t === 'lista') return vdLista();
+  if (t === 'metas' && VD.metasOk) return vdMetas();
   return vdReporte();
 }
 
@@ -123,6 +124,69 @@ function vdCsv() {
   const csv = '﻿' + [enc, ...filas].map(r => r.map(x => `"${String(x == null ? '' : x).replace(/"/g, '""')}"`).join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = `vendedores_${VD.desde}_${VD.hasta}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- METAS DEL MES (plan Empresa) ---------- */
+// Solo guarda la meta de cada vendedor. El avance sale del mismo reporte (completadas menos devoluciones).
+function vdMesTxt(iso) { const t = new Date(iso + 'T12:00:00').toLocaleDateString('es-NI', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+function vdMesMas(iso, n) { const d = new Date(iso + 'T12:00:00'); return ymd(new Date(d.getFullYear(), d.getMonth() + n, 1)); }
+function vdEsAdmin() { try { const p = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null'); return !p || p.tipo === 'admin'; } catch (_) { return true; } }
+async function vdMetas() {
+  const v = document.getElementById('pd-vista');
+  const hoy = VD.hoyMetas || ymd(new Date());
+  if (!VD.mesMeta) VD.mesMeta = hoy.slice(0, 8) + '01';
+  const mes = VD.mesMeta, fin = ymd(new Date(new Date(mes + 'T12:00:00').getFullYear(), new Date(mes + 'T12:00:00').getMonth() + 1, 0));
+  const actual = mes === hoy.slice(0, 8) + '01', admin = vdEsAdmin();
+  v.innerHTML = `<div class="pd-card"><div class="vd-filtros">
+      <button type="button" class="pd-tab" style="padding:6px 12px" onclick="VD.mesMeta=vdMesMas(VD.mesMeta,-1);vdMetas()" aria-label="Mes anterior">←</button>
+      <b style="font-size:16px;min-width:150px;text-align:center">${esc(vdMesTxt(mes))}</b>
+      <button type="button" class="pd-tab" style="padding:6px 12px" onclick="VD.mesMeta=vdMesMas(VD.mesMeta,1);vdMetas()" aria-label="Mes siguiente">→</button>
+      ${actual ? '' : `<button type="button" class="pd-tab" style="padding:6px 12px;font-size:12.5px" onclick="VD.mesMeta=null;vdMetas()">Este mes</button>`}</div>
+    <div id="vd-metas"><p class="tln-sub">Cargando…</p></div></div>`;
+  const [mv, rep, lis] = await Promise.all([
+    sb.rpc('metas_ver', { p_mes: mes }), vdRpc('reporte_vendedores', { p_desde: mes, p_hasta: fin < hoy || !actual ? fin : hoy }),
+    sb.from('vendedores').select('id,nombre,activo').eq('auth_user_id', VD.userId).order('nombre')]);
+  const c = document.getElementById('vd-metas'); if (!c) return;
+  if (mv.error || !mv.data || !mv.data.permitido) { c.innerHTML = '<div class="tl-aviso">No se pudieron cargar las metas.</div>'; return; }
+  const metas = mv.data.metas || {}, filas = rep.ok ? (rep.filas || []) : [];
+  const vendido = id => { const f = filas.find(x => x.vendedor_id === id); return f ? Math.max(0, Number(f.total || 0) - Number(f.devuelto || 0)) : 0; };
+  const vs = (lis.data || []).filter(x => x.activo !== false || metas[x.id]);
+  if (!vs.length) { c.innerHTML = `<div class="pd-vacio"><div class="ico">🧑‍💼</div><p>Primero agrega tus vendedores en la pestaña <b>Vendedores</b>.</p></div>`; return; }
+  const d0 = new Date(mes + 'T12:00:00'), diasMes = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
+  const diaHoy = actual ? Number(hoy.slice(8, 10)) : (mes < hoy ? diasMes : 0), quedan = Math.max(0, diasMes - diaHoy + (actual ? 1 : 0));
+  const lista = vs.map(x => { const m = Number(metas[x.id] || 0), s = vendido(x.id); return { ...x, meta: m, vendido: s, pct: m > 0 ? s / m * 100 : null }; })
+    .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.vendido - a.vendido);
+  const totMeta = lista.reduce((a, x) => a + x.meta, 0), totV = lista.reduce((a, x) => a + (x.meta > 0 ? x.vendido : 0), 0);
+  const ritmo = x => { if (!actual || x.meta <= 0 || x.vendido >= x.meta || !quedan) return ''; return `<div class="tln-sub">Le faltan ${fmt(x.meta - x.vendido)} · ${fmt((x.meta - x.vendido) / quedan)} por día</div>`; };
+  const medalla = i => ['🥇', '🥈', '🥉'][i] || '';
+  c.innerHTML = `
+    ${totMeta > 0 ? `<div class="pd-kpis">
+      <div class="pd-kpi"><div class="pd-kpi-l">🎯 Meta del equipo</div><div class="pd-kpi-v">${fmt(totMeta)}</div><div class="pd-kpi-s">${lista.filter(x => x.meta > 0).length} vendedores con meta</div></div>
+      <div class="pd-kpi"><div class="pd-kpi-l">💰 Vendido</div><div class="pd-kpi-v">${fmt(totV)}</div><div class="pd-kpi-s">${Math.round(totV / totMeta * 100)}% de la meta</div></div>
+      <div class="pd-kpi"><div class="pd-kpi-l">📅 ${actual ? 'Quedan' : 'Mes'}</div><div class="pd-kpi-v">${actual ? quedan + ' días' : (mes < hoy ? 'Cerrado' : 'Por empezar')}</div><div class="pd-kpi-s">de ${diasMes}</div></div></div>` : ''}
+    <div class="pd-tw"><table class="tl-tabla"><thead><tr><th>Vendedor</th><th class="tl-num">Meta (${esc(sym())})</th><th class="tl-num">Vendido</th><th>Avance</th></tr></thead><tbody>
+    ${lista.map((x, i) => `<tr>
+      <td data-t="Vendedor"><b>${x.pct != null && x.pct > 0 ? medalla(i) + ' ' : ''}${esc(x.nombre)}</b>${x.activo === false ? ' <span class="pd-pill">inactivo</span>' : ''}${ritmo(x)}</td>
+      <td data-t="Meta" class="tl-num">${admin ? `<input class="vd-meta" data-v="${x.id}" inputmode="decimal" value="${x.meta > 0 ? x.meta : ''}" placeholder="Sin meta" aria-label="Meta de ${esc(x.nombre)}">` : (x.meta > 0 ? fmt(x.meta) : '—')}</td>
+      <td data-t="Vendido" class="tl-num"><b>${fmt(x.vendido)}</b></td>
+      <td data-t="Avance">${x.pct == null ? '<span class="tln-sub">Sin meta</span>' : `<div style="display:flex;align-items:center;gap:8px"><div class="vd-barra" style="flex:1"><i style="width:${Math.min(100, x.pct)}%;${x.pct >= 100 ? 'background:#16a34a' : ''}"></i></div><b style="min-width:46px;text-align:right">${Math.round(x.pct)}%</b>${x.pct >= 100 ? ' 🎉' : ''}</div>`}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="pd-acciones">${admin ? '<button class="btn-primary" id="vd-metas-guardar" onclick="vdGuardarMetas()">Guardar metas</button>' : ''}
+      <span class="tln-sub">Vendido = ventas completadas menos devoluciones${actual ? ', hasta hoy' : ''}. Las anuladas no cuentan. ${admin ? 'Deja vacío para quitar la meta.' : 'Solo el administrador cambia las metas.'}</span></div>`;
+}
+async function vdGuardarMetas() {
+  const b = document.getElementById('vd-metas-guardar'), m = {};
+  for (const i of document.querySelectorAll('.vd-meta')) {
+    const t = i.value.trim().replace(/[ ,]/g, '');
+    if (t && !/^\d{1,10}(\.\d{1,2})?$/.test(t)) { showToast('Revisa las metas: solo números.', 'error'); i.focus(); return; }
+    m[i.dataset.v] = t;
+  }
+  b.disabled = true; b.textContent = 'Guardando…';
+  try {
+    const { error } = await sb.rpc('metas_guardar', { p_mes: VD.mesMeta, p_metas: m });
+    if (error) throw error;
+    showToast('Metas guardadas'); vdMetas();
+  } catch (e) { showToast((e && e.message) || 'No se pudo guardar.', 'error'); b.disabled = false; b.textContent = 'Guardar metas'; }
 }
 
 /* ---------- LISTA DE VENDEDORES ---------- */
@@ -218,8 +282,11 @@ async function vdInit() {
         <button class="btn-primary" onclick="navigate('configuracion.html')">Ir a Configuración</button></div>`;
       return;
     }
+    // Metas mensuales (plan Empresa): la pestaña solo aparece si el plan las incluye.
+    try { const { data: mv } = await sb.rpc('metas_ver', { p_mes: null }); VD.metasOk = !!(mv && mv.permitido); VD.hoyMetas = mv && mv.hoy; } catch (_) { VD.metasOk = false; }
+    const tm = document.getElementById('vd-tab-metas'); if (tm) tm.style.display = VD.metasOk ? '' : 'none';
     const ini = (location.hash || '').replace('#', '');
-    await vdTab(ini === 'lista' ? 'lista' : 'reporte');
+    await vdTab(ini === 'lista' ? 'lista' : ini === 'metas' && VD.metasOk ? 'metas' : 'reporte');
   } catch (e) {
     console.error('vdInit:', e);
     document.getElementById('loader').classList.add('hidden'); document.getElementById('app').style.display = 'flex';
