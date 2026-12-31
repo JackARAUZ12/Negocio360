@@ -144,16 +144,19 @@
       }
     }
     const archivo = (location.pathname.split('/').pop() || 'dashboard.html');
-    if (!/^(dashboard\.html|agenda\.html)?$/.test(archivo)) return;
+    if (!/^(dashboard\.html|agenda\.html|hotel-reservaciones\.html)?$/.test(archivo)) return;
     try {
       const { data } = await client.rpc('web360_mi_sitio');
-      const n = data && data.reservas_por_confirmar, np = (data && data.pedidos_por_confirmar) || 0;
-      if ((!n && !np) || document.getElementById('rb-web-res')) return;
-      const cont = document.getElementById('content'); if (!cont) return;
+      const enHotel = /hotel-reservaciones\.html$/.test(archivo);
+      const n = enHotel ? 0 : data && data.reservas_por_confirmar, np = enHotel ? 0 : (data && data.pedidos_por_confirmar) || 0, ne = (data && data.estadias_por_confirmar) || 0;
+      if ((!n && !np && !ne) || document.getElementById('rb-web-res')) return;
+      const cont = document.getElementById('content') || document.querySelector('.page-content'); if (!cont) return;
       const a = document.createElement('div');
       a.id = 'rb-web-res'; a.setAttribute('role', 'status');
       a.style.cssText = 'margin:0 0 14px;padding:12px 14px;border-radius:12px;background:rgba(234,179,8,.14);border:1px solid rgba(234,179,8,.45);font-size:14px;line-height:1.45';
       const partes = [];
+      if (ne && !/agenda\.html$/.test(archivo)) partes.push(`🛏️ Tienes <b>${ne}</b> reserva${ne === 1 ? '' : 's'} de habitación desde tu página por confirmar. `
+        + (enHotel ? 'Búscalas como <b>Pendiente</b> (dicen 🌐 Reservada desde tu página web), revisa y cámbialas a <b>Confirmada</b>.' : '<a href="hotel-reservaciones.html" style="font-weight:700">Ir a Reservaciones</a>'));
       if (np && !/agenda\.html$/.test(archivo)) partes.push(`🛍️ Tienes <b>${np}</b> pedido${np === 1 ? '' : 's'} de tu página web por confirmar. <a href="web360.html#pedidos" style="font-weight:700">Ver pedidos</a>`);
       if (n) partes.push(`🌐 Tienes <b>${n}</b> reserva${n === 1 ? '' : 's'} desde tu página web por confirmar. `
         + (/agenda\.html$/.test(archivo) ? 'Búscalas en la agenda (dicen <b>🌐 Reservada desde tu página web</b>), ábrelas y cambia el estado a <b>Confirmada</b>.' : '<a href="agenda.html" style="font-weight:700">Ir a la agenda</a>'));

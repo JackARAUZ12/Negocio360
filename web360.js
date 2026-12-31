@@ -115,6 +115,7 @@ async function iniciar() {
     if (!data.permitido) { raiz.innerHTML = bloqueado(); return; }
     E.negocio = data.negocio || {}; E.modos = data.modos || ['catalogo']; E.rubros = data.rubros || [];
     E.pendientes = data.reservas_por_confirmar || 0;
+    E.estPend = data.estadias_por_confirmar || 0;
     E.pedPend = data.pedidos_por_confirmar || 0; E.pedCurso = data.pedidos_en_curso || 0;
     E.vista = E.modos.includes('pedido') && (location.hash === '#pedidos' || E.pedPend || E.pedCurso) ? 'pedidos' : 'pagina';
     if (data.sitio) {
@@ -190,6 +191,7 @@ function pintar() {
       <div><h1>🌐 Mi página web</h1><p class="w3-suave">Tu página propia en internet. Elige el diseño, escribe tus datos y publícala. A la derecha ves cómo queda.</p></div>
     </div>
     ${vistasHtml()}
+    ${E.estPend ? `<a class="w3-alerta" href="hotel-reservaciones.html" onclick="event.preventDefault();navigate('hotel-reservaciones.html')">🛏️ Tienes <b>${E.estPend}</b> reserva${E.estPend === 1 ? '' : 's'} de habitación desde tu página por confirmar. <u>Ir a Reservaciones</u></a>` : ''}
     ${E.pendientes ? `<a class="w3-alerta" href="agenda.html" onclick="event.preventDefault();navigate('agenda.html')">📅 Tienes <b>${E.pendientes}</b> reserva${E.pendientes === 1 ? '' : 's'} de tu página por confirmar. <u>Ir a la agenda</u></a>` : ''}
     <div class="w3-grid">
       <div class="w3-editor">
@@ -394,12 +396,25 @@ function panelTextos(el) {
 
 // ---- Qué mostrar ----
 function panelMostrar(el) {
-  const s = E.s, c = s.contenido, cat = E.modos.includes('catalogo'), cita = E.modos.includes('cita'), ped = E.modos.includes('pedido');
+  const s = E.s, c = s.contenido, cat = E.modos.includes('catalogo'), cita = E.modos.includes('cita'), ped = E.modos.includes('pedido'), est = E.modos.includes('estadia');
   const sw = (k, t, d) => `<label class="w3-switch"><input type="checkbox" data-b="${k}" ${c[k] !== false ? 'checked' : ''}><span></span><div><b>${t}</b>${d ? `<div class="w3-suave">${d}</div>` : ''}</div></label>`;
   const cerrados = (c.dias_cerrados || []).map(Number);
   const swF = (k, t, d) => `<label class="w3-switch"><input type="checkbox" data-b="${k}" ${c[k] === true ? 'checked' : ''}><span></span><div><b>${t}</b>${d ? `<div class="w3-suave">${d}</div>` : ''}</div></label>`;
   const diasHtml = `<div class="w3-campo"><span>Días que NO atiendes</span><div class="w3-dias">${DIAS.map((d, i) => `<button type="button" data-dia="${i}" aria-pressed="${cerrados.includes(i)}">${d}</button>`).join('')}</div></div>`;
   el.innerHTML = `
+    ${est ? `<h4 class="w3-sub">🛏️ Reservas de habitación</h4>
+      ${sw('mostrar_estadias', 'Recibir reservas desde la página', 'Llegan a <b>Hotel → Reservaciones</b> como "Pendiente", marcadas con 🌐. No se cobra nada: el pago lo acuerdas tú.')}
+      <label class="w3-switch"><input type="checkbox" id="w3-auto-est" ${s.confirmar_auto ? 'checked' : ''}><span></span><div><b>Confirmar las reservas automáticamente</b><div class="w3-suave">${s.confirmar_auto ? 'Cada reserva queda confirmada al instante.' : 'Tú confirmas cada reserva en Reservaciones (recomendado).'}</div></div></label>
+      <div class="w3-dos-campos">
+        <label class="w3-campo"><span>Hora de entrada (check-in)</span><input data-t="hora_entrada" maxlength="40" placeholder="Ej.: 2:00 p.m." value="${esc(c.hora_entrada || '')}"></label>
+        <label class="w3-campo"><span>Hora de salida (check-out)</span><input data-t="hora_salida" maxlength="40" placeholder="Ej.: 12:00 m." value="${esc(c.hora_salida || '')}"></label>
+      </div>
+      <div class="w3-dos-campos">
+        <label class="w3-campo"><span>Máximo de noches por reserva</span><select data-sel="estadia_noches_max">${[3, 5, 7, 10, 14, 21, 30, 45, 60].map(n => `<option value="${n}" ${Number(c.estadia_noches_max || 30) === n ? 'selected' : ''}>${n} noches</option>`).join('')}</select></label>
+        <label class="w3-campo"><span>¿Con cuánta anticipación?</span><select data-sel="estadia_dias_max">${[30, 60, 90, 180, 270, 365].map(n => `<option value="${n}" ${Number(c.estadia_dias_max || 180) === n ? 'selected' : ''}>Hasta ${n < 365 ? n + ' días' : '1 año'} antes</option>`).join('')}</select></label>
+      </div>
+      <label class="w3-campo"><span>Aviso para el huésped <small class="w3-cuenta">(opcional)</small></span><input data-t="estadia_aviso" maxlength="160" placeholder="Ej.: Desayuno incluido. Se paga al llegar." value="${esc(c.estadia_aviso || '')}"></label>
+      <p class="w3-suave" style="font-size:13px">Las habitaciones, sus tarifas y comodidades se toman de <a href="hotel-habitaciones.html" onclick="event.preventDefault();navigate('hotel-habitaciones.html')">Hotel → Habitaciones</a>. Las bloqueadas o en mantenimiento no se ofrecen.</p>` : ''}
     ${ped ? `<h4 class="w3-sub">🛍️ Pedidos desde tu página</h4>
       ${sw('mostrar_pedidos', 'Recibir pedidos desde la página', 'Te llegan a la pestaña <b>📦 Pedidos</b>. No tocan tu caja ni tu inventario hasta que los cobras en Ventas.')}
       ${sw('pedido_llevar', 'Para llevar', 'El cliente lo recoge en tu local.')}
@@ -421,10 +436,10 @@ function panelMostrar(el) {
       <label class="w3-campo"><span>¿Con cuánta anticipación pueden reservar?</span>
         <select id="w3-max">${[7, 14, 21, 30, 45, 60].map(n => `<option value="${n}" ${Number(c.dias_max || 30) === n ? 'selected' : ''}>Hasta ${n} días antes</option>`).join('')}</select></label>
       <p class="w3-suave" style="font-size:13px">Las horas de atención y tus ${esc(rubroPrincipal() === 'barberia' ? 'barberos' : 'profesionales')} se toman de la <a href="agenda.html" onclick="event.preventDefault();navigate('agenda.html')">Agenda</a>.</p>` : ''}
-    <h4 class="w3-sub">Qué ${ped ? 'productos aparecen en tu menú' : cita && !cat ? 'servicios aparecen' : 'productos y servicios aparecen'}</h4>
+    ${est && !cat && !cita && !ped ? '' : `<h4 class="w3-sub">Qué ${ped ? 'productos aparecen en tu menú' : cita && !cat ? 'servicios aparecen' : 'productos y servicios aparecen'}</h4>
     <p class="w3-suave" style="margin-top:0">Quita la marca a lo que no quieras mostrar.${cita ? ' En los servicios, indica cuánto dura cada uno.' : ''}</p>
     <input class="w3-buscar" id="w3-buscar" placeholder="🔎 Buscar…" value="${esc(E.buscarProd)}">
-    <div class="w3-prods" id="w3-prods"></div>`;
+    <div class="w3-prods" id="w3-prods"></div>`}`;
   el.querySelectorAll('[data-b]').forEach(i => i.onchange = () => {
     c[i.dataset.b] = i.checked;
     if (ped && (i.dataset.b === 'pedido_llevar' || i.dataset.b === 'pedido_domicilio') && c.pedido_llevar === false && c.pedido_domicilio !== true) showToast('Si apagas "Para llevar" y "A domicilio", tu página no recibe pedidos.', 'error');
@@ -437,6 +452,8 @@ function panelMostrar(el) {
     marcarCambio();
   });
   el.querySelectorAll('[data-t]').forEach(i => i.oninput = () => { if (i.value.trim()) c[i.dataset.t] = i.value; else delete c[i.dataset.t]; marcarCambio(); });
+  const ae = el.querySelector('#w3-auto-est'); if (ae) ae.onchange = () => { s.confirmar_auto = ae.checked; marcarCambio(); panelMostrar(el); };
+  el.querySelectorAll('[data-sel]').forEach(i => i.onchange = () => { c[i.dataset.sel] = Number(i.value); marcarCambio(); });
   const au = el.querySelector('#w3-auto'); if (au) au.onchange = () => { s.confirmar_auto = au.checked; marcarCambio(); panelMostrar(el); };
   el.querySelectorAll('[data-dia]').forEach(b => b.onclick = () => {
     const i = Number(b.dataset.dia), l = new Set((c.dias_cerrados || []).map(Number));
@@ -445,7 +462,7 @@ function panelMostrar(el) {
     c.dias_cerrados = [...l].sort(); b.setAttribute('aria-pressed', String(l.has(i))); marcarCambio();
   });
   const mx = el.querySelector('#w3-max'); if (mx) mx.onchange = () => { c.dias_max = Number(mx.value); marcarCambio(); };
-  const bs = el.querySelector('#w3-buscar'); bs.oninput = () => { E.buscarProd = bs.value; listaProductos(); };
+  const bs = el.querySelector('#w3-buscar'); if (bs) bs.oninput = () => { E.buscarProd = bs.value; listaProductos(); };
   listaProductos();
 }
 function listaProductos() {

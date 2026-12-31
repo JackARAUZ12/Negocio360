@@ -6,7 +6,7 @@
 <title>Negocio360</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="/web360-publico.css?v=20261230b">
+<link rel="stylesheet" href="/web360-publico.css?v=20261230c">
 <style>
   .p404{min-height:100vh;display:grid;place-items:center;padding:24px;font:16px/1.5 system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;text-align:center}
   .p404 div{max-width:420px;display:grid;gap:12px;justify-items:center}
@@ -21,7 +21,7 @@
      sin cambiar la dirección. Si no, mostramos un aviso amable. */
   (function () {
     if (/^\/web\/[a-z0-9-]{3,50}\/?$/i.test(location.pathname)) {
-      ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', '/web360-plantillas.js?v=20261230a', '/web360-publico.js?v=20261230b'].reduce(function (p, src) {
+      ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', '/web360-plantillas.js?v=20261230a', '/web360-publico.js?v=20261230c'].reduce(function (p, src) {
         return p.then(function () { return new Promise(function (ok, mal) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = mal; document.body.appendChild(s); }); });
       }, Promise.resolve()).catch(function () { document.getElementById('w-app').innerHTML = '<div class="p404"><div><h1>Sin conexión</h1><p>No pudimos cargar la página. Revisa tu internet e intenta de nuevo.</p></div></div>'; });
     } else {

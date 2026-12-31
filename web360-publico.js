@@ -3,10 +3,12 @@
    Dirección: negocio360oficial.com/web/<negocio>   (o /web/?n=<negocio>)
    Ver/cancelar una cita: .../web/<negocio>?cita=<token>
    Ver un pedido:          .../web/<negocio>?pedido=<token>
+   Ver una reserva de hotel: .../web/<negocio>?estadia=<token>
    Vista previa del editor: /web/?preview=1 (recibe los datos por postMessage)
    Solo usa funciones públicas del servidor (web360_publico, web360_disponibilidad,
    web360_reservar, web360_mi_cita, web360_cancelar, web360_pedir, web360_mi_pedido,
-   web360_cancelar_pedido). Nada de datos internos.
+   web360_cancelar_pedido, web360_estadia_disponible, web360_reservar_estadia,
+   web360_mi_estadia, web360_cancelar_estadia). Nada de datos internos.
    ============================================================ */
 (function () {
   'use strict';
@@ -82,12 +84,13 @@
     let md = document.querySelector('meta[name=description]'); if (!md) { md = document.createElement('meta'); md.name = 'description'; document.head.appendChild(md); }
     md.content = (c.eslogan || c.sobre || titulo).slice(0, 160);
     // si la página también reserva citas y no hay productos visibles, no se muestra la sección de catálogo vacía
+    const est = datos.estadia && (datos.estadia.opciones || []).length ? datos.estadia : null;
     const cita = datos.cita, ped = datos.pedido, cat = datos.catalogo && (datos.catalogo.length || !cita || ped) ? datos.catalogo : null;
     const cerradoHoy = ped && (ped.dias_cerrados || []).map(Number).includes(new Date((ped.hoy || isoDe(new Date())) + 'T12:00:00').getDay());
     const logo = urlOk(n.logo) ? n.logo : '';
     const portada = urlOk(c.portada) ? c.portada : '';
     const heroClase = portada ? 'h-foto' : 'h-' + (t.hero || 'degradado');
-    const links = [cita && ['#reservar', 'Reservar'], cat && ['#catalogo', ped ? 'Menú' : cita ? 'Productos' : 'Catálogo'], (c.sobre || c.horario) && ['#nosotros', 'Nosotros'], (n.direccion || c.mapa) && ['#ubicacion', 'Ubicación']].filter(Boolean);
+    const links = [est && ['#hospedaje', 'Reservar'], cita && ['#reservar', 'Reservar'], cat && ['#catalogo', ped ? 'Menú' : cita ? 'Productos' : 'Catálogo'], (c.sobre || c.horario) && ['#nosotros', 'Nosotros'], (n.direccion || c.mapa) && ['#ubicacion', 'Ubicación']].filter(Boolean);
     app.innerHTML = `
       ${t.cinta ? `<div class="w-cinta">${esc(t.cinta)}</div>` : ''}
       <header class="w-top"><div class="w-cont">
@@ -101,14 +104,20 @@
           <h1 class="w-tit">${esc(titulo)}</h1>
           ${c.eslogan ? `<p class="w-eslogan">${esc(c.eslogan)}</p>` : ''}
           <div class="w-hero-ctas">
+            ${est ? `<a class="w-btn w-btn-pri" href="#hospedaje">🛏️ Reservar habitación</a>` : ''}
             ${ped ? `<a class="w-btn w-btn-pri" href="#catalogo">🛍️ Hacer mi pedido</a>` : ''}
             ${cita ? `<a class="w-btn ${ped ? 'w-btn-sec' : 'w-btn-pri'}" href="#reservar">📅 Reservar mi cita</a>` : ''}
             ${cat && !ped ? `<a class="w-btn ${cita ? 'w-btn-sec' : 'w-btn-pri'}" href="#catalogo">🛍️ Ver ${cita ? 'productos' : 'catálogo'}</a>` : ''}
-            ${wa && !(cita && cat) ? `<a class="w-btn w-btn-sec" href="https://wa.me/${wa}" target="_blank" rel="noopener">💬 Escríbenos</a>` : ''}
+            ${wa && !(cita && cat) && !(est && (cita || cat)) ? `<a class="w-btn w-btn-sec" href="https://wa.me/${wa}" target="_blank" rel="noopener">💬 Escríbenos</a>` : ''}
           </div>
           ${(c.horario || n.direccion) ? `<div class="w-chips-info">${c.horario ? `<span>🕐 ${esc(c.horario.split('\n')[0])}</span>` : ''}${n.direccion ? `<span>📍 ${esc(n.direccion.split('\n')[0])}</span>` : ''}</div>` : ''}
         </div></section>
         ${c.aviso ? `<div class="w-cont"><div class="w-aviso">📣 ${esc(c.aviso)}</div></div>` : ''}
+        ${est ? `<section class="w-sec" id="hospedaje"><div class="w-cont">
+            <div class="w-sec-cab"><div><h2 class="w-tit">Reserva tu habitación</h2><p class="w-suave">Elige tus fechas y te mostramos lo disponible.${est.hora_entrada || est.hora_salida
+              ? ' ' + esc([est.hora_entrada && 'Entrada: ' + est.hora_entrada, est.hora_salida && 'salida: ' + est.hora_salida].filter(Boolean).join(' · ')).replace(/\.?$/, '.') : ''}</p></div></div>
+            ${est.aviso ? `<div class="w-aviso" style="margin:0 0 16px">💬 ${esc(est.aviso)}</div>` : ''}
+            <div class="w-card w-res" id="w-est"></div></div></section>` : ''}
         ${cita ? `<section class="w-sec" id="reservar"><div class="w-cont">
             <div class="w-sec-cab"><div><h2 class="w-tit">Reserva tu cita</h2><p class="w-suave">Elige tu servicio, quién te atiende y la hora que te queda mejor.</p></div></div>
             <div class="w-card w-res" id="w-res"></div></div></section>` : ''}
@@ -136,6 +145,7 @@
       <div class="w-flot" id="w-flot"></div>
       ${PREVIEW ? '<div class="w-preview-aviso">Vista previa · así verán tu página</div>' : ''}`;
     if (cita) reservar();
+    if (est) estadia();
     if (cat) catalogo();
   }
 
@@ -469,6 +479,147 @@
     } catch (e) { if (!silencioso) mensaje('No pudimos abrir tu pedido', msgErr(e)); }
   }
 
+  // ---------- estadía (hotel) ----------
+  const ES = { paso: 1, entrada: null, salida: null, personas: 2, libres: null, opcion: null, clave: null, buscando: false, enviando: false };
+  const masDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDe(d); };
+  const nochesDe = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+  const fCorta = iso => new Date(iso + 'T12:00:00').toLocaleDateString('es-NI', { weekday: 'short', day: 'numeric', month: 'short' });
+  function estadia() {
+    const el = document.getElementById('w-est'); if (!el) return;
+    const E = D.estadia, hoy = E.hoy || isoDe(new Date()), wa = telWa(D.negocio.whatsapp);
+    if (!ES.entrada) { ES.entrada = masDias(hoy, 0); ES.salida = masDias(hoy, 1); }
+    const n = ES.entrada && ES.salida ? nochesDe(ES.entrada, ES.salida) : 0;
+    const pasos = `<div class="w-pasos w-pasos-2" aria-label="Paso ${ES.paso} de 2">${['Fechas y habitación', 'Tus datos'].map((t, i) => `<span class="${ES.paso === i + 1 ? 'act' : ES.paso > i + 1 ? 'hecho' : ''}">${i + 1}. ${t}</span>`).join('')}</div>`;
+    if (ES.paso === 3) {
+      const r = ES.resultado, link = `${location.origin}/web/${D.slug}?estadia=${r.token}`;
+      const msg = `Hola 👋, acabo de pedir una reserva desde su página:\n🛏️ ${r.opcion}\n📅 ${fCorta(r.entrada)} → ${fCorta(r.salida)} (${r.noches} noche${r.noches === 1 ? '' : 's'})\n👥 ${ES.personas} persona${ES.personas === 1 ? '' : 's'}\nTotal aprox.: ${din(r.total)}\n\nSeguimiento: ${link}`;
+      el.innerHTML = `<div class="w-exito"><div class="w-ok">✓</div><h3 style="margin:0">${r.estado === 'confirmada' ? '¡Reserva confirmada!' : '¡Reserva recibida!'}</h3>
+        <p class="w-suave" style="margin:0">${r.estado === 'confirmada' ? 'Te esperamos.' : 'El hotel la va a confirmar y te avisará por WhatsApp.'}</p>
+        <div class="w-resumen" style="text-align:left;width:min(420px,100%)"><b>🛏️ ${esc(r.opcion)}</b><span>📅 ${esc(fCorta(r.entrada))} → ${esc(fCorta(r.salida))} · ${r.noches} noche${r.noches === 1 ? '' : 's'}</span><span>💵 ${din(r.total)} (${din(r.tarifa)} por noche)</span></div>
+        <a class="w-btn w-btn-pri" href="${esc(link)}">Ver o cancelar mi reserva</a>
+        ${wa ? `<a class="w-btn w-btn-wa" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}">💬 Avisar al hotel por WhatsApp</a>` : ''}
+        <button type="button" class="w-btn w-btn-sec" id="we-otra">Hacer otra reserva</button></div>`;
+      el.querySelector('#we-otra').onclick = () => { Object.assign(ES, { paso: 1, libres: null, opcion: null, clave: null }); estadia(); };
+      return;
+    }
+    if (ES.paso === 2) {
+      const o = E.opciones.find(x => x.clave === ES.opcion);
+      if (!ES.clave) ES.clave = uuid();
+      let g = {}; try { g = JSON.parse(localStorage.getItem('w360_datos') || '{}'); } catch (_) {}
+      el.innerHTML = pasos + `<h3>Tus datos</h3>
+        <div class="w-resumen"><b>🛏️ ${esc(o.nombre)}</b><span>📅 ${esc(fCorta(ES.entrada))} → ${esc(fCorta(ES.salida))} · ${n} noche${n === 1 ? '' : 's'}</span>
+          <span>👥 ${ES.personas} persona${ES.personas === 1 ? '' : 's'}</span><span>💵 ${din(o.tarifa * n)} (${din(o.tarifa)} por noche)</span></div>
+        <form id="we-form" novalidate>
+          <div class="w-campo"><label for="we-nom">Tu nombre</label><input id="we-nom" autocomplete="name" maxlength="80" value="${esc(g.n || '')}"></div>
+          <div class="w-campo"><label for="we-tel">Tu WhatsApp</label><input id="we-tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="8888 8888" value="${esc(g.t || '')}"></div>
+          <div class="w-campo"><label for="we-nota">¿Algo que debamos saber? <span class="w-suave">(opcional)</span></label><textarea id="we-nota" rows="2" maxlength="300" placeholder="Ej.: llegamos de noche, cama extra"></textarea></div>
+          <div class="w-oculto" aria-hidden="true"><label>No llenar<input id="we-trampa" tabindex="-1" autocomplete="off"></label></div>
+          <div class="w-error" id="we-err" role="alert"></div>
+          <p class="w-suave" style="font-size:13px;margin:0 0 12px">No se cobra nada ahora. El pago se acuerda con el hotel.</p>
+          <div class="w-pie-paso"><button type="button" class="w-btn w-btn-sec" id="we-ant">← Atrás</button><button type="submit" class="w-btn w-btn-pri" id="we-conf">Pedir reserva</button></div>
+        </form>`;
+      el.querySelector('#we-ant').onclick = () => { ES.paso = 1; estadia(); };
+      el.querySelector('#we-form').onsubmit = ev => { ev.preventDefault(); confirmarEstadia(); };
+      el.querySelectorAll('#we-form input, #we-form textarea').forEach(i => i.addEventListener('input', () => { const e = el.querySelector('#we-err'); if (e) e.textContent = ''; }));
+      return;
+    }
+    const maxE = masDias(hoy, Number(E.dias_max) || 180);
+    el.innerHTML = pasos + `<h3>¿Cuándo nos visitas?</h3>
+      <div class="w-fechas-est">
+        <label class="w-campo"><span>Llegada</span><input type="date" id="we-ent" min="${hoy}" max="${maxE}" value="${ES.entrada}"></label>
+        <label class="w-campo"><span>Salida</span><input type="date" id="we-sal" min="${masDias(ES.entrada || hoy, 1)}" value="${ES.salida}"></label>
+        <label class="w-campo"><span>Personas</span><select id="we-per">${Array.from({ length: Math.max(...E.opciones.map(o => o.capacidad), 1) }, (_, i) => i + 1).map(i => `<option ${i === ES.personas ? 'selected' : ''}>${i}</option>`).join('')}</select></label>
+      </div>
+      <div class="w-suave" id="we-noches" style="margin:-4px 0 12px">${n > 0 ? `${n} noche${n === 1 ? '' : 's'}` : ''}</div>
+      <div class="w-error" id="we-err1" role="alert"></div>
+      <div class="w-habs" id="we-habs"></div>`;
+    const leerF = () => { ES.entrada = el.querySelector('#we-ent').value; ES.salida = el.querySelector('#we-sal').value; ES.personas = Number(el.querySelector('#we-per').value) || 1; };
+    el.querySelector('#we-ent').onchange = () => { leerF(); if (!ES.salida || ES.salida <= ES.entrada) ES.salida = masDias(ES.entrada, 1); ES.libres = null; estadia(); };
+    el.querySelector('#we-sal').onchange = () => { leerF(); ES.libres = null; estadia(); };
+    el.querySelector('#we-per').onchange = () => { leerF(); ES.libres = null; estadia(); };
+    habitaciones(n);
+  }
+  async function habitaciones(n) {
+    const box = document.getElementById('we-habs'), err = document.getElementById('we-err1'); if (!box) return;
+    const E = D.estadia, cons = ES.entrada + '|' + ES.salida + '|' + ES.personas;
+    let msg = '';
+    if (!ES.entrada || !ES.salida || n < 1) msg = 'La salida debe ser después de la llegada.';
+    else if (n > (Number(E.noches_max) || 30)) msg = `Desde la página se pueden reservar hasta ${E.noches_max} noches. Para más, escríbenos por WhatsApp.`;
+    err.textContent = msg;
+    const pintarH = () => {
+      const ops = E.opciones.filter(o => o.capacidad >= ES.personas);
+      box.innerHTML = ops.length ? ops.map(o => {
+        const lib = ES.libres && ES.libres[o.clave], sin = ES.libres && !lib;
+        return `<article class="w-hab ${sin ? 'sin' : ''}"><div class="w-hab-txt"><b>${esc(o.nombre)}</b><small>👥 Hasta ${o.capacidad} persona${o.capacidad === 1 ? '' : 's'}${o.comodidades ? ' · ' + esc(o.comodidades) : ''}</small>
+          <span class="w-hab-precio">${din(o.tarifa)} <small>/ noche</small>${n > 0 && !msg ? ` · <b>${din(o.tarifa * n)}</b> <small>por ${n} noche${n === 1 ? '' : 's'}</small>` : ''}</span></div>
+          ${msg ? '' : ES.libres == null ? '<span class="w-suave" style="font-size:13px">Buscando…</span>' : sin ? '<span class="w-agot">Sin disponibilidad</span>'
+            : `<button type="button" class="w-btn w-btn-pri" data-op="${esc(o.clave)}">Elegir${lib === 1 ? ' · ¡queda 1!' : ''}</button>`}</article>`;
+      }).join('') : `<div class="w-vacio">No tenemos habitaciones para ${ES.personas} personas. Escríbenos y te ayudamos.</div>`;
+      box.querySelectorAll('[data-op]').forEach(b => b.onclick = () => { ES.opcion = b.dataset.op; ES.paso = 2; ES.clave = null; estadia(); document.getElementById('w-est').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    };
+    if (msg) { ES.libres = null; pintarH(); return; }
+    if (ES.libres && habitaciones._ult === cons) { pintarH(); return; }
+    habitaciones._ult = cons; ES.libres = null; pintarH();
+    if (PREVIEW) { ES.libres = Object.fromEntries(E.opciones.map(o => [o.clave, o.total])); pintarH(); return; }
+    try {
+      const { data, error } = await cliente().rpc('web360_estadia_disponible', { p_slug: D.slug, p_entrada: ES.entrada, p_salida: ES.salida, p_personas: ES.personas });
+      if (habitaciones._ult !== cons) return; if (error) throw error;
+      ES.libres = Object.fromEntries((data || []).map(x => [x.clave, Number(x.libres) || 0])); pintarH();
+    } catch (e) { if (habitaciones._ult === cons) { err.textContent = msgErr(e); ES.libres = {}; pintarH(); } }
+  }
+  async function confirmarEstadia() {
+    if (ES.enviando) return;
+    const el = document.getElementById('w-est'), g = id => el.querySelector('#' + id), err = g('we-err'), b = g('we-conf');
+    const nombre = g('we-nom').value.trim(), tel = g('we-tel').value, nota = g('we-nota').value.trim();
+    err.textContent = '';
+    if (nombre.length < 2) { err.textContent = 'Escribe tu nombre.'; g('we-nom').focus(); return; }
+    if (tel.replace(/\D/g, '').length < 8) { err.textContent = 'Escribe tu número de WhatsApp.'; g('we-tel').focus(); return; }
+    if (PREVIEW) { toast('Vista previa: aquí tu cliente pediría la reserva.'); return; }
+    ES.enviando = true; b.disabled = true; b.textContent = 'Enviando…';
+    try {
+      const { data, error } = await cliente().rpc('web360_reservar_estadia', { p_slug: D.slug, p: { clave: ES.clave, opcion: ES.opcion, entrada: ES.entrada, salida: ES.salida,
+        personas: ES.personas, nombre, telefono: tel, nota, sitio_web: g('we-trampa').value } });
+      if (error) throw error;
+      try { const v = JSON.parse(localStorage.getItem('w360_datos') || '{}'); localStorage.setItem('w360_datos', JSON.stringify(Object.assign(v, { n: nombre, t: tel }))); } catch (_) {}
+      const o = D.estadia.opciones.find(x => x.clave === ES.opcion) || {};
+      ES.resultado = { token: data.token, estado: data.estado, opcion: data.opcion || o.nombre, entrada: data.entrada || ES.entrada, salida: data.salida || ES.salida,
+        noches: data.noches || nochesDe(ES.entrada, ES.salida), tarifa: data.tarifa != null ? data.tarifa : o.tarifa, total: data.total != null ? data.total : o.tarifa * nochesDe(ES.entrada, ES.salida) };
+      ES.paso = 3; ES.clave = null; estadia();
+    } catch (e) {
+      const m = msgErr(e);
+      if (/no quedan|ya no está|capacidad|máximo/i.test(m)) { ES.paso = 1; ES.libres = null; ES.clave = null; habitaciones._ult = null; estadia(); setTimeout(() => toast(m), 50); return; }
+      err.textContent = m;
+    } finally { ES.enviando = false; const bb = document.getElementById('we-conf'); if (bb) { bb.disabled = false; bb.textContent = 'Pedir reserva'; } }
+  }
+  const EST_HAB = { pendiente: ['🕐', 'Por confirmar'], confirmada: ['✅', 'Confirmada'], cancelada: ['❌', 'Cancelada'], completada: ['🎉', 'Completada'] };
+  async function miEstadia(token) {
+    aplicarDiseno('moderna'); app.innerHTML = '<div class="w-mensaje"><div class="w-cargando">Buscando tu reserva…</div></div>';
+    try {
+      const { data, error } = await cliente().rpc('web360_mi_estadia', { p_token: token });
+      if (error) throw error;
+      if (!data) { mensaje('No encontramos esa reserva', 'Revisa el enlace o escríbele al hotel.'); return; }
+      try { const pub = await cliente().rpc('web360_publico', { p_slug: data.slug }); if (pub.data) aplicarDiseno(pub.data.plantilla); } catch (_) {}
+      const e = EST_HAB[data.estado] || ['•', data.estado], wa = telWa(data.whatsapp);
+      document.title = `Tu reserva · ${data.negocio}`;
+      app.innerHTML = `<div class="w-mensaje"><div class="w-card" style="text-align:left;justify-items:stretch">
+        <div style="font-size:14px;color:var(--suave)">Tu reserva en</div><h1 class="w-tit" style="font-size:30px">${esc(data.negocio)}</h1>
+        <div class="w-estado-ped ${['cancelada'].includes(data.estado) ? 'fin' : ''}" role="status"><span style="font-size:26px">${e[0]}</span><div><b>${esc(e[1])}</b>${data.estado === 'pendiente' ? '<small>El hotel te confirmará por WhatsApp.</small>' : ''}</div></div>
+        <div class="w-resumen"><b>🛏️ ${esc(data.opcion)}</b><span>📅 Llegada: ${esc(fechaLarga(data.entrada))}${data.hora_entrada ? ' · desde ' + esc(data.hora_entrada) : ''}</span>
+          <span>📅 Salida: ${esc(fechaLarga(data.salida))}${data.hora_salida ? ' · hasta ' + esc(data.hora_salida) : ''}</span>
+          <span>🌙 ${data.noches} noche${data.noches === 1 ? '' : 's'} · 👥 ${data.personas} persona${data.personas === 1 ? '' : 's'}</span><b>Total aprox. ${din(data.total)}</b></div>
+        ${data.puede_cancelar ? '<button type="button" class="w-btn w-btn-sec" id="w-cancelar" style="color:#dc2626">Cancelar mi reserva</button>' : ''}
+        ${wa ? `<a class="w-btn w-btn-wa" href="https://wa.me/${wa}?text=${encodeURIComponent('Hola, consulto por mi reserva del ' + fechaLarga(data.entrada))}" target="_blank" rel="noopener">💬 Escribir al hotel</a>` : ''}
+        <a class="w-btn w-btn-pri" href="/web/${esc(data.slug)}">Ir a la página</a><div class="w-error" id="w-err" role="alert"></div></div></div>`;
+      const c = document.getElementById('w-cancelar');
+      if (c) c.onclick = async () => {
+        if (!confirm('¿Seguro que quieres cancelar tu reserva?')) return;
+        c.disabled = true; c.textContent = 'Cancelando…';
+        try { const r = await cliente().rpc('web360_cancelar_estadia', { p_token: token }); if (r.error) throw r.error; toast('Tu reserva fue cancelada'); miEstadia(token); }
+        catch (er) { document.getElementById('w-err').textContent = msgErr(er); c.disabled = false; c.textContent = 'Cancelar mi reserva'; }
+      };
+    } catch (e) { mensaje('No pudimos abrir tu reserva', msgErr(e)); }
+  }
+
   // ---------- mi cita ----------
   async function miCita(token) {
     aplicarDiseno('moderna');
@@ -516,6 +667,8 @@
     }
     const token = qs.get('cita');
     if (token && /^[0-9a-f-]{36}$/i.test(token)) return miCita(token);
+    const te = qs.get('estadia');
+    if (te && /^[0-9a-f-]{36}$/i.test(te)) return miEstadia(te);
     const tp = qs.get('pedido');
     if (tp && /^[0-9a-f-]{36}$/i.test(tp)) return miPedido(tp);
     const slug = slugActual();
