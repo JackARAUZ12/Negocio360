@@ -852,7 +852,7 @@
     try {
       if (PLAN && (PLAN.plan === 'negocio' || PLAN.plan === 'empresa') && !window.N360Rubro) {
         window.N360RubroCliente = client;
-        const sc = document.createElement('script'); sc.src = 'rubro-perfil.js?v=20261230d'; sc.async = true;
+        const sc = document.createElement('script'); sc.src = 'rubro-perfil.js?v=20261230e'; sc.async = true;
         document.head.appendChild(sc);
       }
     } catch (e) { console.warn('modulos-guard rubro:', e); }

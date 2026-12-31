@@ -752,12 +752,19 @@
     const monto         = parseFloat(document.getElementById('gasto-monto').value);
     const fecha         = document.getElementById('gasto-fecha').value || todayISO();
     const metodoId      = document.getElementById('gasto-metodo').value;
-    const observaciones = document.getElementById('gasto-obs').value.trim();
+    let observaciones   = document.getElementById('gasto-obs').value.trim();
     const empleado      = document.getElementById('gasto-empleado')?.value.trim() || null;
 
     if (!concepto)            { showToast('El concepto es requerido','error'); return; }
     if (!monto || monto <= 0) { showToast('El monto debe ser mayor a 0','error'); return; }
     if (categoria==='Salarios' && !empleado) { showToast('Indica el nombre del empleado','error'); return; }
+
+    // Plan Empresa: si el dueño lo configuró, un gasto grande que sale de Caja ahora necesita el visto bueno de un administrador.
+    if (window.N360Aprob && (tipo === 'inmediato' || !!document.getElementById('gasto-pagar-ya')?.checked)) {
+      const ap = await N360Aprob.revisar(_sb, 'salida_caja', { monto, resumen: `Gasto de C$ ${monto.toFixed(2)}: ${concepto}${categoria ? ' (' + categoria + ')' : ''}`, detalle: { origen: 'gastos', categoria } });
+      if (!ap.ok) return;
+      if (ap.por) observaciones = [observaciones, N360Aprob.nota(ap)].filter(Boolean).join(' · ');
+    }
 
     // Obligatorio solo si hay Caja Chica abierta hoy — si no la hay,
     // el select ni se muestra y origenCaja queda null (comportamiento

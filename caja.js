@@ -873,11 +873,18 @@ async function saveMovimiento() {
   const monto        = parseFloat(document.getElementById('mov-monto').value);
   const metodoPagoId = document.getElementById('mov-metodo').value;
   const notaOtra     = window.N360MonedaAlterna ? N360MonedaAlterna.nota('mov-monto', document.getElementById('mov-flujo')?.value === 'EGRESO' ? 'Salió en' : 'Entró en') : '';
-  const observaciones= [document.getElementById('mov-obs').value.trim(), notaOtra].filter(Boolean).join(' · ');
+  let observaciones  = [document.getElementById('mov-obs').value.trim(), notaOtra].filter(Boolean).join(' · ');
   const fecha        = document.getElementById('mov-fecha').value || todayISO();
 
   if (!concepto)        { showToast('El concepto es requerido', 'error'); return; }
   if (!monto || monto <= 0) { showToast('El monto debe ser mayor a 0', 'error'); return; }
+
+  // Plan Empresa: si el dueño lo configuró, una salida grande de Caja necesita el visto bueno de un administrador.
+  if (window.N360Aprob && flujo === 'EGRESO') {
+    const ap = await N360Aprob.revisar(sbClient, 'salida_caja', { monto, resumen: `Salida de Caja de C$ ${monto.toFixed(2)}: ${concepto}`, detalle: { origen: 'caja', tipo } });
+    if (!ap.ok) return;
+    if (ap.por) observaciones = [observaciones, N360Aprob.nota(ap)].filter(Boolean).join(' · ');
+  }
 
   const metodoPago       = STATE.metodosPago.find(m => m.id === metodoPagoId);
   const metodoPagoNombre = metodoPago?.nombre || 'Efectivo';

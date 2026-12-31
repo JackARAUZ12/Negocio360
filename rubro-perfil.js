@@ -142,8 +142,19 @@
         it.innerHTML = ICONO_WEB + '<span class="nav-label">Mi página web</span>';
         if (ref) ref.insertAdjacentElement('afterend', it); else nav.prepend(it);
       }
+      // Aprobaciones del dueño (plan Empresa)
+      const items2 = [...nav.querySelectorAll('.nav-item')];
+      if (!items2.some(el => /aprobaciones\.html/.test(ruta(el)))) {
+        const web = items2.find(el => /web360\.html/.test(ruta(el)));
+        const ap = document.createElement('div');
+        ap.className = 'nav-item'; ap.dataset.tooltip = 'Aprobaciones';
+        ap.setAttribute('onclick', "navigate('aprobaciones.html')");
+        ap.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span class="nav-label">Aprobaciones</span>';
+        if (web) web.insertAdjacentElement('afterend', ap); else nav.prepend(ap);
+      }
     }
     const archivo = (location.pathname.split('/').pop() || 'dashboard.html');
+    if (/^(dashboard\.html)?$/.test(archivo)) avisoAprobaciones();
     if (!/^(dashboard\.html|agenda\.html|hotel-reservaciones\.html)?$/.test(archivo)) return;
     try {
       const { data } = await client.rpc('web360_mi_sitio');
@@ -162,6 +173,24 @@
         + (/agenda\.html$/.test(archivo) ? 'Búscalas en la agenda (dicen <b>🌐 Reservada desde tu página web</b>), ábrelas y cambia el estado a <b>Confirmada</b>.' : '<a href="agenda.html" style="font-weight:700">Ir a la agenda</a>'));
       if (!partes.length) return;
       a.innerHTML = partes.join('<br>');
+      const ref = cont.querySelector('#rb-hoy') || cont.querySelector('.greeting-row');
+      if (ref) ref.insertAdjacentElement('afterend', a); else cont.prepend(a);
+    } catch (_) {}
+  }
+
+  // Dashboard: solicitudes de aprobación esperando (solo lo ve el administrador o el dueño sin perfiles)
+  async function avisoAprobaciones() {
+    try {
+      const pf = JSON.parse(sessionStorage.getItem('n360_perfil_activo') || 'null');
+      if (pf && pf.tipo !== 'admin') return;
+      const { data } = await client.rpc('aprob_bandeja', { p_vista: 'pendientes' });
+      const n = data && data.pendientes;
+      if (!n || document.getElementById('rb-aprob')) return;
+      const cont = document.getElementById('content'); if (!cont) return;
+      const a = document.createElement('div');
+      a.id = 'rb-aprob'; a.setAttribute('role', 'status');
+      a.style.cssText = 'margin:0 0 14px;padding:12px 14px;border-radius:12px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.4);font-size:14px;line-height:1.45';
+      a.innerHTML = `✅ Tienes <b>${n}</b> solicitud${n === 1 ? '' : 'es'} esperando tu aprobación. <a href="aprobaciones.html" style="font-weight:700">Revisar ahora</a>`;
       const ref = cont.querySelector('#rb-hoy') || cont.querySelector('.greeting-row');
       if (ref) ref.insertAdjacentElement('afterend', a); else cont.prepend(a);
     } catch (_) {}

@@ -1143,8 +1143,16 @@ async function anularVenta() {
   const id = S.ventaDetalleId;
   if (!id) return;
 
-  const motivoAnular = (document.getElementById('anular-motivo')?.value || '').trim();
+  let motivoAnular = (document.getElementById('anular-motivo')?.value || '').trim();
   if (motivoAnular.length < 3) { showToast('Escribe por qué se anula la venta (queda en el reporte).', 'error'); document.getElementById('anular-motivo')?.focus(); return; }
+  // Plan Empresa: si el dueño lo configuró, anular una venta necesita el visto bueno de un administrador.
+  if (window.N360Aprob) {
+    const vAp = (S.ventas || []).find(v => v.id === id);
+    const ap = await N360Aprob.revisar(sb, 'anular', { monto: vAp ? Number(vAp.total) || 0 : 0, ref: id,
+      resumen: `Anular la venta ${vAp && vAp.numero_venta ? vAp.numero_venta : ''}${vAp ? ' de ' + fmt(vAp.total) : ''} · Motivo: ${motivoAnular}`.replace(/\s+/g, ' '), detalle: { venta_id: id } });
+    if (!ap.ok) return;
+    if (ap.por) motivoAnular = `${motivoAnular} · ${N360Aprob.nota(ap)}`;
+  }
 
   // Candado: anular SIN descontar de Caja deja ese dinero sumando en Caja aunque la
   // venta ya no exista. Solo es correcto si el dinero de verdad se quedó en el negocio.
@@ -5441,13 +5449,21 @@ function abrirDescuentoGeneral() {
   document.addEventListener('keydown', esc2);
   o.addEventListener('mousedown', (e) => { if (e.target === o) cerrar(); });
   o.querySelector('#dg-x').onclick = cerrar; o.querySelector('#dg-cancelar').onclick = cerrar;
-  o.querySelector('#dg-aplicar').onclick = () => {
+  o.querySelector('#dg-aplicar').onclick = async () => {
     const c = calcular();
     if (c.err) { o.querySelector('#dg-error').textContent = c.err; return; }
     if (!(c.v > 0) || !(c.desc > 0)) { o.querySelector('#dg-error').textContent = 'Escribe un descuento mayor que cero (o usa "Quitar").'; return; }
     // Descuentos grandes (la mitad o más de la factura): se pide confirmar para evitar un error de dedo.
     if (base > 0 && c.desc >= base * 0.5 && !confirm(`El descuento es de ${fmt(c.desc)} (${Math.round(c.desc / base * 100)}% de la factura). ¿Confirmas?`)) return;
-    S.descGeneral = { modo, valor: c.v, motivo: (o.querySelector('#dg-motivo').value || '').trim().slice(0, 80) };
+    let motivoDg = (o.querySelector('#dg-motivo').value || '').trim().slice(0, 80);
+    // Plan Empresa: si el dueño lo configuró, un descuento grande necesita el visto bueno de un administrador.
+    if (window.N360Aprob) {
+      const pct = base > 0 ? Math.round(c.desc / base * 10000) / 100 : 0;
+      const ap = await N360Aprob.revisar(sb, 'descuento', { pct, monto: c.desc, resumen: `Descuento de ${pct}% (${fmt(c.desc)}) en una venta de ${fmt(base)}${motivoDg ? ' · ' + motivoDg : ''}`, detalle: { pct, monto: c.desc, base } });
+      if (!ap.ok) return;
+      if (ap.por) motivoDg = ((motivoDg ? motivoDg + ' · ' : '') + N360Aprob.nota(ap)).slice(0, 120);
+    }
+    S.descGeneral = { modo, valor: c.v, motivo: motivoDg };
     cerrar();
     calcularResumen();
   };
@@ -6618,6 +6634,15 @@ async function _confirmarVentaInterno(conImpresion) {
   if (!S.carrito.length) { showToast('El carrito está vacío', 'error'); return; }
   // "¿Con cuánto paga?": si se escribió un monto menor a lo que se cobra, no se confirma.
   if (window.N360Vuelto) { const eVu = N360Vuelto.error('nv'); if (eVu) { showToast(eVu, 'error'); return; } }
+
+  // Plan Empresa: si el dueño lo configuró, una venta al fiado grande necesita el visto bueno de un administrador.
+  if (window.N360Aprob && (S.metodoPagoId === 'fiado' || S.metodoPagoId === 'credito')) {
+    const totAp = Number(S._resumen?.total) || 0;
+    const cliAp = (S.clienteId && S.clienteNombre) || '';
+    const ap = await N360Aprob.revisar(sb, 'fiado', { monto: totAp, resumen: `Venta al ${S.metodoPagoId === 'credito' ? 'crédito' : 'fiado'} de ${fmt(totAp)}${cliAp ? ' a ' + cliAp : ''}`, detalle: { total: totAp, cliente: cliAp } });
+    if (!ap.ok) return;
+    // quién autorizó queda en Aprobaciones (historial)
+  }
 
   // Agroservicio: candado de precio mínimo (el servidor también lo revisa). Aviso antes de gastar un número de venta.
   if (S.empresaConfig?.usa_modulo_agro === true && S.empresaConfig?.agro_permitir_bajo_costo !== true) {
