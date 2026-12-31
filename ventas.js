@@ -971,6 +971,9 @@ async function abrirDetalle(ventaId) {
   // Mostrar/ocultar botón anular
   const btnAnular = document.getElementById('btn-anular-venta');
   if (btnAnular) btnAnular.style.display = venta.estado==='completada' ? '' : 'none';
+  // 💳 Corregir forma de pago: solo ventas completadas de contado (crédito y fiado se cobran en su módulo).
+  const btnCorregirPago = document.getElementById('btn-corregir-pago');
+  if (btnCorregirPago) btnCorregirPago.style.display = (venta.estado === 'completada' && !esVentaACredito(venta) && window.N360CorregirPago) ? '' : 'none';
 
   try {
     const { data: items } = await sb.from('venta_detalles').select('*')

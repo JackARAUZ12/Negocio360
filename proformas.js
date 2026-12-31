@@ -1487,6 +1487,20 @@ async function verDetalleProf(id) {
 /* =====================================================
    CONVERTIR A VENTA — misma secuencia que confirmarVenta() en ventas.js
 ===================================================== */
+// ➗ Pago separado al convertir (efectivo + transferencia, etc.): cada parte entra a Caja con su método y su banco.
+let _psConv = null;
+async function bancosPagoSeparadoProf() {
+  try {
+    const { data } = await sbClient.from('bancos').select('id,nombre,moneda').eq('auth_user_id', STATE.userId).eq('activo', true).order('created_at');
+    return data || [];
+  } catch (_) { return []; }
+}
+function psConvertir() {
+  if (!window.N360PagoSeparado) return null;
+  if (!_psConv) _psConv = N360PagoSeparado.crear({ id: 'convertir', select: 'cv-metodo-pago', verbo: 'entra',
+    total: () => Number(STATE.proformaActual?.total) || 0, bancos: bancosPagoSeparadoProf, ocultar: ['cv-wrap-banco'] });
+  return _psConv;
+}
 function abrirConvertirAVenta(id) {
   const p = STATE.proformas.find(x => x.id === id);
   if (!p) return;
@@ -1497,12 +1511,15 @@ function abrirConvertirAVenta(id) {
   (async () => { const w = document.getElementById('cv-atendido-wrap'); if (!w) return; w.innerHTML = '';
     if (window.N360Atendido) { try { await N360Atendido.cargar(sbClient, STATE.userId); w.innerHTML = N360Atendido.bloque('cv-atendido'); } catch (_) {} } })();
   const wB = document.getElementById('cv-wrap-banco'); if (wB) wB.style.display = 'none';
-  loadMetodosPago().then(() => onCambiarMetodoConvertir());
+  loadMetodosPago().then(() => { onCambiarMetodoConvertir(); const ps = psConvertir(); if (ps) { ps.reset(); ps.montar(); const z = document.getElementById('ps-convertir-zona'); if (z) z.style.display = ''; } });
   const avisoAnt = document.getElementById('cv-anticipo'); if (avisoAnt) { avisoAnt.style.display = 'none'; avisoAnt.textContent = ''; }
   if (STATE.empresaConfig?.usa_modulo_certificados === true && avisoAnt) {
     sbClient.rpc('proforma_anticipo_resumen', { p_proforma_id: p.id }).then(({ data }) => {
       const ap = Number(data?.aplicable) || 0;
-      if (ap > 0) { avisoAnt.style.display = ''; avisoAnt.textContent = `💵 Esta proforma tiene un anticipo cobrado. Se aplicará ${fmt(ap)} como pago; en Caja se registra solo lo que falta cobrar (${fmt(Math.max(0, Number(p.total) - ap))}).`; }
+      if (ap > 0) {
+        avisoAnt.style.display = ''; avisoAnt.textContent = `💵 Esta proforma tiene un anticipo cobrado. Se aplicará ${fmt(ap)} como pago; en Caja se registra solo lo que falta cobrar (${fmt(Math.max(0, Number(p.total) - ap))}). El pago separado no está disponible con anticipo.`;
+        const ps = psConvertir(); if (ps) ps.desactivar(); const z = document.getElementById('ps-convertir-zona'); if (z) z.style.display = 'none';
+      }
     }).catch(() => {});
   }
   openModal('modal-convertir-venta');
@@ -1858,6 +1875,23 @@ async function finalizarConversionProforma(ventaId, proformaId, metodoId, metodo
   return { data: null, error: ultimo };
 }
 
+// Igual que la anterior, pero con varios métodos de pago (pago separado). Repetible sin duplicar nada.
+async function finalizarConversionProformaPartes(ventaId, proformaId, partes) {
+  const args = { p_venta_id: ventaId, p_proforma_id: proformaId, p_partes: partes,
+    p_convertido_por: (typeof obtenerNombrePerfilActivo === 'function' && obtenerNombrePerfilActivo()) || STATE.currentUser?.nombre || null };
+  let ultimo = null;
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise(r => setTimeout(r, i === 1 ? 700 : 1500));
+    try {
+      const { data, error } = await sbClient.rpc('proforma_finalizar_conversion_partes', args);
+      if (!error) return { data, error: null };
+      ultimo = error;
+      if (error.code && !/^(08|57|53|40)/.test(error.code) && error.code !== 'PGRST301') break;
+    } catch (e) { ultimo = e; }
+  }
+  return { data: null, error: ultimo };
+}
+
 // Al abrir Proformas: si alguna venta de proforma quedó a medias (se cortó
 // la conexión justo después de crearla), se termina de registrar sola.
 let conversionesRevisadas = false;
@@ -1868,7 +1902,12 @@ async function completarConversionesIncompletas() {
     const { data, error } = await sbClient.rpc('proforma_conversiones_incompletas');
     if (error || !data || !data.length) return;
     for (const c of data) {
-      const r = await finalizarConversionProforma(c.venta_id, c.proforma_id, c.metodo_pago_id, c.metodo_pago_nombre, null);
+      let partesGuardadas = null;
+      try { partesGuardadas = JSON.parse(localStorage.getItem('n360_conv_partes_' + c.venta_id) || 'null'); } catch (_) {}
+      const r = partesGuardadas
+        ? await finalizarConversionProformaPartes(c.venta_id, c.proforma_id, partesGuardadas)
+        : await finalizarConversionProforma(c.venta_id, c.proforma_id, c.metodo_pago_id, c.metodo_pago_nombre, null);
+      if (!r.error && partesGuardadas) { try { localStorage.removeItem('n360_conv_partes_' + c.venta_id); } catch (_) {} }
       if (!r.error) showToast(`✅ Se terminó de registrar la venta ${c.numero_venta} (proforma ${c.numero_proforma}), que había quedado incompleta`);
       else console.warn('No se pudo completar', c.numero_venta, r.error);
     }
@@ -1931,6 +1970,18 @@ async function confirmarConvertirAVenta() {
     }
     const totalAnticipo = certsAnticipo.reduce((t, c) => t + c.monto, 0);
 
+    // ➗ Pago separado: se valida ANTES de crear la venta (suma exacta, banco de cada parte). Con anticipo no se ofrece.
+    const psC = psConvertir();
+    let partesConv = null, nombreSeparado = null;
+    if (psC && psC.activo()) {
+      if (totalAnticipo > 0) { errEl.textContent = 'El pago separado no está disponible cuando la proforma tiene un anticipo aplicado.'; return; }
+      const vps = await psC.validar(Number(p.total) || 0);
+      if (!vps.ok) { errEl.textContent = vps.msg; return; }
+      partesConv = vps.lineas.map(l => ({ metodo_id: l.metodoId, banco_id: l.bancoId || null, monto: l.monto }));
+      nombreSeparado = psC.nombreMetodo(vps.lineas);
+    }
+    const metodoNombreVenta = nombreSeparado || metodoNombre;
+
     // ---- B: número de venta ----
     const numeroVenta = null;   // Numeración sin saltos (20-dic-2026): el número de factura lo pone la base AL GUARDAR la venta.
 
@@ -1940,7 +1991,7 @@ async function confirmarConvertirAVenta() {
       cliente_id: p.cliente_id || null, cliente_nombre: p.cliente_nombre,
       fecha: todayISO(), subtotal: p.subtotal, descuento: p.descuento, impuesto: p.impuesto,
       total: p.total, costo_total: p.costo_total,
-      metodo_pago_id: metodoId, metodo_pago_nombre: metodoNombre + (totalAnticipo > 0 ? ' + Certificado de regalo' : ''),
+      metodo_pago_id: partesConv ? null : metodoId, metodo_pago_nombre: metodoNombreVenta + (totalAnticipo > 0 ? ' + Certificado de regalo' : ''),
       estado: 'completada',
       observaciones: totalAnticipo > 0
         ? [p.observaciones, `Anticipo aplicado ${certsAnticipo.map(c => c.codigo).join(', ')}: ${fmt(totalAnticipo)}`].filter(Boolean).join(' · ')
@@ -2029,7 +2080,15 @@ async function confirmarConvertirAVenta() {
     // aquí y, si la página se cerraba o se caía el internet a la mitad,
     // quedaba la venta a medias (caso V-000848, 21-oct-2026). Ahora es todo
     // o nada, y se puede repetir sin duplicar.
-    const fin = await finalizarConversionProforma(ventaId, p.id, metodoId, metodoNombre, bancoConvId);
+    let fin;
+    if (partesConv) {
+      // Se guardan las partes por si la conexión se corta: al abrir Proformas se termina con las MISMAS partes.
+      try { localStorage.setItem('n360_conv_partes_' + ventaId, JSON.stringify(partesConv)); } catch (_) {}
+      fin = await finalizarConversionProformaPartes(ventaId, p.id, partesConv);
+      if (!fin.error) { try { localStorage.removeItem('n360_conv_partes_' + ventaId); } catch (_) {} }
+    } else {
+      fin = await finalizarConversionProforma(ventaId, p.id, metodoId, metodoNombre, bancoConvId);
+    }
     if (fin.error) {
       errEl.textContent = `La venta ${ventaPayload.numero_venta} se creó, pero no se terminó de registrar el inventario y la Caja (${fin.error.message || 'sin conexión'}). NO la vuelvas a convertir: se completa sola al abrir Proformas otra vez.`;
       await Promise.allSettled([loadProformas(), loadKPIsProf()]);
@@ -2050,7 +2109,7 @@ async function confirmarConvertirAVenta() {
       numero: ventaPayload.numero_venta, clienteId: p.cliente_id || null, cliente: (p.cliente_nombre || 'Consumidor Final'),
       fecha: todayISO(), usuario: STATE.currentUser?.nombre || STATE.userEmail,
       items: detallesConCombo, subtotal: p.subtotal, descuento: p.descuento || 0,
-      impuesto: p.impuesto || 0, total: p.total, metodo: metodoNombre,
+      impuesto: p.impuesto || 0, total: p.total, metodo: metodoNombreVenta,
       origenProforma: p.numero_proforma,
       atendido: (STATE.empresaConfig?.comprobante_atendido === true && ventaPayload.atendido_por) ? ventaPayload.atendido_por : '',
     });
@@ -2074,7 +2133,7 @@ async function confirmarConvertirAVenta() {
         cliente_id: p.cliente_id || null,
         subtotal: p.subtotal, descuento: p.descuento, impuesto: p.impuesto,
         iva_porcentaje: p.iva_activo ? p.iva_porcentaje : 0, total: p.total,
-        metodo_pago: metodoNombre, observaciones: `Generado a partir de la proforma ${p.numero_proforma}`,
+        metodo_pago: metodoNombreVenta, observaciones: `Generado a partir de la proforma ${p.numero_proforma}`,
         atendido_por: (STATE.empresaConfig?.comprobante_atendido === true && ventaPayload.atendido_por) ? ventaPayload.atendido_por : '',
         empresaNombre: STATE.empresaConfig?.nombre_comercial || STATE.currentUser?.nombre_negocio || 'Mi Negocio',
         empresaDireccion: STATE.empresaConfig?.direccion || '',
