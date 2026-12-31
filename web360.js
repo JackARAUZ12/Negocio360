@@ -396,12 +396,20 @@ function panelTextos(el) {
 
 // ---- Qué mostrar ----
 function panelMostrar(el) {
-  const s = E.s, c = s.contenido, cat = E.modos.includes('catalogo'), cita = E.modos.includes('cita'), ped = E.modos.includes('pedido'), est = E.modos.includes('estadia');
+  const s = E.s, c = s.contenido, cat = E.modos.includes('catalogo'), cita = E.modos.includes('cita'), ped = E.modos.includes('pedido'), est = E.modos.includes('estadia'), con = E.modos.includes('consulta');
+  const rubs = E.rubros || [], conAgua = con && (rubs.includes('agua_potable') || rubs.includes('mensajeria')), conFlete = con && rubs.includes('transporte');
   const sw = (k, t, d) => `<label class="w3-switch"><input type="checkbox" data-b="${k}" ${c[k] !== false ? 'checked' : ''}><span></span><div><b>${t}</b>${d ? `<div class="w3-suave">${d}</div>` : ''}</div></label>`;
   const cerrados = (c.dias_cerrados || []).map(Number);
   const swF = (k, t, d) => `<label class="w3-switch"><input type="checkbox" data-b="${k}" ${c[k] === true ? 'checked' : ''}><span></span><div><b>${t}</b>${d ? `<div class="w3-suave">${d}</div>` : ''}</div></label>`;
   const diasHtml = `<div class="w3-campo"><span>Días que NO atiendes</span><div class="w3-dias">${DIAS.map((d, i) => `<button type="button" data-dia="${i}" aria-pressed="${cerrados.includes(i)}">${d}</button>`).join('')}</div></div>`;
   el.innerHTML = `
+    ${con ? `<h4 class="w3-sub">🔎 Consultas desde tu página</h4>
+      ${conAgua ? sw('mostrar_consulta', rubs.includes('agua_potable') ? 'Consulta de recibo de agua' + (rubs.includes('mensajeria') ? ' y rastreo de envíos' : '') : 'Rastreo de envíos',
+          rubs.includes('agua_potable') ? 'El abonado escribe su código y los últimos 4 números de su teléfono, y ve su saldo. Solo se muestra su primer nombre; nadie puede ver datos de otros.'
+                                        : 'Con el número de envío y los últimos 4 números del teléfono, abre el rastreo (sin direcciones ni teléfonos).') : ''}
+      ${conFlete ? sw('mostrar_flete', 'Formulario para cotizar flete', 'El cliente escribe origen, destino y carga, y te llega por WhatsApp.') : ''}
+      <label class="w3-campo"><span>Aviso <small class="w3-cuenta">(opcional)</small></span><input data-t="consulta_aviso" maxlength="160" placeholder="Ej.: Paga en la oficina o por transferencia al BAC 123456" value="${esc(c.consulta_aviso || '')}"></label>
+      ${rubs.includes('agua_potable') ? '<p class="w3-suave" style="font-size:13px">Para que un abonado pueda consultar, debe tener su teléfono registrado en <b>Agua potable → Abonados</b>.</p>' : ''}` : ''}
     ${est ? `<h4 class="w3-sub">🛏️ Reservas de habitación</h4>
       ${sw('mostrar_estadias', 'Recibir reservas desde la página', 'Llegan a <b>Hotel → Reservaciones</b> como "Pendiente", marcadas con 🌐. No se cobra nada: el pago lo acuerdas tú.')}
       <label class="w3-switch"><input type="checkbox" id="w3-auto-est" ${s.confirmar_auto ? 'checked' : ''}><span></span><div><b>Confirmar las reservas automáticamente</b><div class="w3-suave">${s.confirmar_auto ? 'Cada reserva queda confirmada al instante.' : 'Tú confirmas cada reserva en Reservaciones (recomendado).'}</div></div></label>
@@ -436,7 +444,7 @@ function panelMostrar(el) {
       <label class="w3-campo"><span>¿Con cuánta anticipación pueden reservar?</span>
         <select id="w3-max">${[7, 14, 21, 30, 45, 60].map(n => `<option value="${n}" ${Number(c.dias_max || 30) === n ? 'selected' : ''}>Hasta ${n} días antes</option>`).join('')}</select></label>
       <p class="w3-suave" style="font-size:13px">Las horas de atención y tus ${esc(rubroPrincipal() === 'barberia' ? 'barberos' : 'profesionales')} se toman de la <a href="agenda.html" onclick="event.preventDefault();navigate('agenda.html')">Agenda</a>.</p>` : ''}
-    ${est && !cat && !cita && !ped ? '' : `<h4 class="w3-sub">Qué ${ped ? 'productos aparecen en tu menú' : cita && !cat ? 'servicios aparecen' : 'productos y servicios aparecen'}</h4>
+    ${(est || con) && !cat && !cita && !ped ? '' : `<h4 class="w3-sub">Qué ${ped ? 'productos aparecen en tu menú' : cita && !cat ? 'servicios aparecen' : 'productos y servicios aparecen'}</h4>
     <p class="w3-suave" style="margin-top:0">Quita la marca a lo que no quieras mostrar.${cita ? ' En los servicios, indica cuánto dura cada uno.' : ''}</p>
     <input class="w3-buscar" id="w3-buscar" placeholder="🔎 Buscar…" value="${esc(E.buscarProd)}">
     <div class="w3-prods" id="w3-prods"></div>`}`;

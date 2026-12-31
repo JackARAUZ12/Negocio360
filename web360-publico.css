@@ -228,3 +228,13 @@ a{color:inherit}
 .w-campo select{width:100%;padding:13px 14px;border-radius:calc(var(--radio) * .5 + 6px);border:1.5px solid var(--borde);background:var(--fondo);font-size:16px;color:var(--texto);font-family:inherit}
 .w-fechas-est .w-campo>span{margin-bottom:0}
 .w-fechas-est input[type=date]{min-height:50px;color:var(--texto)}
+
+/* ---------- consultas ---------- */
+.w-consultas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px;align-items:start}
+.w-consultas .w-dos{grid-template-columns:1fr 1fr;gap:10px}
+.w-tabla-ped{display:grid;border:1px solid var(--borde);border-radius:calc(var(--radio) * .5 + 6px);overflow:hidden}
+.w-tabla-ped>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--borde)}
+.w-tabla-ped>div:last-child{border-bottom:0}
+.w-tabla-ped span{display:flex;flex-direction:column;gap:2px}
+.w-tabla-ped small{color:var(--suave);font-size:12.5px}
+@media (max-width:420px){ .w-consultas .w-dos{grid-template-columns:1fr} }

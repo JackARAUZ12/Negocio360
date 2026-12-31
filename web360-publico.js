@@ -8,7 +8,8 @@
    Solo usa funciones públicas del servidor (web360_publico, web360_disponibilidad,
    web360_reservar, web360_mi_cita, web360_cancelar, web360_pedir, web360_mi_pedido,
    web360_cancelar_pedido, web360_estadia_disponible, web360_reservar_estadia,
-   web360_mi_estadia, web360_cancelar_estadia). Nada de datos internos.
+   web360_mi_estadia, web360_cancelar_estadia, web360_consultar_agua,
+   web360_rastrear_envio). Nada de datos internos.
    ============================================================ */
 (function () {
   'use strict';
@@ -85,12 +86,13 @@
     md.content = (c.eslogan || c.sobre || titulo).slice(0, 160);
     // si la página también reserva citas y no hay productos visibles, no se muestra la sección de catálogo vacía
     const est = datos.estadia && (datos.estadia.opciones || []).length ? datos.estadia : null;
+    const con = datos.consulta || null;
     const cita = datos.cita, ped = datos.pedido, cat = datos.catalogo && (datos.catalogo.length || !cita || ped) ? datos.catalogo : null;
     const cerradoHoy = ped && (ped.dias_cerrados || []).map(Number).includes(new Date((ped.hoy || isoDe(new Date())) + 'T12:00:00').getDay());
     const logo = urlOk(n.logo) ? n.logo : '';
     const portada = urlOk(c.portada) ? c.portada : '';
     const heroClase = portada ? 'h-foto' : 'h-' + (t.hero || 'degradado');
-    const links = [est && ['#hospedaje', 'Reservar'], cita && ['#reservar', 'Reservar'], cat && ['#catalogo', ped ? 'Menú' : cita ? 'Productos' : 'Catálogo'], (c.sobre || c.horario) && ['#nosotros', 'Nosotros'], (n.direccion || c.mapa) && ['#ubicacion', 'Ubicación']].filter(Boolean);
+    const links = [con && ['#consulta', con.agua ? 'Mi recibo' : con.envios ? 'Rastrear' : 'Cotizar'], est && ['#hospedaje', 'Reservar'], cita && ['#reservar', 'Reservar'], cat && ['#catalogo', ped ? 'Menú' : cita ? 'Productos' : 'Catálogo'], (c.sobre || c.horario) && ['#nosotros', 'Nosotros'], (n.direccion || c.mapa) && ['#ubicacion', 'Ubicación']].filter(Boolean);
     app.innerHTML = `
       ${t.cinta ? `<div class="w-cinta">${esc(t.cinta)}</div>` : ''}
       <header class="w-top"><div class="w-cont">
@@ -104,15 +106,22 @@
           <h1 class="w-tit">${esc(titulo)}</h1>
           ${c.eslogan ? `<p class="w-eslogan">${esc(c.eslogan)}</p>` : ''}
           <div class="w-hero-ctas">
+            ${con && con.agua ? `<a class="w-btn w-btn-pri" href="#consulta">💧 Consultar mi recibo</a>` : ''}
+            ${con && con.envios ? `<a class="w-btn ${con.agua ? 'w-btn-sec' : 'w-btn-pri'}" href="#consulta">📦 Rastrear mi envío</a>` : ''}
+            ${con && con.flete ? `<a class="w-btn ${con.agua || con.envios ? 'w-btn-sec' : 'w-btn-pri'}" href="#consulta">🚚 Cotizar flete</a>` : ''}
             ${est ? `<a class="w-btn w-btn-pri" href="#hospedaje">🛏️ Reservar habitación</a>` : ''}
             ${ped ? `<a class="w-btn w-btn-pri" href="#catalogo">🛍️ Hacer mi pedido</a>` : ''}
             ${cita ? `<a class="w-btn ${ped ? 'w-btn-sec' : 'w-btn-pri'}" href="#reservar">📅 Reservar mi cita</a>` : ''}
             ${cat && !ped ? `<a class="w-btn ${cita ? 'w-btn-sec' : 'w-btn-pri'}" href="#catalogo">🛍️ Ver ${cita ? 'productos' : 'catálogo'}</a>` : ''}
-            ${wa && !(cita && cat) && !(est && (cita || cat)) ? `<a class="w-btn w-btn-sec" href="https://wa.me/${wa}" target="_blank" rel="noopener">💬 Escríbenos</a>` : ''}
+            ${wa && !(cita && cat) && !(est && (cita || cat)) && !(con && [con.agua, con.envios, con.flete].filter(Boolean).length > 1) ? `<a class="w-btn w-btn-sec" href="https://wa.me/${wa}" target="_blank" rel="noopener">💬 Escríbenos</a>` : ''}
           </div>
           ${(c.horario || n.direccion) ? `<div class="w-chips-info">${c.horario ? `<span>🕐 ${esc(c.horario.split('\n')[0])}</span>` : ''}${n.direccion ? `<span>📍 ${esc(n.direccion.split('\n')[0])}</span>` : ''}</div>` : ''}
         </div></section>
         ${c.aviso ? `<div class="w-cont"><div class="w-aviso">📣 ${esc(c.aviso)}</div></div>` : ''}
+        ${con ? `<section class="w-sec" id="consulta"><div class="w-cont">
+            <div class="w-sec-cab"><div><h2 class="w-tit">${con.agua ? 'Consulta tu recibo' : con.envios ? 'Rastrea tu envío' : 'Cotiza tu flete'}</h2><p class="w-suave">${con.agua || con.envios ? 'Tus datos están protegidos: solo tú puedes verlos con tus números.' : 'Cuéntanos qué necesitas mover y te respondemos por WhatsApp.'}</p></div></div>
+            ${con.aviso ? `<div class="w-aviso" style="margin:0 0 16px">💬 ${esc(con.aviso)}</div>` : ''}
+            <div class="w-consultas">${con.agua ? '<div class="w-card w-res" id="wc-agua"></div>' : ''}${con.envios ? '<div class="w-card w-res" id="wc-envio"></div>' : ''}${con.flete ? '<div class="w-card w-res" id="wc-flete"></div>' : ''}</div></div></section>` : ''}
         ${est ? `<section class="w-sec" id="hospedaje"><div class="w-cont">
             <div class="w-sec-cab"><div><h2 class="w-tit">Reserva tu habitación</h2><p class="w-suave">Elige tus fechas y te mostramos lo disponible.${est.hora_entrada || est.hora_salida
               ? ' ' + esc([est.hora_entrada && 'Entrada: ' + est.hora_entrada, est.hora_salida && 'salida: ' + est.hora_salida].filter(Boolean).join(' · ')).replace(/\.?$/, '.') : ''}</p></div></div>
@@ -146,6 +155,7 @@
       ${PREVIEW ? '<div class="w-preview-aviso">Vista previa · así verán tu página</div>' : ''}`;
     if (cita) reservar();
     if (est) estadia();
+    if (con) { if (con.agua) consultaAgua(); if (con.envios) consultaEnvio(); if (con.flete) cotizarFlete(); }
     if (cat) catalogo();
   }
 
@@ -618,6 +628,104 @@
         catch (er) { document.getElementById('w-err').textContent = msgErr(er); c.disabled = false; c.textContent = 'Cancelar mi reserva'; }
       };
     } catch (e) { mensaje('No pudimos abrir tu reserva', msgErr(e)); }
+  }
+
+  // ---------- consultas (agua potable, mensajería, transporte) ----------
+  const ESTADO_AB = { activo: ['🟢', 'Servicio activo'], cortado: ['🔴', 'Servicio cortado'], pausado: ['⏸️', 'Servicio en pausa'] };
+  const mesDe = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('es-NI', { month: 'long', year: 'numeric' }) : '';
+  function consultaAgua(res) {
+    const el = document.getElementById('wc-agua'); if (!el) return;
+    const wa = telWa(D.negocio.whatsapp);
+    if (res) {
+      const e = ESTADO_AB[res.estado] || ['•', res.estado || ''];
+      const msg = `Hola 👋, quiero pagar mi recibo de agua.\nCódigo: ${res.codigo}\nTotal pendiente: ${din(res.total)}`;
+      el.innerHTML = `<h3>💧 Hola, ${esc(res.nombre || 'abonado')}</h3>
+        <div class="w-resumen"><span>Código <b>${esc(res.codigo)}</b>${res.sector ? ' · ' + esc(res.sector) : ''}</span><span>${e[0]} ${esc(e[1])}</span>${Number(res.cuota) > 0 ? `<span>Cuota mensual: ${din(res.cuota)}</span>` : ''}</div>
+        ${(res.pendientes || []).length ? `<div class="w-tabla-ped">${res.pendientes.map(p => `<div><span>${esc(p.concepto)}${p.periodo ? ` <small>${esc(mesDe(p.periodo))}</small>` : ''}${p.vence ? `<small>Vence ${esc(fechaLarga(p.vence))}</small>` : ''}</span><b>${din(p.pendiente)}</b></div>`).join('')}</div>`
+          : '<div class="w-estado-ped"><span style="font-size:24px">✅</span><div><b>¡Estás al día!</b><small>No tienes pagos pendientes.</small></div></div>'}
+        <div class="w-totales" style="margin:12px 0"><b>Total pendiente</b><b>${din(res.total)}</b>${Number(res.saldo_favor) > 0 ? `<span>Saldo a tu favor</span><span>${din(res.saldo_favor)}</span>` : ''}</div>
+        ${res.ultimo_pago ? `<p class="w-suave" style="margin:0 0 12px;font-size:14px">Último pago: ${din(res.ultimo_pago.monto)} el ${esc(fechaLarga(res.ultimo_pago.fecha))}.</p>` : ''}
+        <div class="w-pie-paso">${wa && Number(res.total) > 0 ? `<a class="w-btn w-btn-wa" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}">💬 Quiero pagar</a>` : ''}<button type="button" class="w-btn w-btn-sec" id="wc-agua-otra">Consultar otro</button></div>`;
+      el.querySelector('#wc-agua-otra').onclick = () => consultaAgua();
+      return;
+    }
+    el.innerHTML = `<h3>💧 Mi recibo de agua</h3>
+      <form id="wc-agua-f" novalidate>
+        <div class="w-campo"><label for="wc-cod">Código de abonado</label><input id="wc-cod" maxlength="30" autocapitalize="characters" autocomplete="off" placeholder="Está en tu recibo"></div>
+        <div class="w-campo"><label for="wc-dig">Últimos 4 números de tu teléfono</label><input id="wc-dig" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000"></div>
+        <div class="w-error" id="wc-agua-err" role="alert"></div>
+        <button type="submit" class="w-btn w-btn-pri" id="wc-agua-b" style="width:100%">Consultar</button>
+        <p class="w-suave" style="font-size:12.5px;margin:10px 0 0">¿No te funciona? Puede que no tengamos tu teléfono registrado: escríbenos y lo agregamos.</p>
+      </form>`;
+    const f = el.querySelector('#wc-agua-f'), dig = el.querySelector('#wc-dig');
+    dig.oninput = () => { dig.value = dig.value.replace(/\D/g, '').slice(0, 4); };
+    f.onsubmit = async ev => {
+      ev.preventDefault();
+      const err = el.querySelector('#wc-agua-err'), b = el.querySelector('#wc-agua-b'), cod = el.querySelector('#wc-cod').value.trim();
+      err.textContent = '';
+      if (!cod) { err.textContent = 'Escribe tu código de abonado.'; return; }
+      if (!/^\d{4}$/.test(dig.value)) { err.textContent = 'Escribe los últimos 4 números de tu teléfono.'; return; }
+      if (PREVIEW) { toast('Vista previa: aquí tu abonado vería su saldo.'); return; }
+      b.disabled = true; b.textContent = 'Consultando…';
+      try {
+        const { data, error } = await cliente().rpc('web360_consultar_agua', { p_slug: D.slug, p_codigo: cod, p_digitos: dig.value });
+        if (error) throw error;
+        if (!data || !data.ok) { err.textContent = (data && data.mensaje) || 'No encontramos un recibo con esos datos.'; return; }
+        consultaAgua(data);
+      } catch (e) { err.textContent = msgErr(e); }
+      finally { const bb = el.querySelector('#wc-agua-b'); if (bb) { bb.disabled = false; bb.textContent = 'Consultar'; } }
+    };
+  }
+  function consultaEnvio() {
+    const el = document.getElementById('wc-envio'); if (!el) return;
+    el.innerHTML = `<h3>📦 Rastrear mi envío</h3>
+      <form id="wc-env-f" novalidate>
+        <div class="w-campo"><label for="wc-num">Número de envío</label><input id="wc-num" maxlength="30" autocapitalize="characters" autocomplete="off" placeholder="Ej.: ENV-000123 o 123"></div>
+        <div class="w-campo"><label for="wc-dig2">Últimos 4 números del teléfono <span class="w-suave">(de quien envía o recibe)</span></label><input id="wc-dig2" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000"></div>
+        <div class="w-error" id="wc-env-err" role="alert"></div>
+        <button type="submit" class="w-btn w-btn-pri" id="wc-env-b" style="width:100%">Rastrear</button>
+      </form>`;
+    const dig = el.querySelector('#wc-dig2');
+    dig.oninput = () => { dig.value = dig.value.replace(/\D/g, '').slice(0, 4); };
+    el.querySelector('#wc-env-f').onsubmit = async ev => {
+      ev.preventDefault();
+      const err = el.querySelector('#wc-env-err'), b = el.querySelector('#wc-env-b'), num = el.querySelector('#wc-num').value.trim();
+      err.textContent = '';
+      if (!num) { err.textContent = 'Escribe el número de tu envío.'; return; }
+      if (!/^\d{4}$/.test(dig.value)) { err.textContent = 'Escribe los últimos 4 números del teléfono.'; return; }
+      if (PREVIEW) { toast('Vista previa: aquí se abriría el rastreo del envío.'); return; }
+      b.disabled = true; b.textContent = 'Buscando…';
+      try {
+        const { data, error } = await cliente().rpc('web360_rastrear_envio', { p_slug: D.slug, p_numero: num, p_digitos: dig.value });
+        if (error) throw error;
+        if (!data || !data.ok || !/^[0-9a-f]{40}$/.test(data.token || '')) { err.textContent = (data && data.mensaje) || 'No encontramos un envío con esos datos.'; return; }
+        location.href = '/rastreo.html#t=' + data.token;
+      } catch (e) { err.textContent = msgErr(e); }
+      finally { const bb = el.querySelector('#wc-env-b'); if (bb) { bb.disabled = false; bb.textContent = 'Rastrear'; } }
+    };
+  }
+  function cotizarFlete() {
+    const el = document.getElementById('wc-flete'); if (!el) return;
+    const wa = telWa(D.negocio.whatsapp);
+    el.innerHTML = `<h3>🚚 Cotizar flete</h3>
+      <form id="wc-fl-f" novalidate>
+        <div class="w-dos"><div class="w-campo"><label for="wf-o">Desde</label><input id="wf-o" maxlength="80" placeholder="Ciudad o lugar"></div><div class="w-campo"><label for="wf-d">Hasta</label><input id="wf-d" maxlength="80" placeholder="Ciudad o lugar"></div></div>
+        <div class="w-campo"><label for="wf-c">¿Qué vas a mover?</label><textarea id="wf-c" rows="2" maxlength="300" placeholder="Ej.: 20 sacos de café, unas 2 toneladas"></textarea></div>
+        <div class="w-dos"><div class="w-campo"><label for="wf-f">¿Para cuándo?</label><input id="wf-f" type="date" min="${isoDe(new Date())}"></div><div class="w-campo"><label for="wf-n">Tu nombre</label><input id="wf-n" maxlength="80" autocomplete="name"></div></div>
+        <div class="w-error" id="wf-err" role="alert"></div>
+        <button type="submit" class="w-btn w-btn-wa" style="width:100%">💬 Pedir cotización por WhatsApp</button>
+      </form>`;
+    el.querySelector('#wc-fl-f').onsubmit = ev => {
+      ev.preventDefault();
+      const g = id => el.querySelector('#' + id).value.trim(), err = el.querySelector('#wf-err');
+      err.textContent = '';
+      if (!g('wf-o') || !g('wf-d')) { err.textContent = 'Escribe desde dónde y hasta dónde.'; return; }
+      if (!g('wf-c')) { err.textContent = 'Cuéntanos qué vas a mover.'; return; }
+      if (!wa) { err.textContent = 'Este negocio no tiene WhatsApp registrado.'; return; }
+      const msg = `Hola 👋, quiero cotizar un flete:\n📍 Desde: ${g('wf-o')}\n📍 Hasta: ${g('wf-d')}\n📦 Carga: ${g('wf-c')}${g('wf-f') ? '\n📅 Fecha: ' + fechaLarga(g('wf-f')) : ''}${g('wf-n') ? '\n👤 ' + g('wf-n') : ''}`;
+      if (PREVIEW) { toast('Vista previa: aquí se abriría WhatsApp con la cotización.'); return; }
+      window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    };
   }
 
   // ---------- mi cita ----------
