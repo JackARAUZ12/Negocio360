@@ -1190,6 +1190,47 @@
           <div class="cfg-status" id="mu-status"></div>
         </div>
 
+        <!-- ANIMACIÓN DE BIENVENIDA (solo este dispositivo) -->
+        <div class="cfg-card fade-in stagger-1" id="cfg-bienvenida">
+          <div class="cfg-card-header">
+            <div class="cfg-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            </div>
+            <div>
+              <div class="cfg-card-title">Animación de bienvenida</div>
+              <div class="cfg-card-desc">La animación del logotipo de Negocio360 que aparece al entrar al sistema. Si la apagas, entras directo. Se guarda solo en este dispositivo (celular o computadora).</div>
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div>
+              <div class="cfg-row-label">Mostrar la animación al entrar</div>
+              <div class="cfg-row-sub" id="bv-row-sub">Encendida</div>
+            </div>
+            <label class="cfg-switch">
+              <input type="checkbox" id="bv-toggle" checked />
+              <span class="cfg-switch-track"></span>
+            </label>
+          </div>
+          <div class="cfg-status" id="bv-status"></div>
+        </div>
+        <script>
+        (function () {
+          var CLAVE = 'n360_bienvenida_apagada';
+          var t = document.getElementById('bv-toggle'), sub = document.getElementById('bv-row-sub'), st = document.getElementById('bv-status');
+          function pintar() { sub.textContent = t.checked ? 'Encendida: se muestra una vez cada vez que entras.' : 'Apagada: entras directo al sistema en este dispositivo.'; }
+          try { t.checked = localStorage.getItem(CLAVE) !== '1'; } catch (_) {}
+          pintar();
+          t.addEventListener('change', function () {
+            try {
+              if (t.checked) localStorage.removeItem(CLAVE); else localStorage.setItem(CLAVE, '1');
+              st.textContent = t.checked ? '✓ La animación volverá a aparecer la próxima vez que entres.' : '✓ Listo: ya no verás la animación en este dispositivo.';
+              st.className = 'cfg-status show ok';
+            } catch (_) { st.textContent = 'No se pudo guardar en este dispositivo.'; st.className = 'cfg-status show err'; t.checked = !t.checked; }
+            pintar();
+          });
+        })();
+        </script>
+
         <!-- LOTES Y VENCIMIENTOS -->
         <div class="cfg-card fade-in stagger-1">
           <div class="cfg-card-header">

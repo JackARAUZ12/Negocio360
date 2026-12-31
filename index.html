@@ -2,6 +2,23 @@
 <html lang="es" data-theme="light">
 <head>
 <meta charset="UTF-8">
+<script>
+  // App de Android de Negocio360 (31 dic 2026): al ABRIR la app, ir directo al sistema
+  // (login.html, que con sesión activa entra solo al Dashboard / selector de usuarios).
+  // Solo dentro de la ventana web de Android, al arrancar (sin página anterior), y nunca
+  // en los navegadores internos de Facebook, Instagram, TikTok, etc. ?web=1 muestra la página.
+  (function () {
+    try {
+      var ua = navigator.userAgent || '', q = (location.search || '').toLowerCase();
+      if (q.indexOf('web=1') !== -1) return;
+      var nativo = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+      var ventanaAndroid = /Android/i.test(ua) && /; wv\)/.test(ua) &&
+        !/FBAN|FBAV|FB_IAB|FBIOS|Instagram|musical_ly|Bytedance|TikTok|Line\/|Snapchat|Twitter|LinkedInApp|Pinterest|MicroMessenger|GSA\/|Telegram|WhatsApp|Messenger/i.test(ua);
+      var alArrancar = !document.referrer || /jackarauz12\.github\.io/i.test(document.referrer);
+      if ((nativo || ventanaAndroid) && alArrancar) location.replace('login.html' + (location.hash || ''));
+    } catch (e) {}
+  })();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="color-scheme" content="only light">
 <link rel="stylesheet" href="movil-sin-zoom.css?v=20261021c" />

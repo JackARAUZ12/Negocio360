@@ -35,6 +35,61 @@
    ============================================================ */
 (function () {
   /* ============================================================
+     "SALTAR SIEMPRE" (31 dic 2026)
+     Junto al botón "Saltar" de cualquier escena aparece "Saltar siempre".
+     Guarda en ESTE dispositivo (localStorage) que ya no se quiere ver la
+     animación. Se vuelve a activar en Configuración → "Animación de bienvenida".
+     No llama al servidor ni toca nada del negocio.
+     ============================================================ */
+  var CLAVE_APAGADA = 'n360_bienvenida_apagada';
+
+  function avisoSaltarSiempre() {
+    try {
+      var t = document.createElement('div');
+      t.id = 'n360-siempre-aviso';
+      t.setAttribute('role', 'status');
+      t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100001;max-width:min(92vw,440px);' +
+        'background:#0d1428;color:#fff;font:500 14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:12px 18px;border-radius:12px;' +
+        'box-shadow:0 10px 30px rgba(0,0,0,.25);text-align:center;transition:opacity .4s';
+      t.textContent = 'Listo: ya no verás la animación en este dispositivo. Puedes volver a activarla en Configuración.';
+      document.body.appendChild(t);
+      setTimeout(function () { t.style.opacity = '0'; }, 4200);
+      setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 4800);
+    } catch (_) {}
+  }
+
+  function ponerSaltarSiempre() {
+    try {
+      var el = document.getElementById('n360-welcome');
+      if (!el || document.getElementById('n360SaltarSiempre')) return;
+      var skip = el.querySelector('button[id$="Skip"]');
+      if (!skip) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'n360SaltarSiempre';
+      b.className = skip.className + ' n360-siempre';
+      b.textContent = 'Saltar siempre';
+      b.title = 'No mostrar más esta animación en este dispositivo';
+      skip.parentNode.insertBefore(b, skip.nextSibling);
+      var ubicar = function () {
+        try {
+          var cs = getComputedStyle(skip);
+          b.style.top = (skip.offsetTop + skip.offsetHeight + 8) + 'px';
+          b.style.right = cs.right;
+          b.style.fontSize = '12px';
+        } catch (_) {}
+      };
+      ubicar();
+      if (window.requestAnimationFrame) requestAnimationFrame(ubicar);
+      b.addEventListener('click', function () {
+        try { localStorage.setItem(CLAVE_APAGADA, '1'); } catch (_) {}
+        avisoSaltarSiempre();
+        skip.click();
+      });
+    } catch (_) { /* si algo falla, queda solo el "Saltar" de siempre */ }
+  }
+
+  /* ============================================================
      TEMPORADA HALLOWEEN (20 oct – 2 nov): "La noche de Negocio360"
      Escena propia (~8 s), con las MISMAS reglas que la bienvenida
      normal: solo en pantallas de entrada, una vez por sesion y por
@@ -1418,6 +1473,12 @@ canvas.nb-dust { position: absolute; inset: 0; width: 100%; height: 100%; opacit
       .some(function (p) { return archivo.indexOf(p.replace('.html', '')) === 0; });
     if (!esEntrada) return;
 
+    // 1b. La persona eligió "Saltar siempre" (o la apagó en Configuración) en ESTE dispositivo.
+    //     Para verla igual una vez de prueba: ?bienvenida=… en la URL.
+    try {
+      if (localStorage.getItem(CLAVE_APAGADA) === '1' && (location.search || '').toLowerCase().indexOf('bienvenida=') === -1) return;
+    } catch (_) { /* si no se puede leer, se muestra como siempre */ }
+
     // 2. Ya se vio en esta sesion: no se repite al navegar (clave POR usuario).
     var clave = 'n360_welcome_visto';
     try {
@@ -1442,17 +1503,18 @@ canvas.nb-dust { position: absolute; inset: 0; width: 100%; height: 100%; opacit
 
     // Temporada navideña (3 nov – 6 ene): escena propia, mismas reglas.
     // Año Nuevo (28 dic – 6 ene): escena propia de medianoche, mismas reglas.
-    if (esAnioNuevo()) { escenaAnioNuevo(REDUCIDO); return; }
+    if (esAnioNuevo()) { escenaAnioNuevo(REDUCIDO); ponerSaltarSiempre(); return; }
 
-    if (esNavidad()) { escenaNavidad(REDUCIDO); return; }
+    if (esNavidad()) { escenaNavidad(REDUCIDO); ponerSaltarSiempre(); return; }
 
     // Temporada de Halloween (20 oct – 2 nov): escena propia, mismas reglas.
-    if (esHalloween()) { escenaHalloween(REDUCIDO); return; }
+    if (esHalloween()) { escenaHalloween(REDUCIDO); ponerSaltarSiempre(); return; }
 
     // Resto del año (fuera de Halloween y Octubre Rosa): escena blanca de apertura.
     // Para ver la anterior (dial azul): agregar ?bienvenida=dial a la URL.
     var verDial = false; try { verDial = (location.search || '').toLowerCase().indexOf('bienvenida=dial') !== -1; } catch (_) {}
-    if (!ROSA && !verDial) { escenaBlanca(REDUCIDO); return; }
+    if (!ROSA && !verDial) { escenaBlanca(REDUCIDO); ponerSaltarSiempre(); return; }
+    setTimeout(ponerSaltarSiempre, 0);   // escena del dial / Octubre Rosa (se arma más abajo)
 
     /* ---------------- Tiempos (ms) ---------------- */
     var T = {
