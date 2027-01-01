@@ -520,7 +520,7 @@ canvas.hw-sky { z-index: 0; } canvas.hw-fx { z-index: 6; }
     try {
       var q = (location.search || '').toLowerCase();
       if (q.indexOf('bienvenida=anonuevo') !== -1) return true;
-      if (/bienvenida=(normal|halloween|dial|navidad)/.test(q)) return false;
+      if (/bienvenida=(normal|halloween|dial|navidad|verano)/.test(q)) return false;
       var d = new Date(), m = d.getMonth(), dia = d.getDate();
       return (m === 11 && dia >= 28) || (m === 0 && dia <= 6);
     } catch (_) { return false; }
@@ -788,6 +788,338 @@ canvas.hw-sky { z-index: 0; } canvas.hw-fx { z-index: 6; }
   }
 
   /* ============================================================
+     VERANO 2027 (1 – 31 ene): "Amanecer de verano"
+     Escena (~8.2 s) con las MISMAS reglas que las demas: solo en
+     pantallas de entrada, una vez por sesion y por usuario, boton
+     "Saltar" (+ "Saltar siempre"), tecla Esc, cierre de seguridad a
+     los 10.5 s, respeta "reducir animaciones" y, si algo falla, se
+     quita sola sin tocar el sistema. No guarda nada ni llama al servidor.
+     GUION:
+       0.0 s  Cielo de madrugada que se aclara a dorado; mar con olas,
+              hojas de palmera que entran por las esquinas, gaviotas.
+       0.15 s El sol sale del horizonte (1.5 s) y empieza a girar su
+              corona de rayos; destellos del sol sobre el agua.
+       1.5 s  El logo aparece dentro del sol: aro de luz y chispas.
+       2.3 s  "Negocio360"; 2.7 s "Feliz" escrito a mano;
+       3.0 s  "2027" sube numero por numero con degradado de atardecer;
+       3.9 s  destello que barre el año.
+       4.3 s  "Controla tu negocio" -> "Vende mas" -> "Gana mas".
+       8.2 s  Cierre suave que revela el sistema.
+     Prueba en cualquier fecha: agregar ?bienvenida=verano a la URL
+     (y &anio=2028 para otro año).
+     ============================================================ */
+  function esVerano() {
+    try {
+      var q = (location.search || '').toLowerCase();
+      if (q.indexOf('bienvenida=verano') !== -1) return true;
+      if (/bienvenida=(normal|halloween|dial|navidad|anonuevo)/.test(q)) return false;
+      return new Date().getMonth() === 0;          // todo enero
+    } catch (_) { return false; }
+  }
+
+  function escenaVerano(REDUCIDO) {
+    var T = { cielo: 60, sol: 150, rayos: 1100, logo: 1500, nombre: 2300, feliz: 2700, anio: 3000, brillo: 3900, fraseA: 4300, fraseB: 5100, fraseC: 5900, saludo: 6300, salir: 8200, seguridad: 10500 };
+    var LOGO = 'negocio360-isotipo.png';
+    try {
+      if (!document.getElementById('n360-vr-font')) {
+        var lf = document.createElement('link'); lf.id = 'n360-vr-font'; lf.rel = 'stylesheet';
+        lf.href = 'https://fonts.googleapis.com/css2?family=Great+Vibes&family=Sora:wght@700;800&display=swap'; document.head.appendChild(lf);
+      }
+    } catch (_) { /* sin letra especial */ }
+
+    var hoy = new Date(), ANIO = hoy.getFullYear();
+    try { var mm = (location.search || '').match(/anio=(\d{4})/i); if (mm) ANIO = +mm[1]; } catch (_) {}
+
+    var style = document.createElement('style');
+    style.id = 'n360-welcome-style';
+    style.textContent = `
+#n360-welcome.vr { position: fixed; inset: 0; z-index: 100000; overflow: hidden; color: #fff; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --L: min(25vh, 42vw, 205px); --D: calc(var(--L) * 1.75); --Y: 32vh; --HZ: calc(var(--Y) + var(--D) * .34);
+  --oro: #ffd27a; --coral: #ff7a59;
+  background: linear-gradient(180deg, #061a3d 0%, #0c3a72 34%, #2a6fb0 var(--HZ), #0b4f7e var(--HZ), #06304f 100%);
+  opacity: 0; transition: opacity .6s ease; -webkit-tap-highlight-color: transparent; }
+#n360-welcome.vr.vr-on { opacity: 1; }
+#n360-welcome.vr.vr-exit { opacity: 0; transition: opacity .9s ease; pointer-events: none; }
+/* amanecer: una capa cálida que aparece encima del cielo frío */
+.vr-alba { position: absolute; left: 0; right: 0; top: 0; height: var(--HZ); pointer-events: none; opacity: 0; transition: opacity 2.2s ease;
+  background: linear-gradient(180deg, #0f4b8c 0%, #3f8fd0 38%, #ffb27a 78%, #ffd9a0 100%); }
+#n360-welcome.vr-cielo .vr-alba { opacity: 1; }
+.vr-halo { position: absolute; left: 50%; top: var(--Y); width: calc(var(--D) * 3.2); height: calc(var(--D) * 2.2); transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255,214,140,.55), rgba(255,160,90,.18) 55%, transparent 78%); opacity: 0; transition: opacity 1.6s ease .4s; }
+#n360-welcome.vr-sol .vr-halo { opacity: 1; }
+/* mar */
+.vr-mar { position: absolute; left: 0; right: 0; top: var(--HZ); bottom: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,190,120,.42) 0%, rgba(30,120,170,.0) 22%), linear-gradient(180deg, #0f6a9c 0%, #0a4a75 45%, #062f4d 100%); }
+.vr-hz { position: absolute; left: 0; right: 0; top: var(--HZ); height: 1px; background: linear-gradient(90deg, transparent, rgba(255,236,196,.95) 30%, #fff 50%, rgba(255,236,196,.95) 70%, transparent); box-shadow: 0 0 12px 2px rgba(255,214,150,.55); opacity: 0; transition: opacity 1s ease .3s; pointer-events: none; }
+#n360-welcome.vr-cielo .vr-hz { opacity: 1; }
+.vr-olas { position: absolute; left: 0; right: 0; bottom: 0; height: 16vh; pointer-events: none; }
+.vr-olas svg { position: absolute; left: 0; bottom: 0; width: 200%; height: 100%; }
+.vr-olas .o1 { animation: vr-ola 9s linear infinite; opacity: .5; }
+.vr-olas .o2 { animation: vr-ola 13s linear infinite reverse; opacity: .35; bottom: -1.5vh; }
+.vr-olas .o3 { animation: vr-ola 7s linear infinite; opacity: .9; bottom: -5vh; }
+@keyframes vr-ola { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.vr-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+/* palmeras (siluetas en las esquinas) */
+.vr-palma { position: absolute; top: -2px; width: min(46vw, 44vh, 380px); height: min(46vw, 44vh, 380px); pointer-events: none; opacity: 0; transition: opacity 1.2s ease, transform 1.6s cubic-bezier(.2,.8,.2,1); }
+.vr-palma.iz { left: -2px; transform: translate(-14%, -14%) rotate(-6deg); }
+.vr-palma.de { right: -2px; transform: translate(14%, -14%) scaleX(-1) rotate(-6deg); }
+#n360-welcome.vr-cielo .vr-palma { opacity: 1; }
+#n360-welcome.vr-cielo .vr-palma.iz { transform: none; }
+#n360-welcome.vr-cielo .vr-palma.de { transform: scaleX(-1); }
+.vr-palma svg { width: 100%; height: 100%; overflow: visible; }
+.vr-palma g { transform-origin: 0 0; animation: vr-mece 5.5s ease-in-out infinite; }
+.vr-palma.de g { animation-duration: 6.3s; animation-delay: -1.4s; }
+@keyframes vr-mece { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(2.6deg); } }
+/* sol */
+.vr-stage { position: absolute; left: 50%; top: var(--Y); width: var(--D); height: var(--D); transform: translate(-50%, -50%); }
+.vr-solbox { position: absolute; left: calc(var(--D) * -.8); right: calc(var(--D) * -.8); top: calc(var(--D) * -.6); height: calc(var(--D) * 1.44); overflow: hidden; pointer-events: none; }   /* corta justo en el horizonte */
+.vr-solbox .in { position: absolute; left: 50%; top: calc(var(--D) * .6); width: var(--D); height: var(--D); margin-left: calc(var(--D) / -2); }
+.vr-sun { position: absolute; left: 50%; top: 50%; width: 94%; height: 94%; margin: -47% 0 0 -47%; border-radius: 50%; transform: translateY(95%);
+  background: radial-gradient(circle at 50% 42%, #fffaf0 0%, #fff0c4 30%, #ffd36b 62%, #ff9f45 100%);
+  box-shadow: 0 0 60px 18px rgba(255,200,110,.55), 0 0 160px 50px rgba(255,150,80,.28); }
+#n360-welcome.vr-sol .vr-sun { transform: translateY(0); transition: transform 1.5s cubic-bezier(.22,.7,.2,1); }
+.vr-rayos { position: absolute; left: 50%; top: 50%; width: 190%; height: 190%; margin: -95% 0 0 -95%; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255,236,180,.30) 0deg 5deg, rgba(255,236,180,0) 5deg 15deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 40%, #000 46%, rgba(0,0,0,.55) 70%, transparent 100%); mask: radial-gradient(closest-side, transparent 40%, #000 46%, rgba(0,0,0,.55) 70%, transparent 100%); }
+#n360-welcome.vr-rayos-on .vr-rayos { opacity: 1; transition: opacity 1.4s ease; animation: vr-gira 40s linear infinite; }
+@keyframes vr-gira { to { transform: rotate(360deg); } }
+/* logo */
+.vr-logo { position: absolute; left: 50%; top: 50%; width: var(--L); height: var(--L); transform: translate(-50%, -50%) scale(.3); opacity: 0; }
+.vr-logo .med { position: absolute; inset: -9%; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #ffffff 0%, #fffaf0 55%, #ffe8c2 100%);
+  box-shadow: 0 0 0 2px rgba(255,214,140,.95), 0 0 0 7px rgba(255,214,140,.25), 0 16px 44px rgba(120,50,0,.35), 0 0 80px 10px rgba(255,200,120,.45); }
+.vr-logo img { position: relative; width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 12px rgba(20,60,160,.25)); }
+#n360-welcome.vr-logo-on .vr-logo { animation: vr-logo 1s cubic-bezier(.2,1.3,.3,1) both; }
+@keyframes vr-logo { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.3) rotate(-40deg); } 55% { opacity: 1; } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); } }
+.vr-aro { position: absolute; left: 50%; top: 50%; width: var(--D); height: var(--D); margin: calc(var(--D) / -2) 0 0 calc(var(--D) / -2); border-radius: 50%; border: 3px solid rgba(255,240,200,.95); opacity: 0; pointer-events: none; }
+#n360-welcome.vr-logo-on .vr-aro { animation: vr-aro 1.3s cubic-bezier(.15,.7,.25,1) both; }
+#n360-welcome.vr-logo-on .vr-aro.b { animation-delay: .2s; border-color: rgba(255,150,100,.75); }
+@keyframes vr-aro { 0% { opacity: .95; transform: scale(.2); } 100% { opacity: 0; transform: scale(2.6); } }
+/* textos */
+.vr-lower { position: absolute; left: 0; right: 0; top: calc(var(--HZ) + 3.2vh); text-align: center; padding: 0 16px; }
+.vr-name { margin: 0; font-weight: 800; letter-spacing: -.01em; font-size: clamp(18px, 3.4vh, 26px); line-height: 1.1; color: rgba(255,255,255,.95); opacity: 0; transform: translateY(8px); transition: opacity .6s ease, transform .6s ease; text-shadow: 0 2px 14px rgba(0,30,60,.5); }
+.vr-name .n { color: var(--oro); }
+#n360-welcome.vr-nombre .vr-name { opacity: 1; transform: none; }
+.vr-titulo { display: flex; align-items: baseline; justify-content: center; gap: .18em; margin: .35vh 0 0; line-height: 1; white-space: nowrap; }
+.vr-feliz { font-family: 'Great Vibes', 'Snell Roundhand', 'Brush Script MT', cursive; font-size: clamp(40px, min(9.5vh, 15vw), 92px); line-height: 1.15; padding: 0 .08em;
+  color: #fff6e2; text-shadow: 0 4px 18px rgba(255,170,90,.55); clip-path: inset(-25% 100% -25% 0); }
+#n360-welcome.vr-feliz-on .vr-feliz { clip-path: inset(-25% -4% -25% 0); transition: clip-path 1s cubic-bezier(.3,.6,.2,1); }
+.vr-anio { position: relative; display: inline-flex; font: 800 clamp(44px, min(10.5vh, 17vw), 104px)/1 'Sora', 'Inter', system-ui, sans-serif; letter-spacing: -.02em; }
+.vr-anio b { display: inline-block; font-weight: 800; opacity: 0; transform: translateY(.45em);
+  background: linear-gradient(180deg, #fff3c9 0%, #ffd27a 38%, #ff9f45 70%, #ff6f5b 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 6px 18px rgba(255,120,70,.35)); }
+#n360-welcome.vr-anio-on .vr-anio b { animation: vr-dig .7s cubic-bezier(.2,.9,.25,1) both; animation-delay: var(--d); }
+@keyframes vr-dig { 0% { opacity: 0; transform: translateY(.45em); } 100% { opacity: 1; transform: none; } }
+.vr-anio i { position: absolute; top: -10%; bottom: -10%; left: -30%; width: 22%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.85), transparent); transform: skewX(-18deg); opacity: 0; mix-blend-mode: overlay; pointer-events: none; }
+#n360-welcome.vr-brillo .vr-anio i { animation: vr-barre 1.1s ease-in-out both; }
+@keyframes vr-barre { 0% { left: -30%; opacity: 0; } 20% { opacity: 1; } 100% { left: 120%; opacity: 0; } }
+.vr-say { position: relative; height: 30px; margin-top: 1.4vh; }
+.vr-say p { position: absolute; left: 0; right: 0; margin: 0; font-size: clamp(15px, 2.5vh, 20px); font-weight: 600; letter-spacing: .02em; color: rgba(235,245,255,.95); opacity: 0; transform: translateY(8px); transition: opacity .45s ease, transform .45s ease; text-shadow: 0 2px 12px rgba(0,30,60,.5); }
+.vr-say p.in { opacity: 1; transform: none; } .vr-say p.out { opacity: 0; transform: translateY(-8px); }
+.vr-say p.fin { color: var(--oro); font-weight: 800; }
+.vr-greet { margin: 1.1vh 0 0; min-height: 18px; font-size: clamp(12px, 1.9vh, 15px); color: rgba(210,232,250,.85); opacity: 0; transition: opacity .6s ease; }
+.vr-greet.on { opacity: 1; }
+.vr-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.1); z-index: 3; }
+.vr-fill { height: 100%; width: 0; background: linear-gradient(90deg, #35b6d8, #ffd27a, #ff7a59); transition: width .2s linear; }
+.vr-skip { position: absolute; top: 14px; right: 18px; z-index: 5; background: rgba(6,30,60,.28); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: 7px 16px; font: 600 13px/1 inherit; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.vr-skip:hover { background: rgba(6,30,60,.45); } .vr-skip:focus-visible { outline: 2px solid var(--oro); outline-offset: 2px; }
+@media (max-width: 560px) { .vr-skip { right: 12px; top: 10px; } }
+@media (max-height: 520px) {
+  #n360-welcome.vr { --L: min(26vh, 120px); --Y: 29vh; }
+  .vr-name { font-size: clamp(15px, 5vh, 20px); } .vr-feliz { font-size: clamp(30px, 11vh, 56px); } .vr-anio { font-size: clamp(32px, 12vh, 62px); }
+  .vr-say { height: 22px; margin-top: 0; } .vr-say p { font-size: 14px; } .vr-greet { font-size: 11px; min-height: 13px; }
+  .vr-olas { height: 12vh; }
+}
+#n360-welcome.vr-quieto, #n360-welcome.vr-quieto * { transition: none !important; animation: none !important; }
+#n360-welcome.vr-quieto .vr-anio b { opacity: 1; transform: none; }
+`;
+    document.head.appendChild(style);
+
+    /* ---- Palmera: hojas que salen de una corona fuera de pantalla ---- */
+    function hoja(ang, largo, caida) {   // una hoja de palma: nervio curvo + foliolos
+      var a = ang * Math.PI / 180, x0 = 0, y0 = 0;
+      var x2 = Math.cos(a) * largo, y2 = Math.sin(a) * largo;
+      var cxp = Math.cos(a) * largo * .55 - Math.sin(a) * caida, cyp = Math.sin(a) * largo * .55 + Math.cos(a) * caida;
+      var d = 'M0 0 Q' + cxp.toFixed(1) + ' ' + cyp.toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
+      var hojitas = '', n = 22;
+      for (var k = 2; k < n; k++) {
+        var t = k / n, mt = 1 - t;
+        var px = mt * mt * x0 + 2 * mt * t * cxp + t * t * x2, py = mt * mt * y0 + 2 * mt * t * cyp + t * t * y2;
+        var tx = 2 * mt * (cxp - x0) + 2 * t * (x2 - cxp), ty = 2 * mt * (cyp - y0) + 2 * t * (y2 - cyp), tl = Math.hypot(tx, ty) || 1;
+        tx /= tl; ty /= tl;
+        var L = largo * .34 * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 4;
+        for (var s = -1; s <= 1; s += 2) {
+          var rot = s * 0.95, dx = tx * Math.cos(rot) - ty * Math.sin(rot), dy = tx * Math.sin(rot) + ty * Math.cos(rot);
+          dy += .55;   // los foliolos caen
+          var dl = Math.hypot(dx, dy); dx /= dl; dy /= dl;
+          hojitas += 'M' + px.toFixed(1) + ' ' + py.toFixed(1) + ' l' + (dx * L).toFixed(1) + ' ' + (dy * L).toFixed(1);
+        }
+      }
+      return '<path d="' + d + '" stroke-width="3.2"/><path d="' + hojitas + '" stroke-width="2.4"/>';
+    }
+    var PALMA = '<svg viewBox="0 0 300 300" aria-hidden="true"><g fill="none" stroke="#042238" stroke-linecap="round" stroke-opacity=".78">' +
+      hoja(8, 260, 60) + hoja(28, 250, 58) + hoja(50, 235, 52) + hoja(72, 215, 44) + hoja(-8, 210, 66) + '</g></svg>';
+
+    /* ---- Olas: tres capas (cada SVG mide 2 pantallas para el bucle) ---- */
+    function ola(cls, color, amp) {
+      var d = 'M0 40', w = 200;
+      for (var k = 0; k <= 8; k++) d += ' Q' + (k * 25 + 12.5) + ' ' + (40 + (k % 2 ? -amp : amp)) + ' ' + ((k + 1) * 25) + ' 40';
+      return '<svg class="' + cls + '" viewBox="0 0 ' + w + ' 100" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + ' L' + (w + 25) + ' 100 L0 100 Z" fill="' + color + '"/></svg>';
+    }
+    var digitos = String(ANIO).split('').map(function (c, k) { return '<b style="--d:' + (k * 120) + 'ms">' + c + '</b>'; }).join('');
+    var letras = 'Negocio'.split('').map(function (c) { return '<span>' + c + '</span>'; }).join('') + '<span class="n">360</span>';
+    var cont = document.createElement('div');
+    cont.innerHTML =
+      '<div id="n360-welcome" class="vr" role="dialog" aria-modal="true" aria-label="Feliz ' + ANIO + ' desde Negocio360">' +
+        '<div class="vr-alba"></div><div class="vr-halo"></div>' +
+        '<div class="vr-mar"></div><div class="vr-hz"></div>' +
+        '<canvas class="vr-cv" aria-hidden="true"></canvas>' +
+        '<div class="vr-olas" aria-hidden="true">' + ola('o2', '#0b5f8f', 9) + ola('o1', '#137fb0', 12) + ola('o3', '#0a3f63', 8) + '</div>' +
+        '<div class="vr-palma iz" aria-hidden="true">' + PALMA + '</div><div class="vr-palma de" aria-hidden="true">' + PALMA + '</div>' +
+        '<div class="vr-stage" aria-hidden="true">' +
+          '<div class="vr-solbox"><div class="in"><div class="vr-rayos"></div><div class="vr-sun"></div></div></div>' +
+          '<div class="vr-aro"></div><div class="vr-aro b"></div>' +
+          '<div class="vr-logo"><div class="med"></div><img src="' + LOGO + '" alt=""></div>' +
+        '</div>' +
+        '<div class="vr-lower">' +
+          '<h1 class="vr-name" aria-label="Negocio360">' + letras + '</h1>' +
+          '<div class="vr-titulo" aria-label="Feliz ' + ANIO + '"><span class="vr-feliz" aria-hidden="true">Feliz</span><span class="vr-anio" aria-hidden="true">' + digitos + '<i></i></span></div>' +
+          '<div class="vr-say" aria-hidden="true"><p>Controla tu negocio</p><p>Vende más</p><p class="fin">Gana más</p></div>' +
+          '<p class="vr-greet" id="vrGreet"></p>' +
+        '</div>' +
+        '<div class="vr-bar"><div class="vr-fill" id="vrFill"></div></div>' +
+        '<button type="button" class="vr-skip" id="vrSkip">Saltar</button>' +
+      '</div>';
+    var el = cont.firstElementChild;
+    document.body.appendChild(el);
+
+    /* ---------- Control ---------- */
+    var $ = function (s) { return el.querySelector(s); };
+    var timers = [], raf = 0, cerrada = false, t0 = 0, tUlt = 0;
+    var cv = $('.vr-cv'), ctx = cv.getContext('2d'), fillEl = $('#vrFill'), greet = $('#vrGreet');
+    var frases = Array.prototype.slice.call(el.querySelectorAll('.vr-say p'));
+    var imgs = el.querySelectorAll('img');
+    for (var ii = 0; ii < imgs.length; ii++) imgs[ii].onerror = function () { this.style.visibility = 'hidden'; };
+    function agenda(ms, fn) { timers.push(setTimeout(function () { if (!cerrada) { try { fn(); } catch (e) { /* un paso no rompe el resto */ } } }, ms)); }
+    function mostrarFrase(k) {
+      var habia = false;
+      frases.forEach(function (p, j) { if (j !== k && p.classList.contains('in')) { p.classList.remove('in'); p.classList.add('out'); habia = true; } });
+      timers.push(setTimeout(function () { if (!cerrada) { frases[k].classList.remove('out'); frases[k].classList.add('in'); } }, habia ? 360 : 0));
+    }
+    (function () {
+      var h = hoy.getHours();
+      greet.textContent = (h < 12 ? 'Buenos días' : (h < 19 ? 'Buenas tardes' : 'Buenas noches')) + ' · ¡Que ' + ANIO + ' sea tu mejor año!';
+    })();
+
+    function quitar() {
+      try { window.removeEventListener('resize', ajusta); } catch (_) {}
+      if (el.parentNode) el.parentNode.removeChild(el);
+      var s = document.getElementById('n360-welcome-style'); if (s && s.parentNode) s.parentNode.removeChild(s);
+    }
+    function cerrar(rapido) {
+      if (cerrada) return;
+      cerrada = true; timers.forEach(clearTimeout); cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', alTeclado);
+      el.classList.add('vr-exit'); setTimeout(quitar, rapido ? 600 : 1000);
+    }
+    function alTeclado(ev) { if (ev.key === 'Escape') cerrar(true); }
+    $('#vrSkip').addEventListener('click', function () { cerrar(true); });
+    document.addEventListener('keydown', alTeclado);
+    setTimeout(function () { if (!cerrada) { cerrada = true; timers.forEach(clearTimeout); cancelAnimationFrame(raf); document.removeEventListener('keydown', alTeclado); quitar(); } }, T.seguridad);
+
+    if (REDUCIDO) {
+      el.classList.add('vr-on', 'vr-quieto', 'vr-cielo', 'vr-sol', 'vr-rayos-on', 'vr-logo-on', 'vr-nombre', 'vr-feliz-on', 'vr-anio-on');
+      frases[2].classList.add('in'); greet.classList.add('on'); fillEl.style.width = '100%';
+      var lg = $('.vr-logo'); lg.style.opacity = 1; lg.style.transform = 'translate(-50%,-50%)';
+      setTimeout(function () { cerrar(true); }, 1800);
+      return;
+    }
+
+    /* ---------- Canvas: destellos en el agua, luz flotante, gaviotas y chispas ---------- */
+    var W = 0, H = 0, dpr = 1, HZ = 0, SX = 0, brillos = [], luces = [], aves = [], chispas = [], movil = false;
+    function ajusta() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = el.clientWidth || window.innerWidth; H = el.clientHeight || window.innerHeight; movil = W < 640;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var hz = $('.vr-hz'); HZ = hz ? hz.getBoundingClientRect().top : H * .55; SX = W / 2;
+      brillos = []; var n = movil ? 90 : 160, k;
+      for (k = 0; k < n; k++) {
+        var prof = Math.pow(Math.random(), 1.6);                    // mas juntos cerca del horizonte
+        var y = HZ + 3 + prof * (H - HZ) * .95, ancho = 8 + prof * Math.min(W * .34, 260);
+        brillos.push({ x: SX + (Math.random() - .5) * 2 * ancho, y: y, l: 3 + prof * 22, f: Math.random() * 6.28, v: 1 + Math.random() * 2.2, a: .35 + Math.random() * .6 });
+      }
+      luces = []; var nl = movil ? 14 : 26;
+      for (k = 0; k < nl; k++) luces.push({ x: Math.random() * W, y: Math.random() * HZ, r: 1.5 + Math.random() * 4, vy: .12 + Math.random() * .3, vx: (Math.random() - .5) * .15, f: Math.random() * 6.28 });
+      aves = [{ x: -W * .1, y: HZ * .34, v: W / 700, s: 1, f: 0 }, { x: -W * .2, y: HZ * .42, v: W / 800, s: .8, f: 1.6 }, { x: -W * .16, y: HZ * .28, v: W / 760, s: .65, f: 3.1 }];
+    }
+    window.addEventListener('resize', ajusta); ajusta();
+    function chisporroteo() {
+      var st = $('.vr-stage').getBoundingClientRect(), cx = st.left + st.width / 2, cy = st.top + st.height / 2, n = movil ? 46 : 80;
+      var pal = ['#fff3c9', '#ffd27a', '#ffb347', '#ffffff', '#ff8a5b'];
+      for (var k = 0; k < n; k++) {
+        var a = k / n * 6.2832 + Math.random() * .25, v = (movil ? 3.2 : 4.4) * (.5 + Math.random() * .8);
+        chispas.push({ x: cx, y: cy, px: cx, py: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vida: 0, max: 50 + Math.random() * 30, col: pal[(Math.random() * pal.length) | 0], tam: 1.3 + Math.random() * 1.6 });
+      }
+    }
+    function cuadro(now) {
+      raf = requestAnimationFrame(cuadro);
+      var dt = Math.min(2.2, (now - (tUlt || now)) / 16.67); tUlt = now;
+      var t = now - t0, k, sol = Math.min(1, Math.max(0, (t - T.sol) / 1600));
+      ctx.clearRect(0, 0, W, H);
+      // luz flotante (polvo dorado en el aire)
+      ctx.globalCompositeOperation = 'lighter';
+      for (k = 0; k < luces.length; k++) {
+        var L = luces[k]; L.y -= L.vy * dt; L.x += L.vx * dt; if (L.y < -10) { L.y = HZ; L.x = Math.random() * W; }
+        var al = (.18 + .22 * Math.abs(Math.sin(L.f + t * .0012))) * sol, g = ctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, L.r * 3);
+        g.addColorStop(0, 'rgba(255,226,170,' + al.toFixed(3) + ')'); g.addColorStop(1, 'rgba(255,200,120,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(L.x, L.y, L.r * 3, 0, 6.2832); ctx.fill();
+      }
+      // camino de sol sobre el mar
+      ctx.lineCap = 'round';
+      for (k = 0; k < brillos.length; k++) {
+        var b = brillos[k], a = b.a * (.25 + .75 * Math.max(0, Math.sin(b.f + t * .0025 * b.v))) * sol;
+        if (a < .03) continue;
+        ctx.strokeStyle = 'rgba(255,236,196,' + a.toFixed(3) + ')'; ctx.lineWidth = 1.2 + (b.y - HZ) / (H - HZ) * 1.8;
+        ctx.beginPath(); ctx.moveTo(b.x - b.l / 2, b.y); ctx.lineTo(b.x + b.l / 2, b.y); ctx.stroke();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      // gaviotas a lo lejos
+      ctx.strokeStyle = 'rgba(12,40,70,.55)'; ctx.lineWidth = 1.6;
+      for (k = 0; k < aves.length; k++) {
+        var v = aves[k]; v.x += v.v * dt; v.f += .16 * dt; if (v.x > W * 1.1) v.x = -W * .1;
+        var e = 9 * v.s * (movil ? .8 : 1), al2 = Math.sin(v.f) * 4 * v.s;
+        ctx.beginPath(); ctx.moveTo(v.x - e, v.y - al2); ctx.quadraticCurveTo(v.x - e * .45, v.y - e * .45 - al2 * .3, v.x, v.y); ctx.quadraticCurveTo(v.x + e * .45, v.y - e * .45 - al2 * .3, v.x + e, v.y - al2); ctx.stroke();
+      }
+      // chispas del logo
+      ctx.globalCompositeOperation = 'lighter';
+      for (k = chispas.length - 1; k >= 0; k--) {
+        var p = chispas[k]; p.vida += dt; if (p.vida >= p.max) { chispas.splice(k, 1); continue; }
+        var f = 1 - p.vida / p.max; p.px = p.x; p.py = p.y; p.vx *= Math.pow(.975, dt); p.vy = p.vy * Math.pow(.975, dt) + .03 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        ctx.strokeStyle = p.col; ctx.globalAlpha = Math.max(0, f); ctx.lineWidth = p.tam;
+        ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y); ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      fillEl.style.width = Math.min(100, t / T.salir * 100).toFixed(1) + '%';
+    }
+
+    t0 = performance.now(); raf = requestAnimationFrame(cuadro);
+    requestAnimationFrame(function () { el.classList.add('vr-on'); });
+    agenda(T.cielo, function () { el.classList.add('vr-cielo'); });
+    agenda(T.sol, function () { el.classList.add('vr-sol'); });
+    agenda(T.rayos, function () { el.classList.add('vr-rayos-on'); });
+    agenda(T.logo, function () { el.classList.add('vr-logo-on'); chisporroteo(); });
+    agenda(T.nombre, function () { el.classList.add('vr-nombre'); });
+    agenda(T.feliz, function () { el.classList.add('vr-feliz-on'); });
+    agenda(T.anio, function () { el.classList.add('vr-anio-on'); });
+    agenda(T.brillo, function () { el.classList.add('vr-brillo'); });
+    agenda(T.fraseA, function () { mostrarFrase(0); });
+    agenda(T.fraseB, function () { mostrarFrase(1); });
+    agenda(T.fraseC, function () { mostrarFrase(2); });
+    agenda(T.saludo, function () { greet.classList.add('on'); });
+    agenda(T.salir, function () { cerrar(false); });
+  }
+
+  /* ============================================================
      TEMPORADA NAVIDEÑA (3 nov – 6 ene): "Corona de Negocio360"
      Escena clara y elegante (~7.9 s) donde el LOGO es el protagonista.
      MISMAS reglas que las demas: solo en pantallas de entrada, una vez
@@ -814,7 +1146,7 @@ canvas.hw-sky { z-index: 0; } canvas.hw-fx { z-index: 6; }
     try {
       var q = (location.search || '').toLowerCase();
       if (q.indexOf('bienvenida=navidad') !== -1) return true;
-      if (/bienvenida=(normal|halloween|dial)/.test(q)) return false;
+      if (/bienvenida=(normal|halloween|dial|verano)/.test(q)) return false;
       var d = new Date(), m = d.getMonth(), dia = d.getDate();
       return (m === 10 && dia >= 3) || m === 11 || (m === 0 && dia <= 6);
     } catch (_) { return false; }
@@ -1503,6 +1835,8 @@ canvas.nb-dust { position: absolute; inset: 0; width: 100%; height: 100%; opacit
 
     // Temporada navideña (3 nov – 6 ene): escena propia, mismas reglas.
     // Año Nuevo (28 dic – 6 ene): escena propia de medianoche, mismas reglas.
+    // Verano (1 – 31 ene): "Feliz <año>" con amanecer de playa. Va antes que Año Nuevo y Navidad.
+    if (esVerano()) { escenaVerano(REDUCIDO); ponerSaltarSiempre(); return; }
     if (esAnioNuevo()) { escenaAnioNuevo(REDUCIDO); ponerSaltarSiempre(); return; }
 
     if (esNavidad()) { escenaNavidad(REDUCIDO); ponerSaltarSiempre(); return; }
